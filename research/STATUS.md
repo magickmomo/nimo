@@ -1,8 +1,8 @@
-# Status — 2026-11-27
+# Status — 2026-12-02
 
 Shared branch: `experiment/world-003-compact-cognition`.
 
-**W003-E02 accepted by owner on 2026-11-27 and merged via [PR #155](https://github.com/magickmomo/nimo/pull/155).** [Extended fresh-world observation](https://github.com/magickmomo/nimo/actions/runs/45999350256): 200 successful decisions in 203 attempts; voluntary evidence-based intention abandonment observed. This is not a matched baseline comparison. Navigation loops remain unresolved. Fruit effects are intentional; discovery and consistent selection of amber fruit is a learning objective. Full-grid perception and instantaneous experimental travel are being evaluated separately on `experiment/w003-e02-full-perception`; not accepted or merged. E03 remains pending.
+**W003-E02 accepted by owner on 2026-11-27 and merged via [PR #155](https://github.com/magickmomo/nimo/pull/155).** [Extended fresh-world observation](https://github.com/magickmomo/nimo/actions/runs/45999350256): 200 successful decisions in 203 attempts; voluntary evidence-based intention abandonment observed. This is not a matched baseline comparison. Navigation loops remain unresolved. Fruit effects are intentional; discovery and consistent selection of amber fruit is a learning objective. Full-grid perception, instantaneous travel and the E02F successor chain were accepted by the owner on 2026-11-28 and consolidated via PRs #156 and #157 on 2026-12-02. Production activation retains the 30-second cognition cooldown; combined checks pending. Oracle production pricing and daily quota remain unchanged pending resource budgeting. E03 remains pending.
 
 **W003-E00 corrected baseline is accepted as the comparison baseline.**
 
