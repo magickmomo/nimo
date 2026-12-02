@@ -719,10 +719,11 @@ export async function tick(env: Env, experiment = false) {
         const from = await getPosition(env.DB);
         const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
         let route: Point[];
-        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y)); await advanceJourney(env.DB,new Date(),true);}
+        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
         catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
         toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
         await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
+         await advanceJourney(env.DB,new Date(),true);
         // Each verified waypoint will receive its own reward in advanceJourney.
         // Starting a journey does not earn points.
       } else if (call.name === "inspect") {
