@@ -477,7 +477,7 @@ export async function tick(env: Env, experiment = false) {
   await drainAgentInbox(env);
   // Complete or advance an existing journey before considering another LLM call.
   // No AI decisions occur while the physical action remains in progress.
-  const journey = await advanceJourney(env.DB, now, experiment);
+  const journey = await advanceJourney(env.DB, now, true);
   if (journey.status === "travelling" || journey.status === "paused")
     return {status:"action_in_progress"};
   const world = await getWorld(env.DB);
@@ -521,10 +521,9 @@ export async function tick(env: Env, experiment = false) {
   await recordSight(env.DB,position);
   await refreshWildflowers(env.DB,now.getTime());
   const wildflowers=await wildflowerSnapshot(env.DB);
-  const perception = experiment ? modelPerception(position,WORLD_SIZE) : modelPerception(position);
+  const perception = modelPerception(position,WORLD_SIZE);
   const flowerPerception = {...perception,
     wildflowers:wildflowers.patches
-      .filter(p=>experiment || (Math.abs(p.x-position.x)<=4&&Math.abs(p.y-position.y)<=4))
       .map(p=>({id:p.id,x:p.x+1,y:p.y+1,blooms:p.blooms,
         directlyAdjacent:adjacent(position,p),description:"Low wildflowers in a sparse patch of grass"}))};
   const rate=await hungerRate(env.DB);
@@ -594,7 +593,7 @@ export async function tick(env: Env, experiment = false) {
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     nearObject(position,"garden_nook_001"),freeOracle?perception.visibleObjects.map(o=>o.id):[]);
+     nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
   // Reserve quota *before* the model call, including failures.
   await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
     .bind(day(now), now.toISOString()).run();
@@ -720,7 +719,7 @@ export async function tick(env: Env, experiment = false) {
         const from = await getPosition(env.DB);
         const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
         let route: Point[];
-        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
+        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y)); await advanceJourney(env.DB,new Date(),true);}
         catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
         toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
         await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
