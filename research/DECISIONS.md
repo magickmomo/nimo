@@ -17,3 +17,7 @@ The owner authorised implementation and one 50-decision run from the accepted E0
 The owner provisionally accepted E01 and approved the [E02 specification](experiments/W003-E02/specification.md) and one paid 50-decision screening on the exact E00 snapshot after offline verification. E03 remains outside this approval.
 
 E02 passed offline verification. Its one paid attempt stopped at 38 completed decisions and one model error. [Partial results](experiments/W003-E02/results.md). Candidate acceptance remains pending.
+
+## 2026-12-02 — Consolidation
+
+Owner authorised consolidation of accepted E02F (accepted 2026-11-28) and promotion to main after offline checks. PRs #156 and #157 integrate the experimental chain. Production uses full perception and instant coordinate/object travel without bypassing the 30-second cognition cooldown. Preserve production Oracle quota and pricing for now; experimental free-per-run quota remains isolated. Next work: budget management, then energy. No paid runs authorised for consolidation.
