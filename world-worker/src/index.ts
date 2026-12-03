@@ -1,3 +1,4 @@
+import {budgetFetch,budgetSnapshot,BudgetBlocked} from "./api-budget";
 import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionProgress,type IntentionUpdate} from "./intention-progress";
 import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
 import {searchHistoricalMemory} from "./historical-memory";
@@ -40,6 +41,7 @@ type Env = {
   ARCHIVES?: R2Bucket;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
+  API_BUDGET_ENABLED?: string;
   OPENAI_MODEL?: string;
   ORACLE_MODEL?: string;
   EXPERIMENT_ACCESS?: string;
@@ -391,7 +393,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   console.log("NIMO_RECALL",JSON.stringify({tick:state.tickCount+1,ids:recalledMemories.map(m=>m.id)}));
   const contextFields=JSON.parse(messages[1].content) as Record<string,unknown>;
   console.log("NIMO_CONTEXT_PROFILE",JSON.stringify({fields:Object.fromEntries(Object.entries(contextFields).map(([k,v])=>[k,JSON.stringify(v).length])),instructions:system.length,schema:JSON.stringify(reasoningModel?tools:format).length}));
-  const res = await fetch("https://api.openai.com/v1/" + (reasoningModel ? "responses" : "chat/completions"), {
+  const res = await budgetFetch(env,"cognition","https://api.openai.com/v1/" + (reasoningModel ? "responses" : "chat/completions"), {
     method: "POST",
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -573,7 +575,7 @@ export async function tick(env: Env, experiment = false) {
     if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);
-  const oracleIsBusy=oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
+  const oracleIsBusy=env.API_BUDGET_ENABLED==="true"||oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
    const oracleUsedToday=oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length;
    const freeOracle=experiment&&env.EXPERIMENT_ACCESS==='true';
    const oracleRemainingToday=Math.max(0,3-(freeOracle?oracleHistory.length:oracleUsedToday));
@@ -587,7 +589,7 @@ export async function tick(env: Env, experiment = false) {
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||oracleRemainingToday===0,coins:vending.coins,free:freeOracle},
-     vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
+     env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:garden.capacity-garden.inventoryUsed>=2
         ? adjacentFlowerPatches(position,wildflowers.patches):[],
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
@@ -627,6 +629,11 @@ export async function tick(env: Env, experiment = false) {
     // Only an actual model/validation failure belongs in this handler.
     // A later trace-persistence error must never overwrite a selected R2
     // decision with a spurious model failure.
+    if(error instanceof BudgetBlocked){
+      await finishTrace(env.DB,modelTrace,"failed",error.message);
+      await releaseDecisionSlot();
+      return {status:"budget_wait"};
+    }
     const message=error instanceof Error ? error.message : String(error);
     const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
     try {
@@ -1145,7 +1152,7 @@ export default {
         let interval = 10000;
         try {
           const result = await tick(env);
-          if (result.status === "sleeping") break;
+          if (result.status === "sleeping" || result.status === "budget_wait") break;
           if (result.status === "action_in_progress") interval = 2000;
         } catch (e) {
           await log(env.DB, "system", `Tick error: ${String(e).slice(0, 180)}`, "ERROR");
@@ -1202,6 +1209,7 @@ export default {
           return json({error:"Invalid journal anchor"},400);
         return json(await journalPage(env.DB,window,before,until));
       }
+      if (path === "/budget" && request.method === "GET") return json(await budgetSnapshot(env.DB));
       if (path === "/experience" && request.method === "GET") {
         return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
       }
