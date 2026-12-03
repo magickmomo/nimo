@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import ts from "typescript";
+import {build} from "esbuild";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 async function loadTs(path){
- const source=read(path).replace('import {pruneOverflowSql} from "./consolidated-memory";','const pruneOverflowSql="SELECT 1";');
- const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- return import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL(path,import.meta.url))],bundle:true,write:false,format:"esm",platform:"node"});
+ return import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 }
 
 test("only verified tool outcomes are eligible evidence",async()=>{
