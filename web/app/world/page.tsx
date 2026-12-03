@@ -76,6 +76,7 @@ export default function World() {
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
   const [detailsOpen,setDetailsOpen]=useState(false);
+  const [settingsOpen,setSettingsOpen]=useState(false);
   const [pendingRequests,setPendingRequests]=useState(0);
   // Stable across the once-per-second clock renders: the dialog must not refocus.
   const closeMessages=useCallback(()=>setMessagesOpen(false),[]);
@@ -379,7 +380,9 @@ export default function World() {
          <a className="world-messages-link" href="/artworks">Artworks</a>
         <button type="button" className="world-messages-link" onClick={()=>{void refreshOracleQuota();setOracleOpen(true);}}>Oracle</button>
         {oracleQuota && <span className="world-oracle-quota" title={`Oracle consultations remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}. Resets at midnight UTC.`} aria-label={`Oracle consultations remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}`}>{oracleQuota.remaining}/{oracleQuota.limit}</span>}
-        <button type="button" className="world-messages-link world-details-toggle" onClick={()=>setDetailsOpen(value=>!value)} aria-expanded={detailsOpen}>Details</button>
+        {isOwner && <button type="button" className="world-messages-link world-settings-toggle" aria-label="World settings" title="World settings" aria-expanded={settingsOpen} onClick={()=>{setDetailsOpen(false);setSettingsOpen(value=>!value);}}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2.2 2.2m9.6 9.6L19 19M5 19l2.2-2.2m9.6-9.6L19 5"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>}
         <button type="button" className="world-messages-link world-sidebar-toggle" onClick={()=>setSidebarVisible(value=>!value)} aria-expanded={sidebarVisible}>{sidebarVisible?"Hide journal":"Show journal"}</button>
         <button type="button" className="world-messages-link world-mobile-panel-toggle" onClick={()=>setMobilePanelOpen(value=>!value)} aria-expanded={mobilePanelOpen}>{mobilePanelOpen?"Close journal":"Journal & status"}</button>
       </div>
@@ -428,10 +431,29 @@ export default function World() {
           <span className="nimo-coin-label">coins</span>
         </div>
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          actionTrace={isOwner ? recentActionToasts : []} showActionToasts={isOwner} selectedObjectId={selectedObjectId} onSelectObject={id=>{setSelectedObjectId(id);setDetailsOpen(true);}} />
+          actionTrace={isOwner ? recentActionToasts : []} showActionToasts={isOwner} selectedObjectId={selectedObjectId} onSelectObject={id=>{setSelectedObjectId(id);setSettingsOpen(false);setDetailsOpen(true);}} />
       </div>
+      {isOwner && settingsOpen && <aside className="world-detail-drawer world-settings-drawer" aria-label="World settings">
+        <div className="world-detail-drawer-heading"><strong>World settings</strong><button type="button" onClick={()=>setSettingsOpen(false)}>Close</button></div>
+      {isOwner && <details className="world-card world-secondary-panel world-operator-settings" open>
+        <summary>Diagnostics &amp; controls</summary>
+        <p className="meta">Technical history remains in the owner export.</p>
+        <div className="world-hunger-rate">
+          <label htmlFor="hunger-rate">Fullness decrease (percentage points per second)</label>
+          <select id="hunger-rate" value={String(data?.hungerRate??1/60)}
+            disabled={settingRate||!data||data.offline} onChange={e=>void changeRate(Number(e.target.value))}>
+            <option value={String(1/60)}>1% per minute</option>
+            {Array.from({length:26},(_,i)=>i/10).map(rate=><option key={rate} value={String(rate)}>{rate.toFixed(1)}% per second</option>)}
+          </select>
+        </div>
+
+        <p className="meta">Available tools: {data?.availableTools?.join(", ") || "Checking…"}</p>
+        <p className="meta">Decision #{state?.tickCount ?? "—"} · {data?.offline ? "Next decision unavailable while offline" : `Next decision in ${seconds}s`}</p>
+      </details>}
+        <p><a href="/world/settings">Account &amp; autonomy settings</a></p>
+      </aside>}
       {detailsOpen && <aside className="world-detail-drawer" aria-label="World details">
-        <div className="world-detail-drawer-heading"><strong>World details</strong><button type="button" onClick={()=>setDetailsOpen(false)}>Close</button></div>
+        <div className="world-detail-drawer-heading"><strong>Object details</strong><button type="button" onClick={()=>setDetailsOpen(false)}>Close</button></div>
       <details className="world-card world-object-memory world-secondary-panel" open={Boolean(selectedObjectId)} key={selectedObjectId ?? "no-selection"}>
         <summary>Object details {selectedObject ? `· ${selectedObject.label || selectedObject.id}` : "· select an object on the map"}</summary>
         {selectedObject ? <>
@@ -461,21 +483,7 @@ export default function World() {
           <p className="meta">Environment properties are verified; labels and notes are Nimo's own interpretation.</p>
         </> : <p className="meta">Click an object in Nimo's world to see his saved observations, labels and notes.</p>}
       </details>
-      {isOwner && <details className="world-card world-secondary-panel world-operator-settings">
-        <summary>Diagnostics &amp; controls</summary>
-        <p className="meta">Technical history remains in the owner export.</p>
-        <div className="world-hunger-rate">
-          <label htmlFor="hunger-rate">Fullness decrease (percentage points per second)</label>
-          <select id="hunger-rate" value={String(data?.hungerRate??1/60)}
-            disabled={settingRate||!data||data.offline} onChange={e=>void changeRate(Number(e.target.value))}>
-            <option value={String(1/60)}>1% per minute</option>
-            {Array.from({length:26},(_,i)=>i/10).map(rate=><option key={rate} value={String(rate)}>{rate.toFixed(1)}% per second</option>)}
-          </select>
-        </div>
 
-        <p className="meta">Available tools: {data?.availableTools?.join(", ") || "Checking…"}</p>
-        <p className="meta">Decision #{state?.tickCount ?? "—"} · {data?.offline ? "Next decision unavailable while offline" : `Next decision in ${seconds}s`}</p>
-      </details>}
       </aside>}
       </div>
       <aside className={`world-sidebar${mobilePanelOpen?" is-mobile-open":""}`} aria-label="World status and journal">
