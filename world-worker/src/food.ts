@@ -100,8 +100,9 @@ export async function eatFruit(db:D1Database,fruit:Fruit,hunger:number,rate:numb
   if(!item)throw Error("Fruit not in inventory");
   const before=round(clamp(hunger)*100),after=round(Math.max(0,Math.min(100,before+EFFECTS[fruit])));
   const observed=round(after-before),censored=after===0||after===100;
-  const consumed=await db.prepare("DELETE FROM world_food_inventory WHERE id=?").bind(item.id).run();
-  if(consumed.meta.changes!==1)throw Error("Fruit is no longer in inventory");
+  // D1 meta.changes can include revision-history trigger writes. Verify the deleted row itself.
+  const consumed=await db.prepare("DELETE FROM world_food_inventory WHERE id=? AND fruit=? RETURNING id").bind(item.id,fruit).first<{id:number}>();
+  if(consumed?.id!==item.id)throw Error("Fruit is no longer in inventory");
   return {fruit,before,after,rate,effectObserved:observed,hunger:after/100,censored};
 }
 export async function discardFruit(db:D1Database,fruit:Fruit) {
