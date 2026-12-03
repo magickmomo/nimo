@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, visibleTiles, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
@@ -153,10 +153,27 @@ export type WorldActionToast = {
 };
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, actionTrace=[], showActionToasts=false, selectedObjectId, onSelectObject }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, actionTrace=[], showActionToasts=false, selectedObjectId, onSelectObject, inventory }: {
+  inventory?: ReactNode;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
   journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; actionTrace?:WorldActionToast[]; showActionToasts?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
+  const [inventoryOpen,setInventoryOpen]=useState(false);
+  const viewportRef=useRef<HTMLDivElement>(null);
+  const canvasRef=useRef<SVGSVGElement>(null);
+  const popupRef=useRef<HTMLDivElement>(null);
+  const [popupPosition,setPopupPosition]=useState({left:0,top:0});
+  useEffect(()=>{
+    if(!inventoryOpen)return;
+    const close=(event:KeyboardEvent)=>{if(event.key==="Escape")setInventoryOpen(false);};
+    const outside=(event:PointerEvent)=>{
+      const target=event.target;
+      if(target instanceof Element&&!target.closest("[data-nimo-inventory-trigger],.nimo-inventory-popup"))setInventoryOpen(false);
+    };
+    document.addEventListener("keydown",close);
+    document.addEventListener("pointerdown",outside);
+    return()=>{document.removeEventListener("keydown",close);document.removeEventListener("pointerdown",outside);};
+  },[inventoryOpen]);
   const [clock, setClock] = useState(() => Date.now());
   const [zoom, setZoom] = useState(1.3);
   const [follow, setFollow] = useState(true);
@@ -222,6 +239,28 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   // Follow Nimo's displayed walking position, not just his last persisted tile.
   const viewX = follow ? focalPoint.x - viewWidth / 2 : (BASE_WIDTH - viewWidth) / 2;
   const viewY = follow ? focalPoint.y - viewHeight * .55 : (BASE_HEIGHT - viewHeight) / 2;
+  useLayoutEffect(()=>{
+    if(!inventoryOpen)return;
+    const place=()=>{
+      const svg=canvasRef.current, viewport=viewportRef.current, popup=popupRef.current;
+      const matrix=svg?.getScreenCTM();
+      if(!svg||!viewport||!popup||!matrix)return;
+      const point=svg.createSVGPoint();
+      point.x=focalPoint.x;point.y=focalPoint.y-20;
+      const anchor=point.matrixTransform(matrix);
+      const rect=viewport.getBoundingClientRect();
+      const x=anchor.x-rect.left,y=anchor.y-rect.top;
+      const w=popup.offsetWidth,h=popup.offsetHeight;
+      const left=x+24+w<=rect.width-8?x+24:x-24-w;
+      const next={left:Math.max(8,Math.min(left,rect.width-w-8)),top:Math.max(8,Math.min(y-h/2,rect.height-h-8))};
+      setPopupPosition(old=>old.left===next.left&&old.top===next.top?old:next);
+    };
+    place();
+    const observer=new ResizeObserver(place);
+    if(viewportRef.current)observer.observe(viewportRef.current);
+    if(popupRef.current)observer.observe(popupRef.current);
+    return()=>observer.disconnect();
+  },[inventoryOpen,focalPoint.x,focalPoint.y,viewX,viewY,viewWidth,viewHeight]);
   const visitedKeys = new Set(visited.map(p => `${p.x}:${p.y}`));
   const remembered = new Set(seenTiles.map(p => `${p.x}:${p.y}`));
   const inSight = new Set(visibleTiles({x:Math.round(current.x),y:Math.round(current.y)}).map(p=>`${p.x}:${p.y}`));
@@ -244,8 +283,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         <span>WORLD 002 · NIMO'S WORLD</span>
         <span>{SIZE} × {SIZE} · Owner view</span>
       </div>
-      <div className="nimo-map-viewport">
-      <svg className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="img"
+      <div className="nimo-map-viewport" ref={viewportRef}>
+      <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -295,15 +334,18 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         )}
         {sprites.map(sprite => {
           const p = project(sprite);
+          const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
+          const selectable=sprite.kind!=="wildflowers"&&(remembered.has(`${sprite.x}:${sprite.y}`)||inSight.has(`${sprite.x}:${sprite.y}`));
+          const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
-            role={sprite.kind === "nimo" || !(remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`)) ? undefined : "button"}
-            tabIndex={sprite.kind === "nimo" || !(remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`)) ? undefined : 0}
-            aria-label={sprite.kind === "nimo" ? undefined : `${remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`) ? "View Nimo’s memory of" : "Undiscovered"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
-            onClick={sprite.kind === "nimo" || sprite.kind === "wildflowers" || !(remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`)) ? undefined : ()=>onSelectObject?.(sprite.id)}
-            onKeyDown={sprite.kind === "nimo" || sprite.kind === "wildflowers" || !(remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`)) ? undefined : event=>{
-              if(event.key==="Enter"||event.key===" "){event.preventDefault();onSelectObject?.(sprite.id);}
-            }}
-            style={sprite.kind === "nimo" || sprite.kind === "wildflowers" || !(remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`)) ? undefined : {cursor:"pointer"}}>
+            data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
+            role={inventoryTrigger||selectable?"button":undefined}
+            tabIndex={inventoryTrigger||selectable?0:undefined}
+            aria-expanded={inventoryTrigger?inventoryOpen:undefined}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View Nimo’s memory of":"Undiscovered"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            onClick={inventoryTrigger||selectable?activate:undefined}
+            onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}}:undefined}
+            style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage}/>}</>
@@ -313,6 +355,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </g>;
         })}
       </svg>
+        {inventoryOpen&&inventory&&<div ref={popupRef} className="nimo-inventory-popup" style={popupPosition} role="region" aria-label="Nimo’s bag">
+          <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
+          {inventory}
+        </div>}
         {showActionToasts && <div className="nimo-action-stack" aria-label="Recent world actions" tabIndex={0}>
           {actionTrace.length ? actionTrace.slice(0,4).map((action, age) => (
             <div key={action.id} className={`nimo-action-toast nimo-action-age-${age}`}
