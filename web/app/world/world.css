@@ -1594,3 +1594,38 @@ main:has(> .world-dashboard){
     font-weight:700;
   }
 }
+
+
+/* Compact, dark journal controls: keep native date and select accessibility. */
+.world-dashboard .world-journal .world-journal-controls{gap:8px;color-scheme:dark}
+.world-dashboard .world-journal .world-journal-buttons{
+  display:flex;align-items:flex-end;flex-wrap:wrap;gap:6px;
+}
+.world-dashboard .world-journal .world-journal-date{
+  display:flex;flex:1 1 120px;min-width:0;flex-direction:column;gap:4px;
+  font-size:11px;font-weight:600;
+}
+.world-dashboard .world-journal .world-journal-date input,
+.world-dashboard .world-journal .world-journal-filter select,
+.world-dashboard .world-journal .world-journal-export,
+.world-dashboard .world-journal .world-journal-buttons .world-journal-refresh{
+  box-sizing:border-box;height:32px;min-height:32px;margin:0;
+  padding:4px 8px;font:inherit;font-size:12px;line-height:1.3;
+  color:#e4f1e7;background:#30483a;border:1px solid rgba(183,223,192,.26);
+  border-radius:6px;color-scheme:dark;
+}
+.world-dashboard .world-journal .world-journal-date input{width:100%;min-width:0}
+.world-dashboard .world-journal .world-journal-date input::-webkit-calendar-picker-indicator{opacity:.75;cursor:pointer}
+.world-dashboard .world-journal .world-journal-buttons .world-journal-refresh{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;
+  width:32px;padding:0;cursor:pointer;
+}
+.world-dashboard .world-journal .world-journal-export{width:auto;max-width:100%;cursor:pointer}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):not(:disabled):hover{
+  background:#3b5846;border-color:#678b71;
+}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):focus-visible{
+  outline:2px solid #a6c8ad;outline-offset:2px;
+}
+.world-dashboard .world-journal .world-journal-controls button:not(:disabled):active{background:#253d30}
+.world-dashboard .world-journal .world-journal-controls :is(button,select):disabled{opacity:.55;cursor:not-allowed}
