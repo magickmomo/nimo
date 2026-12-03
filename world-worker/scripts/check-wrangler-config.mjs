@@ -16,3 +16,7 @@ if(!/^name\s*=\s*"nimo-world"\s*$/m.test(config) ||
  process.exit(1);
 }
 console.log("Verified Nimo cron and D1 configuration before deployment.");
+
+if(!/^API_BUDGET_ENABLED\s*=\s*"true"\s*$/m.test(section("vars"))){
+ console.error("Deployment blocked: API budget must be enabled."); process.exit(1);
+}
