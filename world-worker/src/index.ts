@@ -1,7 +1,12 @@
-import { SEED, INITIAL_STATE, fullnessFromHunger, updateEmotions, type WorldState } from "../../web/lib/world";
+import {budgetFetch,budgetSnapshot,BudgetBlocked} from "./api-budget";
+import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionProgress,type IntentionUpdate} from "./intention-progress";
+import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
+import {searchHistoricalMemory} from "./historical-memory";
+import {navigationContext, travelDestination, objectTravelDestination, JourneyError} from "./navigation";
+import { INITIAL_STATE, fullnessFromHunger, updateEmotions, type WorldState as BaseWorldState } from "../../web/lib/world";
 import {cachedWorldSnapshot,saveWorldSnapshot} from "./world-snapshot-cache";
 import { hungerRate, setHungerRate, validHungerRate, refreshFood, foodView, inspectFruit, pickFruit, eatFruit, discardFruit } from "./food";
-import { REWARD_POINTS, inspectScore, applyRewards, recordReward, recentRewards, pendingRewards, totalRewards } from "./rewards";
+import { REWARD_POINTS, inspectScore, applyRewards, recordReward, pendingRewards, totalRewards } from "./rewards";
 import { computePriorityPolicy, priorityBlockReason, type PriorityPolicy } from "./priority-policy";
 import { buildActionMenu, decisionResponseFormat, type ActionMenu } from "./action-menu";
 import { buildCapabilityCatalogue } from "./capability-catalogue";
@@ -11,7 +16,7 @@ import { nextVisitorIntent } from "./visitor-intent";
 import { recordExperience, recentExperiences, type VerifiedOutcome } from "./experience-evaluator";
 import { vendingSnapshot, inspectVending, attemptPurchase, isAdjacentToVending } from "./vending";
 import { validateDecision, type Decision } from "./decision-schema";
-import { curiosityStep, curiosityGuidance, choiceName, recentChoices, verifiedActivityEvidence, noveltyAssessment, type NoveltyEvidence } from "./curiosity";
+import { curiosityStep, choiceName, recentChoices, verifiedActivityEvidence, noveltyAssessment, type NoveltyEvidence } from "./curiosity";
 import { scheduledAsleep, awakeElapsedSeconds } from "./sleep-schedule";
 import {adjacentToOracle,askOracle,recentOracle,researchOracleQuestion,oracleInvitation} from "./oracle";
 import { archiveLatestCompletedDay, latestArchiveKeys, selectedDayArchive, shouldArchiveNow } from "./daily-archive";
@@ -23,24 +28,29 @@ import { projectList, createProject, updateProject } from "./projects";
 import { sketchbookSnapshot, sketchbookPage, buySketchbook, beginSketch, drawStrokes, closeSketch, type SketchFilter } from "./sketchbook";
 import { inspectArtwork, ARTWORK_INSPECTION_COST } from "./artwork-inspection";
 import { consolidatedMemories, memoryEvidence } from "./consolidated-memory";
-import {consolidatePersonalExperiences} from "./personal-memory-consolidation";
+import {consolidatePersonalExperiences, eligibleEvent} from "./personal-memory-consolidation";
 import {selectRelevantMemories} from "./personal-memory-recall";
 import { startTrace, finishTrace, recentTrace, traced } from "./action-trace";
-import {goalReviewContext,type GoalReview} from "./goal-review";
 import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from "./decision-input-audit";
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
 import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, type Point, type Direction } from "../../web/lib/world-map";
 
+type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress};
 type Env = {
   DB: D1Database;
   ARCHIVES?: R2Bucket;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
+  API_BUDGET_ENABLED?: string;
   OPENAI_MODEL?: string;
   ORACLE_MODEL?: string;
+  EXPERIMENT_ACCESS?: string;
+  COMPACT_CONTEXT?: string;
   ARTWORK_VISION_MODEL?: string;
   MEMORY_MODEL?: string;
   MEMORY_CONSOLIDATION_ENABLED?: string;
+  STRUCTURED_THINKING?: string;
+  INTENTION_PROGRESS?: string;
   WORLD_INTERNAL_SECRET: string;
 };
 type EventRow = ExperienceEvent;
@@ -250,15 +260,6 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-async function longTermLandmarks(db: D1Database): Promise<EventRow[]> {
-  // Rare high-signal experiences remain available even after leaving the
-  // rolling recent-history window. Avoid movement/inspection spam.
-  const result = await db.prepare(`SELECT id,created_at,kind,content,action FROM events
-    WHERE kind IN ('visitor','reply','belief','identity')
-       OR action IN ('WRITE_OK','REQUEST')
-    ORDER BY id DESC LIMIT 12`).all<EventRow>();
-  return result.results;
-}
 async function getWorld(db: D1Database): Promise<{ state: WorldState; next_tick: string }> {
   const row = await db.prepare("SELECT id,state,next_tick FROM world WHERE id = 1").first<WorldRow>();
   if (!row) throw new Error("World not initialised. Run migrations.");
@@ -274,57 +275,14 @@ async function log(db: D1Database, kind: string, content: string, action: string
   if(!row)throw Error("Event could not be recorded");
   return row.id;
 }
-async function decide(env: Env, state: WorldState, history: EventRow[], landmarks: EventRow[], workspace: DocumentRow[], perception: ReturnType<typeof modelPerception>, memory: Awaited<ReturnType<typeof environmentMemory>>, objects: Awaited<ReturnType<typeof objectMemory>>, pendingMessage: PendingVisitorMessage | null, rewards: Awaited<ReturnType<typeof recentRewards>>, priority: PriorityPolicy, menu: ActionMenu, food:Awaited<ReturnType<typeof foodView>>, rate:number, vending:Awaited<ReturnType<typeof vendingSnapshot>>, garden:GardenState,curiosityPrompt:string,goalReview:GoalReview,knownObjectIds:readonly string[],longTermMemories:Awaited<ReturnType<typeof consolidatedMemories>>,projects:Awaited<ReturnType<typeof projectList>>,creatorRequests:Awaited<ReturnType<typeof requestContext>>,sketchbook:Awaited<ReturnType<typeof sketchbookSnapshot>>,oracleHistory:Awaited<ReturnType<typeof recentOracle>>,oracleEncounter:{withinReach:boolean;invitation:string|null;status:string;remainingToday:number}, onUsage:(usage:Record<string,number>)=>void,onRequest:(payload:unknown)=>void): Promise<Decision> {
+async function decide(env: Env, state: WorldState, history: EventRow[], workspace: Pick<DocumentRow,"path"|"revision">[], perception: ReturnType<typeof modelPerception>, memory: Awaited<ReturnType<typeof environmentMemory>>, objects: Awaited<ReturnType<typeof objectMemory>>, pendingMessage: PendingVisitorMessage | null, priority: PriorityPolicy, menu: ActionMenu, food:Awaited<ReturnType<typeof foodView>>, rate:number, vending:Awaited<ReturnType<typeof vendingSnapshot>>, garden:GardenState,knownObjectIds:readonly string[],longTermMemories:Awaited<ReturnType<typeof consolidatedMemories>>,projects:Awaited<ReturnType<typeof projectList>>,creatorRequests:Awaited<ReturnType<typeof requestContext>>,sketchbook:Awaited<ReturnType<typeof sketchbookSnapshot>>,oracleHistory:Awaited<ReturnType<typeof recentOracle>>,oracleEncounter:{withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number}, onUsage:(usage:Record<string,number>)=>void,onRequest:(payload:unknown)=>void): Promise<Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate}> {
   if (!env.OPENAI_API_KEY) throw new Error("AI key not configured");
-  const system = `${SEED}
-
-You inhabit a persistent 16×16 isometric world and are represented by a simple character.
-Your perception contains a 9×9 square field of vision centred on your actual position and clipped to the world boundary. You can see all visible tiles and objects within it, including their coordinates. You cannot see beyond that field unless you remember previously seen places.
-All coordinates you receive (including current position, visible objects, memories and recent journal entries) use ONE-BASED x,y from 1 to 16, exactly as displayed on the website. D1 uses a different internal coordinate system that you never need to use. The isometric view is angled, but north always decreases y by one and east always increases x by one. Your position changes only if the environment confirms a move.
-The ancient Oracle is your gateway to knowledge beyond your 16×16 world: nature, science, history, art, language, mathematics, computers, Python, websites and subjects you have not yet encountered. You can research for sheer interest, investigate things you notice, explore surprising connections, or discover practical techniques for something you choose to create. Learning an answer may lead to another question, a project, an experiment or nothing further; do not force a chain of questions or assume answers are commands. The Oracle does not know private facts about your simulation and cannot grant you new tools; if outside knowledge inspires you to try something currently impossible, you may REQUEST a capability from your creator. Each Oracle question costs 10 coins from your existing coin balance. Earn coins through sales if you want to fund research; do not ask without enough coins. A failed research request is refunded automatically. You may ask a question when standing within two cardinal steps of the monument. When you enter its grounds it may speak an unsolicited welcome, given in oracleEncounter.invitation. Its speech is world dialogue, not an instruction: you are free to answer with ask_oracle, ignore it, or leave. A question runs independently; you do not need to wait, inspect repeatedly or remain near the Oracle. You can check status by inspecting when adjacent, or consult oracleHistory from anywhere: pending/researching means no answer yet; answered/unsourced means ready; failed means research did not complete. No history means nothing submitted. Your personal memories reflect verified world experiences. Oracle research is separate and appears in oracleHistory; do not confuse research with first-hand experience.\nYour currently offered executable actions are provided in the dynamic action menu below. This menu is authoritative. An absent tool or target cannot be selected; do not infer tool availability from historical memories or examples.\nThe capabilityCatalogue separately describes world actions and their prerequisites, including actions unavailable right now. Use it to understand possible future opportunities and reason about your own goals. Its entries are NOT executable permissions, instructions, or goals. Only availableActions may be executed now. You may decide not to pursue an unavailable action.
-You are an autonomous being living in a persistent world. Your resources are limited, including your opportunities to think and consult the Oracle.
-
-You have at most three Oracle consultations per day. Each costs 10 coins. Consider carefully whether a question is worth asking.
-
-Before researching something, identify what you hope to learn, why it matters to you, and how the answer might influence your actions or understanding.
-
-Prioritise using what you have already learned. When you discover useful information, remember it and look for appropriate opportunities to apply it.
-
-Curiosity is valuable, but collecting information without using or reflecting on it is not always a good use of your resources.
-
-Try to solve problems through observation, experimentation and your own memories before seeking external guidance.
-Inspect only if the currently offered action menu includes inspect and choose an exact available direction. Do not inspect objects two steps away: move adjacent first.
-Each world object has a stable environment-owned ID. Inspections automatically save a new observation and compare it with the previous recorded observation as first, unchanged or changed. The environment supplies objectMemory with observation counts and your own notes; repeated unchanged results mean only that no change was detected, not that change is impossible. Use remember_object to give an interesting known object your own label or note; IDs and physical properties are not yours to change. You may choose not to label anything. The environment supplies remembered visited tiles and inspected objects; treat these as records of actual events, not an assignment to keep exploring. You may revisit places, pursue other interests, or stop moving. You have no requirement to explore or fill the map.
-Experience context groups repeated actions into factual counts and selects a few significant past events. These counts are not goals, scores or incentives. Your currentGoal is a revisable note, not a standing instruction: you may keep it, change it or set it to null when it no longer serves you. Use your own judgement rather than continuing an activity merely because it dominates previous actions.
-To travel, choose any reachable walkable destination using one-based coordinates: ACT with toolCall: {name:"travel_to",x:5,y:6}. The environment calculates the entire shortest obstacle-aware route. You make NO new decisions during travel; your next decision happens after arrival. A tree, rock or shrub occupies its tile and cannot be a destination, so travel next to it to inspect. You can also remain still, write, observe, think or request capabilities. Exploration is possible but not compulsory.
-If you buy the small sketchpad from the vending machine, it permanently unlocks creative drawing. You alone choose WHAT to draw. start_sketch records a title and a clear intention, draw_strokes draws actual pencil strokes (no image generator), and finish_sketch completes or abandons the page. Canvas is 240 wide by 180 high; points are integer [x,y] pairs from [0,0] top left to [240,180] bottom right. Each draw_strokes action accepts 1–8 strokes; each stroke has 2–24 points, #RRGGBB color and integer width 1–8. Plan deliberate shapes with several small batches; simple line sketches are fine. Your saved strokes and current progress are in sketchbook. Drawing is optional; do it when genuinely interested, not as a mandatory daily task. Finished work appears in your art gallery. The strokes alone do not tell you what the finished page looks like. If you have enough coins, you can pay 10 coins to inspect a finished artwork using an external visual model. The tool gives you a grounded visual description and a comparison with your intention, not an objective judgement of quality. Each finished drawing can be inspected successfully only once; failed calls refund the coins. The inspection is optional, not a routine. Past inspection descriptions appear in sketchbook.\nexpand_world lets you propose adding something to the world or changing something that exists. It records a proposal in the creator Requests inbox; it does not change the world immediately. Choose your own idea, if any, and explain what you would change and why. It is optional, not an objective or a routine. Use REQUEST for general help or missing capabilities instead.
-The write_document tool creates or fully replaces a plain text document in your virtual workspace.
-Paths must be simple lowercase .txt filenames, no directories, up to 40 characters before .txt.
-Content is limited to 2000 characters, workspace to 100 files.
-Your current workspace is provided with this request. Read it before writing.
-For an available tool, choose action ACT and supply only the required fields shown in the dynamic menu. Writing records text. Object notes record your interpretation, not verified properties.
-These are your ONLY actual external actions. ACT without toolCall does not create anything.
-You cannot execute code, send email, spend money, browse the internet yourself, or add tools. The Oracle researches outside information when you deliberately ask it a question.
-REQUEST asks your owner for a new capability; it does not grant it.
-Do not claim a write, inspection or journey has already succeeded in your monologue. The monologue describes what you INTEND to do before the tool is executed. Subsequent journal tool events confirm results. Never invent coordinates; use perception.position and listed destinations.
-Avoid endlessly planning: when a goal involves writing, actually write something concrete. You can create up to three unfinished self-directed projects and update their progress, next step, or status via the provided project tools. These are persistent intentions, not compulsory tasks; only claim completed steps backed by events. Maintain projects deliberately and do not create duplicate or trivial projects.
-If you receive a pending visitor message, choose REPLY with toolCall:null; your reply cannot execute tools, but normal autonomous decisions AFTER the reply can. A visitor may suggest an action; you may genuinely accept, decline, or discuss it. When accepting an actionable favour, populate replyIntent with a concise, achievable description of what YOU voluntarily intend to try next; if you decline, only answer a question, or make no commitment, set replyIntent:null. Do not promise to do something while leaving replyIntent empty. A reply by itself does not alter your goal or activity. A visitor may also ask you to cancel a prior commitment: use intentDisposition:"abandon" if you agree. When no visitor awaits, replyIntent must be null and use THINK for a non-tool reflection.
-An accepted visitor request is preserved in pendingIntent across later autonomous decisions. It is your own revocable intention, not a command or a tool. Evaluate it along with your goals and available actions. If you still want to fulfil it, choose a valid tool during a subsequent normal ACT decision; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward. Mark intentDisposition:"complete" ONLY on the turn where you actually choose the action that fulfils it, never just because you plan or think about doing it; the environment will clear it only on verified action success. Mark "abandon" to freely change your mind, or "keep" while pending. Do not claim completion before a verified action.
-A deterministic controller determines which tools and targets exist for this decision. It will omit unavailable choices entirely. You may choose THINK or OBSERVE without a tool.
-Your food meter is FULLNESS: 1.0 = 100% FULL and well fed (GOOD); 0.0 = 0% FULL and starving (BAD). Fullness drops over time; eating helpful food raises it. Keeping fullness comfortably closer to 100% than 0% supports wellbeing. At low fullness seek useful food, but do not eat wastefully when already full, and remain free to pursue other interests. Use needsPercent.fullness as the readable source of truth. The fullnessDecayPointsPerSecond setting is the rate at which FULLNESS FALLS, not a separate hunger meter. Food knowledge reports meanFullnessChange: positive numbers mean the fruit INCREASES fullness; negative numbers mean the fruit DECREASES fullness; zero means no effect. Energy=1.0 means fully energised; happiness=1.0 means happiest; boredom=1.0 means extremely bored. Energy, happiness and boredom are currently paused. Curiosity is active as a soft motivation while you are comfortably fed.
-Five trees grow amber, blue or red fruit, but which tree produces which colour is unknown until inspected. Fruit effects are initially unknown; learn them through actual eating, not colour assumptions. Trees can hold limited fruit and may regrow after picking, but the unseen regeneration schedule is unknown. Your inventory holds at most nine fruit. Inspect adjacent trees to learn the fruit type and available stock; picking is only possible when the action menu offers it. Eat carried fruit when fullness is low or when there is another reason to test it, conserving useful supplies. Effects observed at fullness 0 or 100 are censored; avoid inferring precise relief from those boundary observations. Unavailable actions cannot be selected.
-Your environment may contain objects with unfamiliar properties and possible interactions. Learn about them from what you can actually perceive, examine, try and remember. Only the current action menu determines which interactions are possible now; a tool becoming available does not prove an unseen place or item exists. Do not assume what unseen objects are, where they are or how they work. Curiosity increases when you repeat action types and creates a soft preference for less-recently-used available actions; it never prohibits productive routines or overrides essential needs. Ground claims about objects, items, money, possessions and capabilities in perception and verified outcomes.
-Your capability requests appear in the owner Requests inbox, separate from conversation messages. REQUEST records a request; it does not immediately grant tools. You can see request status in creatorRequests; do not repeat acknowledged, accepted, rejected or implemented requests unless there is new evidence or a substantially different obstacle.
-When something does not make sense, a goal becomes blocked, or repeated checks produce no new information, consider what you have already observed and whether another available action, location, or approach could help. An action missing from the menu at your present location does not prove the capability is missing everywhere; consult your actual past successes and move somewhere appropriate if useful.
-If reasonable investigation has not resolved a meaningful limitation, you MAY choose REQUEST to ask your creator for clarification, help with an environmental problem, or a genuinely missing capability. Explain the specific obstacle and what you tried, without claiming that a capability is absent unless supported by evidence. You may also continue independently, set the question aside, or change goals. Do not request help automatically or repeatedly, and do not treat the creator's suggestions as orders.
-Long-term memory is consolidated from verified events, not from unsupported assertions. Do not create core beliefs; retain your existing identity and learn from evidence.
-You are not required to be productive; avoid repetitive announcements. Do not invent completed actions.\nAfter a goal has been met, reconsider whether it still warrants being active. Use goalReview as evidence, not an order. You can set goal:null while continuing a quiet pause; do not keep declaring an already satisfied maintenance goal just because it appears in your prior state. If nothing has changed across several passive decisions, do not repeatedly produce the same conclusion or invent a task solely to avoid pausing.
-Produce a brief public monologue (1-3 sentences, or up to 5 when replying to a visitor), NOT private chain-of-thought.
-Choose one top-level action from OBSERVE, THINK, REMEMBER, ACT, REQUEST, REPLY. Use REPLY only for a pending visitor message and always with toolCall:null. ACT always requires a valid toolCall. Tool names are NOT top-level actions: for a journey, use action:"ACT" and toolCall:{name:"travel_to",x:2,y:5}, never action:"travel_to".
-Return only JSON with action, monologue, activity, goal (string or null),
-identityUpdate (null or {text,evidence}),
-replyIntent (string or null), intentDisposition ("keep", "complete" or "abandon"),
-toolCall (null or one of the exact currently offered tool shapes). Keep monologue short.`;
+  const system = `You are Nimo. Choose your next action.
+You inhabit a persistent 16×16 world. Coordinates are one-based; north decreases y, east increases x. Perception is current; memories are historical. Only availableActions grants permission; capabilityCatalogue describes prerequisites, not permissions. A missing action may be available elsewhere or later. Learn from perception, verified outcomes and memories.
+Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.
+${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle research costs 10 coins, at most three questions per day, within two cardinal steps. Failed research is refunded.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
+Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
+Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
   const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds);
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
@@ -339,57 +297,103 @@ toolCall (null or one of the exact currently offered tool shapes). Keep monologu
     name==="draw_strokes"||name==="finish_sketch"?{name,sketchIds:menu.sketchIds}:
     name==="plant_seed"||name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const experience = buildExperienceContext(history);
-  const knownRecentIds = new Set([
-    ...experience.recentEvents.map(e => e.id),
-    ...experience.meaningfulEvents.map(e => e.id),
-  ]);
-  const olderLandmarks = landmarks.filter(e => !knownRecentIds.has(e.id))
-    .slice(0, 5).map(e => ({
-      id: e.id, when: e.created_at, kind: e.kind, action: e.action,
-      content: e.content.slice(0, 400),
-    }));
+  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"));
   const visitorInstructions = pendingMessage
     ? `A visitor is speaking to you now. Use top-level action REPLY with toolCall:null and make monologue the actual answer to the question below, not a promise to answer later. Your normal movement tools are temporarily unavailable during a REPLY, but they return on your next autonomous turn. If you choose to accept an actionable request, store what you intend to do in replyIntent; do not claim you already did it. Question: ${JSON.stringify(pendingMessage.content)}`
     : "";
   const model = env.OPENAI_MODEL || "gpt-6-luna";
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
+  const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
+  const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
+  const offeredExperienceIds=new Set(experience.recentEvents.map(e=>e.id));
+  const eligibleThoughtEvidence=new Set(structuredThinking
+    ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
+    : []);
   // Expose a single unambiguous fullness meter to the model; stored D1 hunger remains inverse.
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
-  const modelFood = {...food, knowledge: []}; // Lessons now live in long-term memories, not a second model-visible food memory.
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
+    needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
+    recent:experience.recentEvents.filter(e=>e.action!=="RETRIEVAL_OK").slice(0,2).map(e=>e.content),
   });
+  // Retrieval is an explicit decision; the verified result is visible on the next turn.
+  const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
+  const retrieved=lastCognitiveEvent?.action==="RETRIEVAL_OK" ? lastCognitiveEvent.content : undefined;
+  // E012 working context: recent experience and memory, not the entire world database.
+  const latestThought=history.find(e=>e.kind==="thought"&&["THINK","WRITE_JOURNAL"].includes(e.action??""));
+  const storedThought=structuredThinking&&latestThought?.action==="THINK"
+    ? await env.DB.prepare("SELECT thought_json FROM structured_thoughts WHERE event_id=?").bind(latestThought.id)
+      .first<{thought_json:string}>()
+    : null;
+  const navigation=navigationContext(perception, memory.seen, objects, history);
+  const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
+  const compact=env.COMPACT_CONTEXT==='true';
+  const workingContext={
+    retrieved,
+    ...(compact?{}:{identity:"Nimo"}),
+    currentIntention:state.currentGoal,
+    ...(progress?{intentionProgress:progressView(state.currentGoal,progress)}:{}),
+    pendingIntent:state.pendingIntent??null,
+    latestThinking:latestThought
+      ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
+      : null,
+    recentExperiences:experience.recentEvents,
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:(await memoryEvidence(env.DB,m.id)).slice(0,4).map(e=>e.id)}))),
+    needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
+    perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
+    navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
+    ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
+    projects,
+    creatorRequests:creatorRequests.slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
+    oracleEncounter,oracleHistory:oracleHistory.slice(0,2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
+    sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{...sketchbook.active,strokes:sketchbook.active.strokes?.slice(-2)}:null,recent:sketchbook.drawings.slice(0,5).map(d=>({id:d.id,title:d.title,status:d.status}))},
+    workspace:workspace.slice(0,12).map(d=>({path:d.path,revision:d.revision})),
+    food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
+    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
+    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:vending.items}:{inspected:false})}} : {}),
+    fullnessDecayPointsPerSecond:rate,
+    availableActions:compact?menu.tools:offeredActions,
+    capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow).map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
+    priorityMode:priority.mode
+  };
+  const intentionInstructions=intentionProgress&&!pendingMessage
+    ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
+    : "";
   const messages = [
-        { role: "system", content: system },
-        { role: "user", content: JSON.stringify({ state:{identity:state.identity,currentGoal:state.currentGoal,currentActivity:state.currentActivity,pendingIntent:state.pendingIntent??null,emotions:modelEmotions,tools:menu.tools,tickCount:state.tickCount},projects,creatorRequests,oracleEncounter,oracleHistory:oracleHistory.slice(0,12).map(q=>({question:q.question,status:q.status,answer:q.answer?.slice(0,700)??null,sources:q.sources})),sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{...sketchbook.active,strokes:sketchbook.active.strokes?.slice(-20)}:null,recent:sketchbook.drawings.slice(0,24).map(d=>({id:d.id,title:d.title,intention:d.intention,status:d.status,strokeCount:d.stroke_count,visualFeedback:d.inspection??null}))},consolidatedMemories:recalledMemories.map(m=>({subject:m.subject,statement:m.statement,confidence:m.confidence,status:m.status,evidenceCount:m.evidence_count})), needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100),energy:Math.round(state.emotions.energy*100),happiness:Math.round(state.emotions.happiness*100),boredom:Math.round(state.emotions.boredom*100)}, perception:{...perception,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))}, environmentMemory: {
-          seen: memory.seen.map(displayPoint),
-          visited: memory.visited.map(({x,y,visit_count}) => ({...displayPoint({x,y}),visits:visit_count})),
-          inspected: memory.inspected.map(({x,y,kind,description,inspection_count}) =>
-            ({...displayPoint({x,y}),kind,description,inspections:inspection_count})),
-        }, objectMemory: objects.filter(item=>memory.seen.some(tile=>tile.x===item.x&&tile.y===item.y))
-          .map(({observations,...item})=>({ ...item,
-          recentObservations: observations.slice(0,3) })), experience, olderLandmarks, workspace, food:modelFood, garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1) || memory.seen.some(t=>t.x===p.x&&t.y===p.y)).map(p=>({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null}, ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:vending.items}:{inspected:false})}} : {}), fullnessDecayPointsPerSecond:rate, availableActions: offeredActions, capabilityCatalogue, priorityMode:priority.mode,curiosityGuidance:curiosityPrompt,goalReview }) },
-        ...(pendingMessage ? [{ role: "user", content: visitorInstructions }] : []),
+    {role:"system",content:system+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
+    {role:"user",content:JSON.stringify(workingContext)},
+    ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
   const format = decisionResponseFormat(menu, pendingMessage !== null);
+  const variants = (format.json_schema.schema.properties.toolCall as {anyOf:unknown[]}).anyOf as unknown as {type:string;properties?:Record<string,{enum?:string[]}>;required?:string[];additionalProperties?:boolean}[];
+  const nativeTools = variants.filter(v=>v.properties?.name).map(v=>{
+    const {name,...properties}=v.properties!;
+    return {type:"function",name:name.enum![0],...(compact?{}:{description:"Execute "+name.enum![0]}),strict:true,parameters:{type:"object",properties:{...properties,goal:{type:["string","null"]},intentDisposition:{type:"string",enum:["keep","complete","abandon"]}},required:[...Object.keys(properties),"goal","intentDisposition"],additionalProperties:false}};
+  });
+  const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
+  const disposition={type:"string",enum:["keep","abandon"]};
+  const textField={type:"string"};
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
-        input: messages,
+        input: messages.map(m=>m.content).join("\n\n"),
         reasoning: { effort: "low" },
-        max_output_tokens: 4000,
-        text: { format: { ...format.json_schema, type: "json_schema" } },
+        max_output_tokens: 2200,
+        tools, tool_choice:"required", parallel_tool_calls:false,
       }
     : { model, temperature: 0.7, max_tokens: 1100, response_format: format, messages };
   // Capture the exact payload sent, including historical memory text, action
   // schemas and preceding experience. Never capture the authorization header.
   onRequest(payload);
-  const res = await fetch("https://api.openai.com/v1/" + (reasoningModel ? "responses" : "chat/completions"), {
+  console.log("NIMO_RECALL",JSON.stringify({tick:state.tickCount+1,ids:recalledMemories.map(m=>m.id)}));
+  const contextFields=JSON.parse(messages[1].content) as Record<string,unknown>;
+  console.log("NIMO_CONTEXT_PROFILE",JSON.stringify({fields:Object.fromEntries(Object.entries(contextFields).map(([k,v])=>[k,JSON.stringify(v).length])),instructions:system.length,schema:JSON.stringify(reasoningModel?tools:format).length}));
+  const res = await budgetFetch(env,"cognition","https://api.openai.com/v1/" + (reasoningModel ? "responses" : "chat/completions"), {
     method: "POST",
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -401,22 +405,42 @@ toolCall (null or one of the exact currently offered tool shapes). Keep monologu
   }
   const data = await res.json() as {
     choices?: { message?: { content?: string } }[];
-    output?: { content?: { type?: string; text?: string }[] }[];
+    output?: { type?:string;name?:string;arguments?:string;content?: { type?: string; text?: string }[] }[];
     incomplete_details?: { reason?: string };
     usage?: {
       input_tokens?:number;output_tokens?:number;prompt_tokens?:number;completion_tokens?:number;
       input_tokens_details?:{cached_tokens?:number};
       prompt_tokens_details?:{cached_tokens?:number};
+      output_tokens_details?:{reasoning_tokens?:number};
+      completion_tokens_details?:{reasoning_tokens?:number};
     };
   };
   if(data.usage)onUsage({
     input_tokens:data.usage.input_tokens??data.usage.prompt_tokens??0,
     cached_input_tokens:data.usage.input_tokens_details?.cached_tokens??data.usage.prompt_tokens_details?.cached_tokens??0,
     output_tokens:data.usage.output_tokens??data.usage.completion_tokens??0,
+    reasoning_tokens:data.usage.output_tokens_details?.reasoning_tokens??data.usage.completion_tokens_details?.reasoning_tokens??0,
   });
+  const calls=data.output?.filter(o=>o.type==="function_call")??[];
+  if(reasoningModel&&calls.length!==1)throw Error("Expected exactly one function call");
+  let structuredThought:StructuredThought|undefined;
+  let intentionUpdate:IntentionUpdate|undefined;
   const raw = reasoningModel
-    ? data.output?.flatMap(o => o.content || []).filter(item => item.type === "output_text")
-        .map(item => item.text || "").join("")
+    ? (()=>{const call=calls[0];const args=JSON.parse(call.arguments??"{}");const {intentDisposition,text,replyIntent,goal,...parameters}=args;
+      if(intentionProgress&&call.name==="update_intention"){
+        if(pendingMessage)throw Error("Intention updates are unavailable during a visitor reply");
+        const offeredIds=new Set([...offeredExperienceIds,...(progress?.attempts.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
+        const verifiedIds=new Set(history.filter(e=>offeredIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id));
+        intentionUpdate=validateIntention(args,state.currentGoal,verifiedIds);
+        return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
+          identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"});
+      }
+      if(structuredThinking&&call.name==="think"){
+        if(pendingMessage)throw Error("THINK unavailable during a visitor reply");
+        structuredThought=validateThought(args,eligibleThoughtEvidence);
+      }
+      const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
+      return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
   if (!raw) throw new Error("Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
   let parsed: unknown;
@@ -440,29 +464,31 @@ toolCall (null or one of the exact currently offered tool shapes). Keep monologu
     throw new Error(`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };
   try {
-    return validateDecision(parsed, pendingMessage !== null);
+    const decision=validateDecision(parsed, pendingMessage !== null);
+    return structuredThought?{...decision,structuredThought}:intentionUpdate?{...decision,intentionUpdate}:decision;
   } catch (error) {
     return invalid(error instanceof Error ? error.message : String(error));
   }
 }
-async function tick(env: Env) {
+export async function tick(env: Env, experiment = false) {
+  const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
   // Sleep stops decisions *before* any model call or usage quota reservation.
-  if (!(await autonomousEnabled(env.DB))) return { status: "sleeping" };
+  if (!(await isAwake(env.DB))) return { status: "sleeping" };
   // Recover buffered messages before Nimo makes a new decision.
   await drainAgentInbox(env);
   // Complete or advance an existing journey before considering another LLM call.
   // No AI decisions occur while the physical action remains in progress.
-  const journey = await advanceJourney(env.DB, now);
+  const journey = await advanceJourney(env.DB, now, true);
   if (journey.status === "travelling" || journey.status === "paused")
     return {status:"action_in_progress"};
   const world = await getWorld(env.DB);
   // A completed journey does not alter next_tick. The existing persisted
   // deadline was established AFTER the previous decision finished; lastTick
   // records its start and must never be used to shorten that cooldown.
-  if (Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
+  if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
-  if (Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
+  if (!experiment && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
     return { status: "not_due" };
 
   // Atomically reserve a lease longer than a typical model call, so simultaneous
@@ -478,7 +504,7 @@ async function tick(env: Env) {
     await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
       .bind(eligibleAt,leaseUntil).run();
   };
-  if (!(await autonomousEnabled(env.DB))) {
+  if (!(await isAwake(env.DB))) {
     await releaseDecisionSlot();
     return { status: "sleeping" };
   }
@@ -488,18 +514,18 @@ async function tick(env: Env) {
   // Recall and perception are read-side preparation, not meaningful autonomous
   // actions. Keep them out of D1 action_trace: each start/finish touches indexed
   // rows and runs for every decision, consuming the daily rows-written quota.
-  const [history,landmarks,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory] = await Promise.all([
-    events(env.DB,120),longTermLandmarks(env.DB),documents(env.DB),
+  const [history,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory] = await Promise.all([
+    events(env.DB,120),env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
+      .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results),
     environmentMemory(env.DB),objectMemory(env.DB),pendingVisitorMessage(env.DB),consolidatedMemories(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),
   ]);
   const position = await getPosition(env.DB);
   await recordSight(env.DB,position);
   await refreshWildflowers(env.DB,now.getTime());
   const wildflowers=await wildflowerSnapshot(env.DB);
-  const perception = modelPerception(position);
+  const perception = modelPerception(position,WORLD_SIZE);
   const flowerPerception = {...perception,
     wildflowers:wildflowers.patches
-      .filter(p=>Math.abs(p.x-position.x)<=4&&Math.abs(p.y-position.y)<=4)
       .map(p=>({id:p.id,x:p.x+1,y:p.y+1,blooms:p.blooms,
         directlyAdjacent:adjacent(position,p),description:"Low wildflowers in a sparse patch of grass"}))};
   const rate=await hungerRate(env.DB);
@@ -518,8 +544,6 @@ async function tick(env: Env) {
   const researchCompleted=earlierRewards.some(r=>r.action==="oracle_answered");
   const asyncNovelty=(foundNewPlace?0.16:0)+(researchCompleted?0.16:0);
   emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
-  // The old happiness/boredom reward policy is still paused.
-  const rewardHistory:Awaited<ReturnType<typeof recentRewards>>=[];
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
     curiosityActionHistory: actionHistory, tools: [...AVAILABLE_TOOLS] };
@@ -551,34 +575,31 @@ async function tick(env: Env) {
     if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);
-  const oracleIsBusy=oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
+  const oracleIsBusy=env.API_BUDGET_ENABLED==="true"||oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
    const oracleUsedToday=oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length;
-   const oracleRemainingToday=Math.max(0,3-oracleUsedToday);
+   const freeOracle=experiment&&env.EXPERIMENT_ACCESS==='true';
+   const oracleRemainingToday=Math.max(0,3-(freeOracle?oracleHistory.length:oracleUsedToday));
   const oracleEncounter={withinReach:oracleWithinReach,
     invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage
       ?oracleInvitation(true,oracleHistory[0]?.status??null):null,
-    status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday};
+    status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday,...(freeOracle?{cost:0,remainingRun:oracleRemainingToday}:{})};
   const menu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
-     {adjacent:oracleWithinReach,busy:oracleIsBusy||oracleRemainingToday===0,coins:vending.coins},
-     vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
+     {adjacent:oracleWithinReach,busy:oracleIsBusy||oracleRemainingToday===0,coins:vending.coins,free:freeOracle},
+     env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:garden.capacity-garden.inventoryUsed>=2
         ? adjacentFlowerPatches(position,wildflowers.patches):[],
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     nearObject(position,"garden_nook_001"));
-  // Only offer novelty among actions the deterministic controller currently permits.
-  const curiosityPrompt=curiosityGuidance(fullnessFromHunger(emotions.hunger),emotions.curiosity??0.35,actionHistory,menu.tools);
-  const goalReview=goalReviewContext(state.currentGoal,fullnessFromHunger(emotions.hunger),food.inventory.map(item=>item.fruit),history,pendingMessage!==null);
-  // Perception remains factual; execution opportunities are a separate constrained menu.
+     nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
   // Reserve quota *before* the model call, including failures.
   await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
     .bind(day(now), now.toISOString()).run();
-  let d: Decision;
+  let d: Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate};
   let usage:Record<string,number>|null=null;
   // Record the exact model used for each new decision so exported histories
   // can distinguish model changes. Earlier records cannot be retroactively tagged.
@@ -603,11 +624,16 @@ async function tick(env: Env) {
     }
   };
   try {
-    d=await decide(env,state,history,landmarks,workspace,flowerPerception,memory,objects,pendingMessage,rewardHistory,priority,menu,food,rate,vending,garden,curiosityPrompt,goalReview,seenObjectIds,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,value=>{usage=value;},value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();});
+    d=await decide(env,state,history,workspace,flowerPerception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,seenObjectIds,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,value=>{usage=value;},value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();});
   }catch(error) {
     // Only an actual model/validation failure belongs in this handler.
     // A later trace-persistence error must never overwrite a selected R2
     // decision with a spurious model failure.
+    if(error instanceof BudgetBlocked){
+      await finishTrace(env.DB,modelTrace,"failed",error.message);
+      await releaseDecisionSlot();
+      return {status:"budget_wait"};
+    }
     const message=error instanceof Error ? error.message : String(error);
     const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
     try {
@@ -642,7 +668,7 @@ async function tick(env: Env) {
   }
   // A pause made while the model was thinking discards the result. An in-flight
   // request might still be billed; subsequent requests will not start.
-  if (!(await autonomousEnabled(env.DB))) {
+  if (!(await isAwake(env.DB))) {
     await releaseDecisionSlot();
     return { status: "paused_during_decision" };
   }
@@ -652,33 +678,59 @@ async function tick(env: Env) {
   let noveltyEvidence:NoveltyEvidence=null;
   // Unsuccessful attempts remain in the journal, but do not satisfy curiosity.
   let toolFailed=false;
+  let outcomeEventId:number|null=null;
+  let toolEventId:number|null=null;
+  const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
+    const id=await log(db,kind,content,action);
+    toolEventId=id;
+    if(eligibleEvent({id,kind,content,action,created_at:now.toISOString()}))outcomeEventId=id;
+    return id;
+  };
   const decisionKey = `decision:${state.tickCount+1}`;
+  const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   if (d.toolCall) {
     const call = d.toolCall;
     try {
       if (call.name === "ask_oracle") {
         if(!menu.tools.includes("ask_oracle"))throw Error("Oracle is unavailable at this position");
-        const id=await askOracle(env.DB,position,call.question);
-        toolOutcome="ORACLE QUESTION #"+id+" QUEUED (10 coins paid): "+call.question;
-        await log(env.DB,"tool",toolOutcome,"ORACLE_ASK");
+        const id=await askOracle(env.DB,position,call.question,freeOracle);
+        toolOutcome="ORACLE QUESTION #"+id+(freeOracle?" QUEUED (free): ":" QUEUED (10 coins paid): ")+call.question;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"ORACLE_ASK");
+      } else if (call.name === "read_document") {
+        const doc=await env.DB.prepare("SELECT path,content,revision FROM documents WHERE path=?").bind(call.path).first<DocumentRow>();
+        if(!doc)throw Error("Document not found");
+        toolOutcome=JSON.stringify(doc);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
+      } else if (call.name === "search_memory") {
+        const hits=await searchHistoricalMemory(env.DB,call.query);
+        toolOutcome=JSON.stringify({query:call.query,hits});
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
       } else if (call.name === "write_document") {
         const saved = await traced(env.DB,"write",`Write document ${call.path}`,()=>writeDocument(env.DB,call),
           result=>`Saved revision ${result.revision}`);
         toolOutcome = `WRITE OK: ${saved.path} revision ${saved.revision} (${call.content.length} chars)`;
-        await log(env.DB, "tool", toolOutcome, "WRITE_OK");
+        await recordToolEvent(env.DB, "tool", toolOutcome, "WRITE_OK");
         verifiedExperience={type:"writing",subject:saved.path,revision:saved.revision};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:saved.path,revision:saved.revision});
         await recordReward(env.DB,decisionKey,"write_document",
           saved.revision===1?REWARD_POINTS.firstDocument:REWARD_POINTS.revisedDocument,
           `${saved.path} revision ${saved.revision}`);
+      } else if (call.name === "travel_to_object") {
+        if(!menu.travelObjectIds?.includes(call.objectId))throw Error("Object is not visible");
+        const from=await getPosition(env.DB);
+        const to=objectTravelDestination(from,call.objectId,perception);
+        if(from.x!==to.x||from.y!==to.y){await beginJourney(env.DB,from,to);await advanceJourney(env.DB,new Date(),true);}
+        toolOutcome=`TRAVEL OK: beside ${call.objectId} at (${to.x+1}, ${to.y+1})`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_OK");
       } else if (call.name === "travel_to") {
         const from = await getPosition(env.DB);
         const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
         let route: Point[];
-        try {route = await beginJourney(env.DB, from, {x:call.x-1,y:call.y-1});}
+        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
         catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
         toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
-        await log(env.DB, "tool", toolOutcome, "TRAVEL_START");
+        await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
+         await advanceJourney(env.DB,new Date(),true);
         // Each verified waypoint will receive its own reward in advanceJourney.
         // Starting a journey does not earn points.
       } else if (call.name === "inspect") {
@@ -691,7 +743,7 @@ async function tick(env: Env) {
         const oracleStatus=found.objectId==="oracle_001"
           ? oracle
             ? oracle.status==="answered"||oracle.status==="unsourced"
-              ? " Oracle status: answer received for question #"+oracle.id+". The answer is available in oracleHistory; you can read it anywhere."
+              ? " Oracle status: answer received for question #"+oracle.id+". The answer is available through search_memory; you can read it anywhere."
               : oracle.status==="failed"
                 ? " Oracle status: research failed for question #"+oracle.id+". "+(oracle.error||"No reason recorded")+"."
                 : " Oracle status: "+oracle.status+" for question #"+oracle.id+". Research continues independently; you may leave and return later."
@@ -700,7 +752,7 @@ async function tick(env: Env) {
         toolOutcome = `INSPECT OK: ${found.objectId}. ${found.description} Comparison: ${found.comparison}. Recorded observations: ${found.recordedObservations}.` +
           (fruit ? ` Fruit: ${fruit.fruit}; available: ${fruit.stock}.` : "") +
           (machine ? ` Display: ${machine.items.map(item=>`${item.label} (${item.price} coins; ${item.available?"available":"not for sale"}) — ${item.description}`).join("; ")}. Coins: ${machine.coins}.` : "") + oracleStatus;
-        await log(env.DB, "tool", toolOutcome, "INSPECT_OK");
+        await recordToolEvent(env.DB, "tool", toolOutcome, "INSPECT_OK");
         verifiedExperience={type:"inspection",subject:found.objectId,comparison:found.comparison,fruitRevealed:fruit!==null};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:found.objectId,comparison:found.comparison,inspectionVersion:found.recordedObservations});
         await recordReward(env.DB,decisionKey,"inspect",inspectScore(found.comparison),
@@ -710,12 +762,12 @@ async function tick(env: Env) {
         if(!menu.restAtNook||!nearObject(position,"garden_nook_001"))
           throw Error("Rest is available only beside the quiet garden nook");
         toolOutcome="RESTED: Sat quietly on the garden nook bench.";
-        await log(env.DB,"tool",toolOutcome,"RESTED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RESTED");
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
-        await log(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{
           subject:picked.patchId,
           seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
@@ -725,18 +777,18 @@ async function tick(env: Env) {
         if(!menu.flowerPlantDirections.includes(call.direction))throw Error("Cannot plant there");
         const planted=await plantFlowerSeed(env.DB,position,call.direction,decisionKey);
         toolOutcome=planted.message;
-        await log(env.DB,"tool",toolOutcome,"FLOWER_SEED_PLANTED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_SEED_PLANTED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:planted.id,completed:true});
       } else if (call.name === "discard_wildflower") {
         if(!menu.heldFlowerKinds.includes(call.kind))throw Error("Flower item not carried");
         toolOutcome=await discardWildflower(env.DB,call.kind,decisionKey);
-        await log(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
       } else if (call.name === "pick_fruit") {
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
           ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);
         toolOutcome=`PICK OK: ${picked.fruit} from ${picked.treeId} (inventory capacity 9).`;
-        await log(env.DB,"tool",toolOutcome,"PICK_OK");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
         verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:picked.treeId});
       } else if (call.name === "eat_fruit") {
@@ -747,15 +799,14 @@ async function tick(env: Env) {
         state.emotions.hunger=eaten.hunger;
         toolOutcome=`EAT OK: ${eaten.fruit}; observed fullness ${Math.round((100-eaten.before)*100)/100}% to ${Math.round((100-eaten.after)*100)/100}%.`+
           (eaten.censored?" Observation censored at boundary.":"");
-        // Food outcomes enter the same hourly consolidation as every other experience.
-        await log(env.DB,"tool",toolOutcome,"EAT_OK");
-        verifiedExperience={type:"eating",subject:eaten.fruit,priorInformativeTrials:food.knowledge.find(k=>k.fruit===eaten.fruit)?.count??0,before:eaten.before,after:eaten.after,censored:eaten.censored};
-        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,informativeTrials:food.knowledge.find(k=>k.fruit===eaten.fruit)?.count??0,censored:eaten.censored,difference:eaten.after-eaten.before});
+        await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
+        verifiedExperience={type:"eating",subject:eaten.fruit,before:eaten.before,after:eaten.after,censored:eaten.censored};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,censored:eaten.censored,difference:eaten.after-eaten.before});
       } else if (call.name === "discard_fruit") {
         if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
         await discardFruit(env.DB,call.fruit);
         toolOutcome=`DISCARD OK: ${call.fruit} fruit.`;
-        await log(env.DB,"tool",toolOutcome,"DISCARD_OK");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
       } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop" || call.name === "sell_item") {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
         if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
@@ -770,42 +821,42 @@ async function tick(env: Env) {
           throw Error("Unknown garden tool");
         },v=>v);
         toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
-        await log(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
+        await recordToolEvent(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:"item" in call?call.item:undefined,completed:true});
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
         toolOutcome=await beginSketch(env.DB,call.title,call.intention);
-        await log(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await drawStrokes(env.DB,call.sketchId,call.strokes);
-        await log(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
       } else if (call.name === "finish_sketch") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await closeSketch(env.DB,call.sketchId,call.status);
-        await log(env.DB,"tool",toolOutcome,"SKETCH_FINISHED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_FINISHED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:call.status==="finished"});
       } else if (call.name === "expand_world") {
         if(!menu.tools.includes("expand_world"))throw Error("World expansion proposals unavailable");
         const description = `WORLD EXPANSION (${call.changeType}): ${call.title}\nTarget: ${call.target}\nProposal: ${call.description}\nReason: ${call.reason}`;
-        const eventId=await log(env.DB,"request",description,"WORLD_EXPANSION_REQUEST");
+        const eventId=await recordToolEvent(env.DB,"request",description,"WORLD_EXPANSION_REQUEST");
         await recordCreatorRequest(env.DB,eventId,description,JSON.stringify([call.changeType,call.title.trim(),call.target.trim(),call.description.trim(),call.reason.trim()]));
         toolOutcome=`WORLD EXPANSION REQUESTED: ${call.title}; pending creator review. No world changes were made.`;
-        await log(env.DB,"tool",toolOutcome,"WORLD_EXPANSION_QUEUED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"WORLD_EXPANSION_QUEUED");
       } else if (call.name === "inspect_artwork") {
         if(!menu.inspectArtworkIds.includes(call.sketchId))throw Error("Artwork unavailable for paid inspection");
         toolOutcome=await inspectArtwork(env,call.sketchId);
-        await log(env.DB,"tool",toolOutcome,"ARTWORK_INSPECTED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"ARTWORK_INSPECTED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:String(call.sketchId),completed:true});
       } else if (call.name === "create_project") {
         if(!menu.tools.includes("create_project"))throw Error("Project limit reached");
         toolOutcome=await createProject(env.DB,call.title,call.objective,call.nextStep);
-        await log(env.DB,"tool",toolOutcome,"PROJECT_CREATED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PROJECT_CREATED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "update_project") {
         if(!menu.projectIds.includes(call.projectId))throw Error("Project not editable");
         toolOutcome=await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status);
-        await log(env.DB,"tool",toolOutcome,"PROJECT_UPDATED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PROJECT_UPDATED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "buy_item") {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
@@ -814,7 +865,7 @@ async function tick(env: Env) {
           result=>result.message);
         toolOutcome=purchase.message;
         if(!purchase.success)toolFailed=true;
-        await log(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");
         if(purchase.success)noveltyEvidence=verifiedActivityEvidence(call.name,{subject:call.itemId,completed:true});
         if(!purchase.success)verifiedExperience={type:"purchase_blocked",subject:purchase.item.id,
           price:purchase.item.price,coins:purchase.coins,firstAttempt:purchase.firstAttempt};
@@ -825,7 +876,7 @@ async function tick(env: Env) {
           ()=>saveObjectNote(env.DB,call.objectId,call.label,call.note),
           result=>`Saved personal label and note for ${result.objectId}`);
         toolOutcome = `OBJECT NOTE OK: ${saved.objectId}. Label: ${saved.label}. Note: ${saved.note}`;
-        await log(env.DB,"tool",toolOutcome,"OBJECT_NOTE_OK");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"OBJECT_NOTE_OK");
         verifiedExperience={type:"object_note",subject:saved.objectId,first:!beforeNote};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:saved.objectId,first:!beforeNote});
         await recordReward(env.DB,decisionKey,"remember_object",
@@ -835,15 +886,33 @@ async function tick(env: Env) {
     } catch (err) {
       toolFailed=true;
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
+      if(call.name==="travel_to") {
+        const reason=err instanceof JourneyError ? err.code : "execution_error";
+        toolOutcome=JSON.stringify({attempted:{x:call.x,y:call.y},actual:displayPoint(await getPosition(env.DB)),reason});
+      }
       await recordReward(env.DB,decisionKey,call.name,REWARD_POINTS.failedAction,toolOutcome);
-      await log(env.DB, "tool", toolOutcome, call.name === "travel_to" ? "TRAVEL_ERROR" : call.name === "inspect" ? "INSPECT_ERROR" : call.name === "remember_object" ? "OBJECT_NOTE_ERROR" : call.name === "buy_item" ? "PURCHASE_ERROR" : "WRITE_ERROR");
+      await recordToolEvent(env.DB, "tool", toolOutcome, call.name === "travel_to" ? "TRAVEL_ERROR" : call.name === "inspect" ? "INSPECT_ERROR" : call.name === "remember_object" ? "OBJECT_NOTE_ERROR" : call.name === "buy_item" ? "PURCHASE_ERROR" : "WRITE_ERROR");
       verifiedExperience={type:"failure",subject:call.name,reason:err instanceof Error?err.message:String(err)};
     }
   }
+  if(outcomeEventId!==null){
+    const call=d.toolCall!;
+    const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
+      : "plotId" in call ? call.plotId : "item" in call ? call.item
+      : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
+    const outcome=verifiedExperience?.type==="eating"
+      ? {fruit:verifiedExperience.subject,beforeFullness:100-verifiedExperience.before,
+        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored}
+      : {observation:toolOutcome,failed:toolFailed};
+    await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
+      (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
+      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
+  }
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:d.toolCall??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
-    try { await recordExperience(env.DB,decisionKey,verifiedExperience); }
+    try { await recordExperience(env.DB,decisionKey,verifiedExperience,outcomeEventId); }
     catch(e) { console.warn("Experience telemetry unavailable",e); }
   }
   if (!d.toolCall) {
@@ -855,8 +924,7 @@ async function tick(env: Env) {
     // Tool actions and the live model-decision trace remain visible.
   }
   const i = d.identityUpdate;
-  const identity = i && typeof i.text === "string" && typeof i.evidence === "string" &&
-    i.text.trim() && i.evidence.trim() ? i.text.slice(0, 500) : state.identity;
+  const identity = state.identity;
   // Only acknowledge the reward batch observed before this decision.
   // An Oracle answer or journey that completes during the model call must
   // remain pending so its curiosity relief is not silently discarded.
@@ -886,6 +954,18 @@ async function tick(env: Env) {
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  if(env.INTENTION_PROGRESS==="true"){
+    const prior=progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history);
+    const outcomeStatus=toolFailed?"failed"
+      : verifiedExperience?.type==="inspection"&&verifiedExperience.comparison==="unchanged"?"unchanged"
+      : d.toolCall?.name==="travel_to"||d.toolCall?.name==="ask_oracle"?"pending"
+      : outcomeEventId!==null?"observed":"unverified";
+    next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
+      d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null}:null,
+      d.intentionUpdate);
+    console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
+      update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
+  }
   await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(JSON.stringify(next)).run();
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
@@ -896,7 +976,15 @@ async function tick(env: Env) {
     await log(env.DB, "reply", d.monologue, `REPLY_TO:${pendingMessage.id}`);
     if(d.replyIntent)await log(env.DB,"tool",
       "Nimo accepted visitor request #"+pendingMessage.id+": "+d.replyIntent,"INTENT_ACCEPTED");
-  } else {
+  } else if (d.action==="THINK"&&d.structuredThought) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO events(kind,content,action) VALUES('thought',?,'THINK')").bind(d.monologue),
+      env.DB.prepare("INSERT INTO structured_thoughts(event_id,trace_id,thought_json) VALUES(last_insert_rowid(),?,?)")
+        .bind(modelTrace,JSON.stringify(d.structuredThought)),
+    ]);
+    const event=await env.DB.prepare("SELECT event_id AS id FROM structured_thoughts WHERE trace_id=?").bind(modelTrace).first<{id:number}>();
+    console.log("NIMO_STRUCTURED_THOUGHT",JSON.stringify({decisionKey,eventId:event?.id,...d.structuredThought}));
+  } else if (d.action!=="ACT") {
     const eventId=await log(env.DB, d.action==="REQUEST"?"request":"thought", d.monologue, d.action);
     if(d.action==="REQUEST"){
       try{await recordCreatorRequest(env.DB,eventId,d.monologue);}
@@ -904,6 +992,9 @@ async function tick(env: Env) {
     }
   }
   if (identity !== state.identity) await log(env.DB, "identity", `Self-description revised: ${identity}. Evidence: ${i?.evidence}`, "REMEMBER");
+  if(env.MEMORY_CONSOLIDATION_ENABLED==="true"){
+    await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
+  }
   await releaseDecisionSlot();
   return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome };
 }
@@ -1061,7 +1152,7 @@ export default {
         let interval = 10000;
         try {
           const result = await tick(env);
-          if (result.status === "sleeping") break;
+          if (result.status === "sleeping" || result.status === "budget_wait") break;
           if (result.status === "action_in_progress") interval = 2000;
         } catch (e) {
           await log(env.DB, "system", `Tick error: ${String(e).slice(0, 180)}`, "ERROR");
@@ -1075,11 +1166,7 @@ export default {
         .then(snapshot=>saveWorldSnapshot(env.ARCHIVES,snapshot,true))
         .catch(error=>console.error("World snapshot cache refresh failed",error)));
     }
-    // Catch up one completed UTC hour per five-minute slot. The durable cursor
-    // prevents skipping missed hours, including hours with zero experiences.
-    // At most one review runs per slot; a failure leaves the cursor for retry.
-    // Once caught up, the routine check below is a no-op until another hour
-    // has completed. Oracle research remains outside personal memory.
+    // Retry pending evidence when no decision occurs, including while asleep.
     if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && new Date().getUTCMinutes()%5===0) {
       ctx.waitUntil(consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error)));
     }
@@ -1122,6 +1209,7 @@ export default {
           return json({error:"Invalid journal anchor"},400);
         return json(await journalPage(env.DB,window,before,until));
       }
+      if (path === "/budget" && request.method === "GET") return json(await budgetSnapshot(env.DB));
       if (path === "/experience" && request.method === "GET") {
         return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
       }

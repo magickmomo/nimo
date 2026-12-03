@@ -21,12 +21,12 @@ test("garden nook at (6,13) is a discoverable, non-walkable bench landmark",()=>
 });
 test("rest is offered only at a cardinally adjacent tile and validated again by Worker",()=>{
  const worker=read("../src/index.ts"),menu=read("../src/action-menu.ts"),schema=read("../src/decision-schema.ts");
- assert.match(worker,/nearObject\(position,"garden_nook_001"\)\);/);
+ assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\);/);
  assert.match(menu,/if\(restAtNook\)tools\.push\("rest"\)/);
  assert.match(menu,/if\(menu\.restAtNook\)variants\.push\(obj\(\{name:/);
  assert.match(schema,/toolCall=\{name:"rest"\}/);
  assert.match(worker,/if\(!menu\.restAtNook\|\|!nearObject\(position,"garden_nook_001"\)\)/);
- assert.match(worker,/await log\(env\.DB,"tool",toolOutcome,"RESTED"\)/);
+ assert.match(worker,/await recordToolEvent\(env\.DB,"tool",toolOutcome,"RESTED"\)/);
 });
 test("rest is passive and does not change curiosity; Worker records no meter adjustment",()=>{
  const {activityFor,curiosityStep}=curiosity;
