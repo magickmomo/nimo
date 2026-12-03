@@ -1594,3 +1594,202 @@ main:has(> .world-dashboard){
     font-weight:700;
   }
 }
+
+
+/* Compact, dark journal controls: keep native date and select accessibility. */
+.world-dashboard .world-journal .world-journal-controls{gap:8px;color-scheme:dark}
+.world-dashboard .world-journal .world-journal-buttons{
+  display:flex;align-items:flex-end;flex-wrap:wrap;gap:6px;
+}
+.world-dashboard .world-journal .world-journal-date{
+  display:flex;flex:1 1 120px;min-width:0;flex-direction:column;gap:4px;
+  font-size:11px;font-weight:600;
+}
+.world-dashboard .world-journal .world-journal-date input,
+.world-dashboard .world-journal .world-journal-filter select,
+.world-dashboard .world-journal .world-journal-export,
+.world-dashboard .world-journal .world-journal-buttons .world-journal-refresh{
+  box-sizing:border-box;height:32px;min-height:32px;margin:0;
+  padding:4px 8px;font:inherit;font-size:12px;line-height:1.3;
+  color:#e4f1e7;background:#30483a;border:1px solid rgba(183,223,192,.26);
+  border-radius:6px;color-scheme:dark;
+}
+.world-dashboard .world-journal .world-journal-date input{width:100%;min-width:0}
+.world-dashboard .world-journal .world-journal-date input::-webkit-calendar-picker-indicator{opacity:.75;cursor:pointer}
+.world-dashboard .world-journal .world-journal-buttons .world-journal-refresh{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;
+  width:32px;padding:0;cursor:pointer;
+}
+.world-dashboard .world-journal .world-journal-export{width:auto;max-width:100%;cursor:pointer}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):not(:disabled):hover{
+  background:#3b5846;border-color:#678b71;
+}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):focus-visible{
+  outline:2px solid #a6c8ad;outline-offset:2px;
+}
+.world-dashboard .world-journal .world-journal-controls button:not(:disabled):active{background:#253d30}
+.world-dashboard .world-journal .world-journal-controls :is(button,select):disabled{opacity:.55;cursor:not-allowed}
+
+
+/* World-only navigation theme and character-anchored inventory. */
+body:has(.world-dashboard) .site-header{background:#213c35;color:#e4f1e7;border-color:#48675a}
+body:has(.world-dashboard) .site-header .brand{color:#edf4e9}
+body:has(.world-dashboard) .site-header .site-owner-link{color:#e4f1e7;background:#30483a;border-color:#678b71}
+.world-dashboard>.world-topbar .world-messages-link,
+.world-dashboard>.world-topbar a.world-messages-link{background:#30483a;color:#e4f1e7;border:1px solid #48675a}
+.world-dashboard>.world-topbar .world-messages-link:hover{background:#3b5846;color:#fff;border-color:#678b71}
+.world-dashboard>.world-topbar .world-oracle-quota{background:#30483a;color:#c9dfcf;border-color:#48675a}
+.world-dashboard .nimo-game-stage{grid-template-columns:minmax(0,1fr)}
+.world-dashboard .nimo-inventory-popup{
+  position:absolute;z-index:30;width:min(174px,calc(100% - 16px));box-sizing:border-box;
+  border:1px solid #789482;border-radius:10px;background:#213c35;
+  box-shadow:0 8px 24px #081c17aa;color:#e8efdd;padding:9px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-rail{
+  display:block;background:transparent;border:0;padding:0;min-height:0;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-heading{
+  flex-direction:row;justify-content:flex-start;gap:8px;padding-right:24px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slots{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-top:9px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slot{
+  box-sizing:border-box;width:100%;max-width:none;height:auto;min-height:0;max-height:none;aspect-ratio:1;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slot svg{
+  display:block;flex:none;width:77%;height:auto;aspect-ratio:1;max-width:100%;max-height:100%;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-tooltip{
+  left:50%;top:auto;bottom:calc(100% + 5px);transform:translateX(-50%);
+  max-width:150px;min-width:0;white-space:normal;width:max-content;text-align:center;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-tooltip::before{display:none}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close{
+  position:absolute;z-index:5;right:5px;top:4px;display:grid;place-items:center;
+  width:24px;height:24px;padding:0;border:0;background:transparent;color:#e4f1e7;
+  font-size:19px;line-height:1;cursor:pointer;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close:hover{background:#48675a}
+.world-dashboard [data-nimo-inventory-trigger]:focus-visible{outline:2px solid #f3d48c}
+.world-dashboard .world-status-dot.energy,.world-dashboard .world-status-fill.energy{background:#169ac4}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters{
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+@media(min-width:851px){
+  .world-dashboard>.world-layout>.world-main>.world-floating-meters{width:min(510px,calc(100% - 110px))}
+}
+@media(max-width:600px){
+  .world-dashboard>.world-layout>.world-main>.world-floating-meters{gap:6px}
+}
+
+
+/* Charcoal world chrome: preserve the terrain and semantic HUD colours. */
+body:has(.world-dashboard){background:#171a18}
+main:has(> .world-dashboard){
+  background:radial-gradient(ellipse at 43% 42%,#303330 0%,#222522 58%,#191b19 100%);
+}
+body:has(.world-dashboard) .site-header{
+  background:#202321;color:#e4e6df;border-color:#3c423e;
+}
+body:has(.world-dashboard) .site-header .brand{color:#e4e6df}
+body:has(.world-dashboard) .site-header .site-owner-link{
+  color:#e4e6df;background:#292d2a;border-color:#3c423e;
+}
+.world-dashboard{
+  --world-chrome:#202321;
+  --world-panel:#171a18;
+  --world-control:#292d2a;
+  --world-border:#3c423e;
+  --world-text:#e4e6df;
+  --world-muted:#b4bab3;
+  --world-hover:#363b37;
+  --world-focus:#c0c9be;
+  color:var(--world-text);
+}
+.world-dashboard>.world-topbar{background:var(--world-chrome);border-color:var(--world-border)}
+@media(min-width:1250px){.world-dashboard>.world-topbar{background:transparent}}
+.world-dashboard>.world-topbar .world-messages-link,
+.world-dashboard>.world-topbar a.world-messages-link,
+.world-dashboard>.world-topbar .world-oracle-quota{
+  color:var(--world-text);background:var(--world-control);border-color:var(--world-border);
+}
+.world-dashboard>.world-topbar .world-messages-link:hover,
+.world-dashboard>.world-topbar a.world-messages-link:hover{
+  background:var(--world-hover);border-color:#626a63;color:#fff;
+}
+.world-dashboard>.world-topbar .world-messages-link:focus-visible,
+.world-dashboard>.world-topbar a.world-messages-link:focus-visible{
+  outline-color:var(--world-focus);
+}
+.world-dashboard .nimo-map-heading,
+.world-dashboard .nimo-map-footer{
+  background:var(--world-chrome);border-color:var(--world-border);color:var(--world-muted);
+}
+.world-dashboard .nimo-map-footer strong{color:var(--world-text)}
+.world-dashboard .nimo-map-preview,
+.world-dashboard .nimo-map-legend,
+.world-dashboard .nimo-map-discoveries{color:var(--world-muted)}
+.world-dashboard .nimo-map-controls{
+  background:rgba(32,35,33,.94);border-color:var(--world-border);color:var(--world-text);
+}
+.world-dashboard .nimo-map-controls span{color:var(--world-text)}
+.world-dashboard .nimo-map-controls button{
+  background:var(--world-control);color:var(--world-text);border-color:#555d56;
+}
+.world-dashboard .nimo-map-controls button:hover{background:var(--world-hover)}
+.world-dashboard .nimo-map-controls button[aria-pressed=true]{
+  background:#414842;border-color:#7a857b;
+}
+.world-dashboard>.world-layout>.world-sidebar,
+.world-dashboard>.world-layout.is-sidebar-collapsed>.world-sidebar,
+.world-dashboard>.world-layout>.world-sidebar.is-mobile-open{
+  background:var(--world-panel);color:var(--world-text);border-color:var(--world-border);
+}
+.world-dashboard .world-sidebar .world-status-meta{border-color:var(--world-border)}
+.world-dashboard .world-sidebar .world-status-meta-item,
+.world-dashboard .world-sidebar .world-status-meta-item span,
+.world-dashboard .world-journal{color:var(--world-text)}
+.world-dashboard .world-sidebar .world-status-meta-item strong,
+.world-dashboard .world-journal .meta,
+.world-dashboard .world-journal .world-event div,
+.world-dashboard .world-journal .world-journal-controls label{color:var(--world-muted)}
+.world-dashboard .world-journal h2,
+.world-dashboard .world-journal .world-event p{color:var(--world-text)}
+.world-dashboard .world-journal .world-event{border-color:var(--world-border)}
+.world-dashboard .world-journal .world-event :is(.world-event-result,.world-event-narration,.world-event-route) strong{color:var(--world-muted)}
+.world-dashboard .world-journal .world-journal-date input,
+.world-dashboard .world-journal .world-journal-filter select,
+.world-dashboard .world-journal .world-journal-export,
+.world-dashboard .world-journal .world-journal-buttons .world-journal-refresh,
+.world-dashboard .world-journal .world-journal-more{
+  color:var(--world-text);background:var(--world-control);border-color:var(--world-border);
+}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):not(:disabled):hover{
+  background:var(--world-hover);border-color:#626a63;
+}
+.world-dashboard .world-journal .world-journal-controls :is(button,input,select):focus-visible{outline-color:var(--world-focus)}
+.world-dashboard .world-journal .world-journal-controls button:not(:disabled):active{background:#202321}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters{
+  background:rgba(23,26,24,.90);border-color:#4b514c;color:var(--world-text);
+}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-head{color:var(--world-text)}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-dot{border-color:#aab3a9}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-bar{
+  background:#303530;border-color:#616962;
+}
+.world-dashboard .nimo-inventory-popup{
+  background:var(--world-chrome);border-color:#626a63;color:var(--world-text);
+  box-shadow:0 8px 24px #101210aa;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-heading span{color:var(--world-muted)}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slot:not(.is-filled){
+  background:var(--world-panel);border-color:#535b54;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close{color:var(--world-text)}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close:hover{background:var(--world-hover)}
+.world-dashboard .world-detail-drawer,
+.world-dashboard .world-detail-drawer-heading{
+  background:var(--world-chrome);border-color:var(--world-border);color:var(--world-text);
+}
+.world-dashboard .world-sidebar-mobile-head{color:var(--world-text);border-color:var(--world-border)}

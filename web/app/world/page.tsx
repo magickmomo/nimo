@@ -366,6 +366,7 @@ export default function World() {
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
     { label: "Curiosity", value: state.emotions.curiosity ?? 0.35, tone: "curiosity", inactive:false },
+    { label: "Energy", value: 1, tone: "energy", inactive:false },
   ] : [];
   return (
     <div className="world-page world-dashboard">
@@ -411,7 +412,7 @@ export default function World() {
                       <span className="world-status-percent">{Math.round(value * 100)}%</span>
                     </div>
                     <div className="world-status-bar" role="progressbar"
-                      aria-label={item.label} aria-valuenow={Math.round(value * 100)}
+                      aria-label={item.tone==="energy"?"Energy (visual placeholder)":item.label} aria-valuenow={Math.round(value * 100)}
                       aria-valuemin={0} aria-valuemax={100}>
                       <div className={`world-status-fill ${item.tone}`}
                         style={{ width: `${value * 100}%` }} />
@@ -426,8 +427,7 @@ export default function World() {
           <span className="nimo-coin-amount">{coins===undefined?"—":coins.toLocaleString()}</span>
           <span className="nimo-coin-label">coins</span>
         </div>
-        <WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>
-        <IsometricWorld position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
+        <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
           actionTrace={isOwner ? recentActionToasts : []} showActionToasts={isOwner} selectedObjectId={selectedObjectId} onSelectObject={id=>{setSelectedObjectId(id);setDetailsOpen(true);}} />
       </div>
       {detailsOpen && <aside className="world-detail-drawer" aria-label="World details">
@@ -512,17 +512,24 @@ export default function World() {
               </select>
             </div>
             <div className="world-journal-buttons">
-              <button type="button" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>Refresh</button>
-              {isOwner && <button type="button" title="Export complete world log" disabled={exporting} onClick={()=>void exportWorld()}>{exporting ? "Exporting…" : "Export log"}</button>}
-              {isOwner && <label htmlFor="world-archive-date">Archive date
+              {isOwner && <label className="world-journal-date" htmlFor="world-archive-date">
+                <span>Archive date</span>
                 <input id="world-archive-date" type="date" value={archiveDate}
                   max={new Date().toISOString().slice(0,10)}
                   onChange={event=>setArchiveDate(event.target.value)} />
               </label>}
-              {isOwner && <button type="button" title="Download selected UK calendar day, recovering from D1 if the archive is missing" disabled={exporting||!archiveDate}
-                onClick={()=>void exportWorld("/api/world/archive/day?date="+encodeURIComponent(archiveDate))}>
-                {exporting ? "Downloading…" : "Download day"}
-              </button>}
+              <button className="world-journal-refresh" type="button" title="Refresh journal" aria-label="Refresh journal" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+              </button>
+              {isOwner && <select className="world-journal-export" aria-label="Export journal" value="" disabled={exporting} onChange={event=>{
+                const action=event.target.value;
+                if(action==="log") void exportWorld();
+                if(action==="day"&&archiveDate) void exportWorld("/api/world/archive/day?date="+encodeURIComponent(archiveDate));
+              }}>
+                <option value="" disabled>{exporting?"Exporting…":"Export"}</option>
+                <option value="log">Export log</option>
+                <option value="day" disabled={!archiveDate}>Download day</option>
+              </select>}
             </div>
           </div>
         </div>
