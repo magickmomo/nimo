@@ -512,17 +512,24 @@ export default function World() {
               </select>
             </div>
             <div className="world-journal-buttons">
-              <button type="button" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>Refresh</button>
-              {isOwner && <button type="button" title="Export complete world log" disabled={exporting} onClick={()=>void exportWorld()}>{exporting ? "Exporting…" : "Export log"}</button>}
-              {isOwner && <label htmlFor="world-archive-date">Archive date
+              {isOwner && <label className="world-journal-date" htmlFor="world-archive-date">
+                <span>Archive date</span>
                 <input id="world-archive-date" type="date" value={archiveDate}
                   max={new Date().toISOString().slice(0,10)}
                   onChange={event=>setArchiveDate(event.target.value)} />
               </label>}
-              {isOwner && <button type="button" title="Download selected UK calendar day, recovering from D1 if the archive is missing" disabled={exporting||!archiveDate}
-                onClick={()=>void exportWorld("/api/world/archive/day?date="+encodeURIComponent(archiveDate))}>
-                {exporting ? "Downloading…" : "Download day"}
-              </button>}
+              <button className="world-journal-refresh" type="button" title="Refresh journal" aria-label="Refresh journal" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+              </button>
+              {isOwner && <select className="world-journal-export" aria-label="Export journal" value="" disabled={exporting} onChange={event=>{
+                const action=event.target.value;
+                if(action==="log") void exportWorld();
+                if(action==="day"&&archiveDate) void exportWorld("/api/world/archive/day?date="+encodeURIComponent(archiveDate));
+              }}>
+                <option value="" disabled>{exporting?"Exporting…":"Export"}</option>
+                <option value="log">Export log</option>
+                <option value="day" disabled={!archiveDate}>Download day</option>
+              </select>}
             </div>
           </div>
         </div>
