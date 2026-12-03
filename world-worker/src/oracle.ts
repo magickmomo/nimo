@@ -98,7 +98,7 @@ async function markOracle(db:D1Database,id:number,status:"failed"|"answered"|"un
   .bind(status,new Date().toISOString(),error,answer,JSON.stringify(sources),id,responseId).run();
 }
 // Long research executes on the Responses API. Cron only starts and polls jobs.
-export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:string;ORACLE_MODEL?:string;KNOWLEDGEABLE_ORACLE?:string}) {
+export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:string;ORACLE_MODEL?:string;KNOWLEDGEABLE_ORACLE?:string;API_BUDGET_ENABLED?:string}) {
  const now=new Date();
  const cutoff=new Date(now.getTime()-LOST_SUBMISSION_MS).toISOString();
  const row=await env.DB.prepare("SELECT id,question,status,started_at,response_id,attempts FROM oracle_queries WHERE status IN ('pending','researching') ORDER BY id ASC LIMIT 1").first<OracleRow>();
@@ -165,6 +165,7 @@ export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:s
      return {status:"failed" as const,id:row.id};
    }
  }
+ if(env.API_BUDGET_ENABLED==="true")return {status:"budget_wait" as const,id:row.id};
  if(row.status==="researching"&&row.started_at&&row.started_at>cutoff)
    return {status:"starting" as const,id:row.id};
  if(row.attempts>=MAX_ATTEMPTS){
