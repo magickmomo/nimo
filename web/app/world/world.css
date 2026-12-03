@@ -1629,3 +1629,53 @@ main:has(> .world-dashboard){
 }
 .world-dashboard .world-journal .world-journal-controls button:not(:disabled):active{background:#253d30}
 .world-dashboard .world-journal .world-journal-controls :is(button,select):disabled{opacity:.55;cursor:not-allowed}
+
+
+/* World-only navigation theme and character-anchored inventory. */
+body:has(.world-dashboard) .site-header{background:#213c35;color:#e4f1e7;border-color:#48675a}
+body:has(.world-dashboard) .site-header .brand{color:#edf4e9}
+body:has(.world-dashboard) .site-header .site-owner-link{color:#e4f1e7;background:#30483a;border-color:#678b71}
+.world-dashboard>.world-topbar .world-messages-link,
+.world-dashboard>.world-topbar a.world-messages-link{background:#30483a;color:#e4f1e7;border:1px solid #48675a}
+.world-dashboard>.world-topbar .world-messages-link:hover{background:#3b5846;color:#fff;border-color:#678b71}
+.world-dashboard>.world-topbar .world-oracle-quota{background:#30483a;color:#c9dfcf;border-color:#48675a}
+.world-dashboard .nimo-game-stage{grid-template-columns:minmax(0,1fr)}
+.world-dashboard .nimo-inventory-popup{
+  position:absolute;z-index:30;width:min(174px,calc(100% - 16px));box-sizing:border-box;
+  border:1px solid #789482;border-radius:10px;background:#213c35;
+  box-shadow:0 8px 24px #081c17aa;color:#e8efdd;padding:9px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-rail{
+  display:block;background:transparent;border:0;padding:0;min-height:0;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-heading{
+  flex-direction:row;justify-content:flex-start;gap:8px;padding-right:24px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slots{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-top:9px;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-slot{
+  width:100%;max-width:none;height:auto;min-height:0;aspect-ratio:1;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-tooltip{
+  left:50%;top:auto;bottom:calc(100% + 5px);transform:translateX(-50%);
+  max-width:150px;min-width:0;white-space:normal;width:max-content;text-align:center;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-tooltip::before{display:none}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close{
+  position:absolute;z-index:5;right:5px;top:4px;display:grid;place-items:center;
+  width:24px;height:24px;padding:0;border:0;background:transparent;color:#e4f1e7;
+  font-size:19px;line-height:1;cursor:pointer;
+}
+.world-dashboard .nimo-inventory-popup .nimo-inventory-close:hover{background:#48675a}
+.world-dashboard [data-nimo-inventory-trigger]:focus-visible{outline:2px solid #f3d48c}
+.world-dashboard .world-status-dot.energy,.world-dashboard .world-status-fill.energy{background:#169ac4}
+.world-dashboard>.world-layout>.world-main>.world-floating-meters{
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+@media(min-width:851px){
+  .world-dashboard>.world-layout>.world-main>.world-floating-meters{width:min(510px,calc(100% - 110px))}
+}
+@media(max-width:600px){
+  .world-dashboard>.world-layout>.world-main>.world-floating-meters{gap:6px}
+}
