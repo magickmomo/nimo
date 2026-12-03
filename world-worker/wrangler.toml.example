@@ -18,3 +18,9 @@ bucket_name = "nimo-daily-archives"
 
 [vars]
 OPENAI_MODEL = "gpt-6-luna"
+
+# Conservative budget policy; required for production.
+API_BUDGET_ENABLED = "true"
+STRUCTURED_THINKING = "true"
+INTENTION_PROGRESS = "true"
+COMPACT_CONTEXT = "true"
