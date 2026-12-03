@@ -45,7 +45,8 @@ function responseText(data:unknown){
  return (d.output??[]).flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"").join("\n").trim().slice(0,1600);
 }
 /** One paid visual inspection per finished drawing. A failed call refunds the charge. */
-export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;ARTWORK_VISION_MODEL?:string},sketchId:number){
+export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;ARTWORK_VISION_MODEL?:string;API_BUDGET_ENABLED?:string},sketchId:number){
+ if(env.API_BUDGET_ENABLED==="true")throw Error("Paid artwork inspection is temporarily disabled under the budget policy");
  const db=env.DB;
  if(!Number.isSafeInteger(sketchId)||sketchId<1)throw Error("Invalid sketch ID");
  const sketch=await db.prepare("SELECT id,title,intention,status,strokes_json FROM nimo_sketches WHERE id=? AND status='finished'")
