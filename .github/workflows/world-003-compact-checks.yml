@@ -1,7 +1,7 @@
 name: World 003 compact cognition checks
 on:
   push:
-    branches: [experiment/world-003-compact-cognition]
+    branches: [experiment/world-003-compact-cognition, feature/resource-economy]
   workflow_dispatch:
 jobs:
   verify:
