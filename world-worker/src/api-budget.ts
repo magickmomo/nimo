@@ -1,9 +1,32 @@
+import {londonHour} from "./sleep-schedule";
 // Integer micro-pounds; conservative 1.25 GBP per USD including tax/FX buffer.
 // Price snapshot: https://developers.openai.com/api/docs/pricing (2026-12-03).
 export type BudgetEnv={DB:D1Database;API_BUDGET_ENABLED?:string};
 export const DAILY_LIMIT=250_000, MONTHLY_LIMIT=8_000_000;
 const prices:Record<string,[number,number]>={"gpt-6-luna":[0.05,0.25],"gpt-4.1-mini":[0.4,1.6]};
-export class BudgetBlocked extends Error { constructor(reason:string){super(reason);this.name="BudgetBlocked";} }
+export class BudgetBlocked extends Error {
+ constructor(reason:string,public retryAt?:string,public status:"exhausted"|"paced"|"stopped"="stopped"){super(reason);this.name="BudgetBlocked";}
+}
+// Release the daily allowance over the UK waking day, with a one-hour head start.
+// UTC accounting boundaries remain unchanged.
+export function pacedLimit(now:Date){
+ const minute=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",minute:"2-digit"}).format(now));
+ const hours=Math.max(0,Math.min(16,londonHour(now)+minute/60-6+1));
+ return Math.floor(DAILY_LIMIT*hours/16);
+}
+export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,stopped:string|null){
+ const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
+ if(stopped)return new BudgetBlocked("API safety stop",new Date(now.getTime()+3600000).toISOString(),"stopped");
+ if(monthly+reserve>MONTHLY_LIMIT){
+  const nextMonth=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1));
+  return new BudgetBlocked("Monthly API allowance exhausted",nextMonth.toISOString(),"exhausted");
+ }
+ if(daily+reserve>DAILY_LIMIT)return new BudgetBlocked("Daily API allowance exhausted",nextDay.toISOString(),"exhausted");
+ // Find next minute with sufficient released allowance; do not spin the scheduler.
+ let retry=new Date(Math.ceil((now.getTime()+1000)/60000)*60000);
+ while(retry<nextDay&&pacedLimit(retry)<daily+reserve)retry=new Date(retry.getTime()+60000);
+ return new BudgetBlocked("Waiting for paced API allowance",retry.toISOString(),"paced");
+}
 const micros=(input:number,output:number,price:[number,number])=>Math.ceil((input*price[0]+output*price[1])*1.25);
 export function quote(body:string){
  const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
@@ -19,7 +42,7 @@ export async function budgetSnapshot(db:D1Database,now=new Date()){
  const day=now.toISOString().slice(0,10),month=day.slice(0,7);
  const row=await db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=?").bind(day,month).first<{daily:number;monthly:number}>();
  const stop=await db.prepare("SELECT reason FROM api_budget_stop WHERE id=1").first<{reason:string}>();
- return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:DAILY_LIMIT,monthlyLimit:MONTHLY_LIMIT,stopped:stop?.reason??null};
+ return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:DAILY_LIMIT,monthlyLimit:MONTHLY_LIMIT,pacedLimit:pacedLimit(now),stopped:stop?.reason??null};
 }
 export async function budgetFetch(env:BudgetEnv,purpose:"cognition"|"memory",url:string,init:RequestInit,now=new Date()):Promise<Response>{
  if(env.API_BUDGET_ENABLED!=="true")return fetch(url,init);
@@ -31,8 +54,8 @@ export async function budgetFetch(env:BudgetEnv,purpose:"cognition"|"memory",url
  SELECT ?,?,?,?,?,?,?,'reserved' WHERE NOT EXISTS(SELECT 1 FROM api_budget_stop)
  AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=?)+?<=?
  AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=?)+?<=?`)
- .bind(id,day,month,purpose,model,reserve,reserve,day,reserve,DAILY_LIMIT,month,reserve,MONTHLY_LIMIT).run();
- if(claimed.meta.changes!==1)throw new BudgetBlocked("API allowance exhausted or stopped");
+ .bind(id,day,month,purpose,model,reserve,reserve,day,reserve,pacedLimit(now),month,reserve,MONTHLY_LIMIT).run();
+ if(claimed.meta.changes!==1){const snapshot=await budgetSnapshot(env.DB,now);throw budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped);}
  // Unknown charges, transport failures and crashes retain the full reservation.
  const response=await fetch(url,init);
  if(response.ok){

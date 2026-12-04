@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {build} from "esbuild";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
 const {outputFiles}=await build({entryPoints:[new URL("../src/api-budget.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
-const {budgetFetch,budgetSnapshot,quote,DAILY_LIMIT,MONTHLY_LIMIT}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+const {budgetFetch,budgetSnapshot,quote,DAILY_LIMIT,MONTHLY_LIMIT,pacedLimit,budgetRetry}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 const request={method:"POST",body:JSON.stringify({model:"gpt-6-luna",input:"hello",max_output_tokens:2200})};
 const when=new Date("2026-12-03T10:00:00Z");
 const url="https://api.openai.com/v1/responses";
@@ -41,4 +41,21 @@ test("daily reservations enforce a full calendar month and retain failures",asyn
   assert.ok((await budgetSnapshot(DB,now)).dailyMicropounds<=DAILY_LIMIT);
  }
  assert.ok((await budgetSnapshot(DB,new Date("2026-12-31T12:00:00Z"))).monthlyMicropounds<=MONTHLY_LIMIT);
+});
+
+test("paced allowance increases throughout waking day, including BST, and never exceeds hard cap",()=>{
+ assert.equal(pacedLimit(new Date("2026-12-04T06:00:00Z")),15625);
+ assert.equal(pacedLimit(new Date("2026-07-04T05:00:00Z")),15625);
+ assert.equal(pacedLimit(new Date("2026-12-04T14:00:00Z")),140625);
+ assert.equal(pacedLimit(new Date("2026-12-04T22:00:00Z")),DAILY_LIMIT);
+});
+test("budget denial distinguishes pacing, hard daily/monthly exhaustion and safety stop",()=>{
+ const now=new Date("2026-12-04T10:00:00Z");
+ const paced=budgetRetry(now,78000,78000,1000,null);
+ assert.equal(paced.status,"paced");
+ assert.ok(Date.parse(paced.retryAt)>now.getTime());
+ assert.ok(pacedLimit(new Date(paced.retryAt))>=79000);
+ assert.equal(budgetRetry(now,249500,249500,1000,null).retryAt,"2026-12-05T00:00:00.000Z");
+ assert.equal(budgetRetry(now,1000,7999500,1000,null).retryAt,"2027-01-01T00:00:00.000Z");
+ assert.equal(budgetRetry(now,0,0,1000,"overrun").status,"stopped");
 });
