@@ -34,7 +34,8 @@ test("experience telemetry remains accessible in the Worker, but not the simplif
   assert.doesNotMatch(ui,/Observation-only: verified outcomes, not rewards/);
   assert.doesNotMatch(ui,/\/api\/world\/experience/);
   assert.match(ui,/Export log/);
-  assert.match(ui,/title="Export complete world log"/);
+  assert.match(ui,/aria-label="Export journal"/);
+  assert.match(ui,/if\(action==="log"\) void exportWorld\(\)/);
 });
 
 const js=ts.transpileModule(evalCode,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
