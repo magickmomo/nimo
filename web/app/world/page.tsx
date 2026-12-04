@@ -13,6 +13,7 @@ import WorldOraclePanel from "./world-oracle-panel";
 import WorldNotesPanel from "./world-notes-panel";
 import "./world-artworks.css";
 import { groupJournalEvents } from "../../lib/world-journal";
+import { shouldRefreshFullSnapshot, snapshotRefreshKey } from "../../lib/world-snapshot-refresh";
 
 const WORLD_004 = process.env.NEXT_PUBLIC_WORLD_004 === "true";
 type ExperimentStatus = {
@@ -132,35 +133,49 @@ export default function World() {
   const journalRequest=useRef(0);
 
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch("/api/world", { cache: "no-store" });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "Cannot load world");
-      setData(body);
-      setError("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to connect");
-    }finally{
-      setInitialLoading(false);
-    }
+  const fullSnapshotKey=useRef<string|null>(null);
+  const lastFullAttempt=useRef(0);
+  const fullRequest=useRef<Promise<void>|null>(null);
+  const refresh = useCallback(() => {
+    if (fullRequest.current) return fullRequest.current;
+    lastFullAttempt.current=Date.now();
+    const request=(async()=>{
+      try {
+        const res = await fetch("/api/world", { cache: "no-store" });
+        const body = await res.json() as Snapshot & {error?:string};
+        if (!res.ok) throw new Error(body.error || "Cannot load world");
+        fullSnapshotKey.current=snapshotRefreshKey(body);
+        setData(body);
+        setError("");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to connect");
+      } finally {
+        fullRequest.current=null;
+        setInitialLoading(false);
+      }
+    })();
+    fullRequest.current=request;
+    return request;
   }, []);
 
-  // Historical state changes far less often than the clock and position.
-  // Keep the live display responsive with a tiny endpoint, not a full D1
-  // history scan every two seconds. Invisible tabs never poll D1.
+  // Visible tabs keep lightweight polling for clocks, motion and recent
+  // events. The costly full map refresh is driven by persisted changes.
   const refreshLive = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
+    let liveKey:string|null=null;
     try {
       const res = await fetch("/api/world/live", { cache: "no-store" });
-      const body = await res.json();
+      const body = await res.json() as Snapshot & {error?:string};
       if (!res.ok) throw new Error(body.error || "Cannot refresh live world");
+      liveKey=snapshotRefreshKey(body);
       setData(previous => previous ? { ...previous, ...body } : previous);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to connect");
     }
-  }, []);
+    if (document.visibilityState==="visible" &&
+      shouldRefreshFullSnapshot(Date.now(),lastFullAttempt.current,fullSnapshotKey.current,liveKey)) void refresh();
+  }, [refresh]);
 
   useEffect(() => {
     // Owner-only controls are merely hidden here; mutation and data APIs
@@ -183,7 +198,7 @@ export default function World() {
     const refreshOnVisible = () => {
       if (document.visibilityState === "visible") {
         refreshOwnerSession();
-        void refresh();
+        void refreshLive();
       }
     };
     const refreshOnFocus = () => refreshOwnerSession();
@@ -193,16 +208,12 @@ export default function World() {
     const requestInterval=window.setInterval(()=>{
       if(document.visibilityState==="visible")void refreshRequestCount();
     },30000);
-    const fullInterval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 60000);
     // Clock-only updates don't touch Cloudflare at all.
     const clockInterval = window.setInterval(() => setClock(Date.now()), 1000);
     return () => {
       document.removeEventListener("visibilitychange", refreshOnVisible);
       window.removeEventListener("focus", refreshOnFocus);
       window.clearInterval(liveInterval);
-      window.clearInterval(fullInterval);
       window.clearInterval(requestInterval);
       window.clearInterval(clockInterval);
     };
