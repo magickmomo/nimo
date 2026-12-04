@@ -22,6 +22,7 @@ export default function Login() {
   const [showLegacy, setShowLegacy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -30,7 +31,7 @@ export default function Login() {
   useEffect(() => {
     void Promise.all([
       call("/api/auth/get-session").then(s=>setSignedIn(Boolean(s.authenticated))).catch(()=>setReady(false)),
-      call("/api/auth/setup-status").then(s=>{setLegacy(true);setCanSetUp(Boolean(s.canSetUp));}).catch(()=>{}),
+      call("/api/auth/setup-status").then(s=>setCanSetUp(Boolean(s.canSetUp))).catch(()=>{}),
       call("/api/world/session").then(s=>{if(s.authenticated)setLegacy(true);}).catch(()=>{}),
     ]).finally(()=>setBusy(false));
   }, []);
@@ -42,17 +43,15 @@ export default function Login() {
       if (kind === "legacy") {
         await call("/api/world/session", "POST", {token});
         setLegacy(true); setToken(""); setShowLegacy(false);
-        if (ready) {
-          const status = await call("/api/auth/setup-status");
-          setCanSetUp(Boolean(status.canSetUp));
-        } else window.location.assign("/world");
+        window.location.assign("/world");
       } else if (kind === "signout") {
         if (signedIn) await call("/api/auth/sign-out", "POST", {});
         if (legacy) await call("/api/world/session", "DELETE");
         setSignedIn(false); setLegacy(false); setCanSetUp(false);
       } else {
         if (kind === "setup") {
-          await call("/api/auth/setup", "POST", {email,password});
+          await call("/api/auth/setup", "POST", {code:code.trim(), email, password});
+          setCode("");
           setCanSetUp(false);
           setNotice("Administrator created. Use these credentials to sign in.");
         } else {
@@ -77,7 +76,10 @@ export default function Login() {
     {!ready && <p>Password sign-in is currently unavailable. You can still use your owner token.</p>}
     {signedIn ? <form onSubmit={event=>submit(event,"signout")}><button disabled={busy}>Sign out</button></form> : <>
       {ready && <form onSubmit={event=>submit(event,canSetUp ? "setup" : "password")}>
-        {canSetUp && <p>Public registration is off. Create the one administrator account using a password of at least 12 characters.</p>}
+        {canSetUp && <>
+          <p>Enter your one-time setup code and choose an email and password. Public registration is off.</p>
+          <label>Setup code<input name="code" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} value={code} onChange={event=>setCode(event.target.value)} required maxLength={128}/></label>
+        </>}
         <label>Email<input name="email" type="email" autoComplete="username" value={email} onChange={event=>setEmail(event.target.value)} required maxLength={254}/></label>
         <label>Password<input name="password" type="password" autoComplete={canSetUp?"new-password":"current-password"} value={password} onChange={event=>setPassword(event.target.value)} required minLength={canSetUp?12:undefined} maxLength={128}/></label>
         <button disabled={busy}>{canSetUp?"Create administrator":"Sign in"}</button>

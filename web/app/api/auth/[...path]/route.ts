@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authReady, requestAuth } from "../../../../lib/nimo-auth";
-import { hasLegacyOwnerSession } from "../../../../lib/world-owner-session";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+export const runtime = "nodejs";
 
 const cache = {"Cache-Control": "private, no-store"};
 const getRoutes = new Set(["setup-status", "get-session"]);
@@ -24,15 +26,28 @@ function sameOrigin(req: NextRequest) {
   } catch { return false; }
 }
 
+function setupCode() {
+  const code = process.env.NIMO_ADMIN_SETUP_CODE;
+  return code && /^[A-Za-z0-9_-]{32,128}$/.test(code) ? code : null;
+}
+
+function validCode(input: unknown, expected: string) {
+  if (typeof input !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(input)) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(input), digest(expected));
+}
+
 async function relay(req: NextRequest, context: Context) {
   const path = (await context.params).path.join("/");
   const post = req.method === "POST";
   if (!(post ? postRoutes : getRoutes).has(path)) return error("Not found", 404);
   if (!authReady()) return error("Account service is not configured", 503);
   if (post && !sameOrigin(req)) return error("Invalid origin", 403);
-  if ((path === "setup" || path === "setup-status") && !await hasLegacyOwnerSession(req)) {
-    return error("Unlock with the existing owner token first", 403);
+  const code = path === "setup" || path === "setup-status" ? setupCode() : null;
+  if (!code && path === "setup-status") {
+    return NextResponse.json({canSetUp:false}, {headers:cache});
   }
+  if (!code && path === "setup") return error("Administrator setup is not enabled", 403);
   if (post && !req.headers.get("content-type")?.startsWith("application/json")) return error("Expected JSON", 415);
   try {
     // Limit the browser request before sending it to the Worker.
@@ -52,6 +67,14 @@ async function relay(req: NextRequest, context: Context) {
       }
       const decoder = new TextDecoder();
       body = parts.map(part=>decoder.decode(part,{stream:true})).join("") + decoder.decode() || "{}";
+    }
+    if (path === "setup") {
+      let input: {code?: unknown; email?: unknown; password?: unknown} | null;
+      try { input = JSON.parse(body ?? "{}"); }
+      catch { return error("Invalid request", 400); }
+      if (!code || !validCode(input?.code, code)) return error("Invalid setup code", 403);
+      // The browser-supplied secret never leaves this server. The Worker enforces one owner atomically.
+      body = JSON.stringify({email:input?.email, password:input?.password});
     }
     const upstream = await requestAuth(req, "/api/auth/" + path, body);
     const responseHeaders = new Headers(cache);
