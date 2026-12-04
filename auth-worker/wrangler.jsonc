@@ -1,0 +1,18 @@
+{
+  "name": "nimo-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "nimo-auth",
+    "database_id": "0162829c-4a68-4545-b2ad-76e02fd4a6c6",
+    "migrations_dir": "migrations"
+  }],
+  "ratelimits": [
+    {"name":"LOGIN_LIMIT","namespace_id":"1001","simple":{"limit":8,"period":60}},
+    {"name":"GLOBAL_LOGIN_LIMIT","namespace_id":"1002","simple":{"limit":60,"period":60}}
+  ]
+}

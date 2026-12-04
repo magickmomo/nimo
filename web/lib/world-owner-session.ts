@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { hasBetterAuthOwnerSession } from "./nimo-auth";
 
 export const OWNER_COOKIE="nimo_world_owner";
 const lifetime=30*24*60*60;
@@ -12,7 +13,7 @@ export async function createOwnerSession(secret:string) {
   const expiry=String(Math.floor(Date.now()/1000)+lifetime);
   return expiry+"."+await sign(expiry,secret);
 }
-export async function hasOwnerSession(req:NextRequest) {
+export async function hasLegacyOwnerSession(req:NextRequest) {
   const secret=process.env.WORLD_OWNER_TOKEN;
   const cookie=req.cookies.get(OWNER_COOKIE)?.value;
   if(!secret||!cookie||!/^[0-9]+\.[a-f0-9]{64}$/.test(cookie))return false;
@@ -22,4 +23,8 @@ export async function hasOwnerSession(req:NextRequest) {
   // HMAC comparisons are over opaque authenticated server-generated cookies.
   let mismatch=0;for(let i=0;i<expected.length;i++)mismatch|=expected.charCodeAt(i)^mac.charCodeAt(i);
   return mismatch===0;
+}
+
+export async function hasOwnerSession(req: NextRequest) {
+  return await hasLegacyOwnerSession(req) || await hasBetterAuthOwnerSession(req);
 }
