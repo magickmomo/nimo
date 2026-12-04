@@ -11,13 +11,25 @@ function error(message: string, status: number) {
   return NextResponse.json({error: message}, {status, headers:cache});
 }
 
+function sameOrigin(req: NextRequest) {
+  const host = req.headers.get("host");
+  const origin = req.headers.get("origin");
+  if (!host || !origin || req.headers.get("sec-fetch-site") === "cross-site") return false;
+  // Next normalizes loopback hostnames in nextUrl; browsers send the actual Host.
+  // On Vercel the browser-facing connection is HTTPS even if the internal hop is not.
+  const protocol = process.env.VERCEL === "1" ? "https:" : req.nextUrl.protocol;
+  try {
+    const expected = new URL(protocol + "//" + host);
+    return origin === expected.origin && expected.host.toLowerCase() === host.toLowerCase();
+  } catch { return false; }
+}
+
 async function relay(req: NextRequest, context: Context) {
   const path = (await context.params).path.join("/");
   const post = req.method === "POST";
   if (!(post ? postRoutes : getRoutes).has(path)) return error("Not found", 404);
   if (!authReady()) return error("Account service is not configured", 503);
-  if (post && (req.headers.get("origin") !== req.nextUrl.origin ||
-      req.headers.get("sec-fetch-site") === "cross-site")) return error("Invalid origin", 403);
+  if (post && !sameOrigin(req)) return error("Invalid origin", 403);
   if ((path === "setup" || path === "setup-status") && !await hasLegacyOwnerSession(req)) {
     return error("Unlock with the existing owner token first", 403);
   }
