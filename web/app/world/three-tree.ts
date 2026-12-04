@@ -1,6 +1,6 @@
 import {
   CircleGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  RingGeometry,
+  RingGeometry, SphereGeometry,
 } from "three";
 
 export const PROTOTYPE_TREE_ID = "tree_005";
@@ -48,6 +48,20 @@ export function makePrototypeTree() {
     canopy.rotation.set(.18,leaf.x*4,.11);
     canopy.scale.set(1,1.08,.92);
     group.add(canopy);
+  }
+  // Decorative mesh only: the simulation's fruit and inventory are unchanged.
+  const fruitMaterial=new MeshLambertMaterial({color:0x3685ee,transparent:true});
+  for (const [x,y,z] of [[-.10,.99,.51],[.55,1.025,.075]]) {
+    const fruit=new Mesh(new SphereGeometry(.115,14,10),fruitMaterial);
+    fruit.name="decorative-blue-fruit";
+    fruit.position.set(x,y,z);
+    fruit.scale.set(1,1.08,1);
+    group.add(fruit);
+
+    const stem=new Mesh(new CylinderGeometry(.012,.014,.12,5),bark);
+    stem.position.set(x,y+.135,z-.015);
+    stem.rotation.x=-.24;
+    group.add(stem);
   }
   return {
     object:group,
