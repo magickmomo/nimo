@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const source=readFileSync(new URL("../src/action-menu.ts",import.meta.url),"utf8");
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {buildActionMenu,decisionResponseFormat}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {buildActionMenu,decisionResponseFormat,withSocialDraft}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const policy={mode:"seek_novelty",blockedInspectIds:["rock_002"],blockedNoteIds:["rock_002"]};
 const directions=[
  {direction:"north",canInspect:true,objectId:"rock_002"},
@@ -51,4 +51,14 @@ test("normal mode offers adjacent inspections and seen object notes",()=>{
  const menu=buildActionMenu(normal,directions,["rock_002"],objects);
  assert.deepEqual(menu.inspectDirections,["north","east"]);
  assert.deepEqual(menu.noteObjectIds,["rock_002"]);
+});
+
+
+test("the draft pilot is opt-in, lists eligible artwork, and never interrupts visitors",()=>{
+ const build=ids=>withSocialDraft(buildActionMenu(policy,[],[],[]),ids);
+ assert.equal(build(undefined).tools.includes("draft_social_post"),false);
+ const variant=menu=>decisionResponseFormat(menu).json_schema.schema.properties.toolCall.anyOf.find(v=>v.properties?.name.enum[0]==="draft_social_post");
+ assert.deepEqual(variant(build([])).properties.sketchId,{type:"null"});
+ assert.deepEqual(variant(build([1,5])).properties.sketchId.anyOf[1].enum,[1,5]);
+ assert.equal(withSocialDraft(buildActionMenu(policy,[],[],[],true),[1]).tools.includes("draft_social_post"),false);
 });

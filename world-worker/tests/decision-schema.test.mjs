@@ -11,7 +11,12 @@ const sketchJs=ts.transpileModule(sketchSource,{compilerOptions:{module:ts.Modul
 const sketchModule="data:text/javascript;base64,"+Buffer.from(sketchJs).toString("base64");
 const itemCode=ts.transpileModule(readFileSync(new URL("../../web/lib/item-registry.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const itemModule="data:text/javascript;base64,"+Buffer.from(itemCode).toString("base64");
+const dataModule=source=>"data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
+const menuModule=dataModule(readFileSync(new URL("../src/action-menu.ts",import.meta.url),"utf8"));
+const socialModule=dataModule(readFileSync(new URL("../src/social-drafts.ts",import.meta.url),"utf8").replace('from "./sketchbook";',`from "${sketchModule}";`));
 const source = readFileSync(new URL("../src/decision-schema.ts",import.meta.url),"utf8")
+  .replace('from "./action-menu";',`from "${menuModule}";`)
+  .replace('from "./social-drafts";',`from "${socialModule}";`)
   .replace('from "../../web/lib/world-map";',`from "${mapModule}";`)
   .replace('from "./sketchbook";',`from "${sketchModule}";`)
   .replace('from "../../web/lib/item-registry";',`from "${itemModule}";`);
@@ -119,4 +124,13 @@ test("remember_object accepts the actual garden nook ID seen in the decision aud
 test("remember_object rejects plausible-looking IDs absent from the world registry",()=>{
  assert.throws(()=>validateDecision(base("ACT",{name:"remember_object",objectId:"garden_nook_999",
    label:"Invented",note:"Does not exist."}),false),/remember_object/);
+});
+
+
+test("Nimo can choose a draft and attach an optional sketch, but cannot post",()=>{
+ const d=validateDecision(base("ACT",{name:"draft_social_post",caption:"  A blue fruit today.  ",sketchId:3}),false);
+ assert.deepEqual(d.toolCall,{name:"draft_social_post",text:"A blue fruit today.",sketchId:3});
+ assert.throws(()=>validateDecision(base("ACT",{name:"draft_social_post",caption:"a".repeat(301),sketchId:null}),false),/social draft text/);
+ assert.throws(()=>validateDecision(base("ACT",{name:"draft_social_post",caption:"nice",sketchId:0}),false),/social draft sketch/);
+ assert.throws(()=>validateDecision(base("ACT",{name:"publish_social_post",text:"nice",sketchId:null}),false),/tool/i);
 });

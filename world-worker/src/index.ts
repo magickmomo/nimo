@@ -1,3 +1,4 @@
+import {listSocialDrafts,saveSocialDraft} from "./social-drafts";
 import {budgetFetch,budgetSnapshot,BudgetBlocked} from "./api-budget";
 import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionProgress,type IntentionUpdate} from "./intention-progress";
 import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
@@ -8,7 +9,7 @@ import {cachedWorldSnapshot,saveWorldSnapshot} from "./world-snapshot-cache";
 import { hungerRate, setHungerRate, validHungerRate, refreshFood, foodView, inspectFruit, pickFruit, eatFruit, discardFruit } from "./food";
 import { REWARD_POINTS, inspectScore, applyRewards, recordReward, pendingRewards, totalRewards } from "./rewards";
 import { computePriorityPolicy, priorityBlockReason, type PriorityPolicy } from "./priority-policy";
-import { buildActionMenu, decisionResponseFormat, type ActionMenu } from "./action-menu";
+import { buildActionMenu, decisionResponseFormat, withSocialDraft, DRAFT_ACTION, type ActionMenu } from "./action-menu";
 import { buildCapabilityCatalogue } from "./capability-catalogue";
 import {saleableCarriedItems,type ItemKind} from "../../web/lib/item-registry";
 import { buildExperienceContext, type ExperienceEvent } from "./experience-context";
@@ -35,7 +36,7 @@ import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
 import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, type Point, type Direction } from "../../web/lib/world-map";
 
-type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress};
+type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress;lastSocialDraftDay?:string};
 type Env = {
   DB: D1Database;
   ARCHIVES?: R2Bucket;
@@ -51,6 +52,7 @@ type Env = {
   MEMORY_CONSOLIDATION_ENABLED?: string;
   STRUCTURED_THINKING?: string;
   INTENTION_PROGRESS?: string;
+  SOCIAL_DRAFTS_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;
 };
 type EventRow = ExperienceEvent;
@@ -289,6 +291,7 @@ Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohi
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle research costs 10 coins, at most three questions per day, within two cardinal steps. Failed research is refunded.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+  const draftGuidance=menu.tools.includes(DRAFT_ACTION)?"\nYou may optionally draft a Bluesky post in your own voice about something from your world: a short thought or a finished sketch with a caption. Drafts are private and reviewed by your creator, not posted; never claim they were published. No visitor messages, personal data, or private documents. Use only a short public action label for activity, not the draft text. You need not post just because you can.":"";
   const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds);
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
@@ -300,6 +303,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="eat_fruit"||name==="discard_fruit"?{name,fruits:menu.heldFruit}:
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
+    name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds,maxGraphemes:300}:
     name==="draw_strokes"||name==="finish_sketch"?{name,sketchIds:menu.sketchIds}:
     name==="plant_seed"||name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
@@ -370,7 +374,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
+    {role:"system",content:system+draftGuidance+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -449,10 +453,11 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
   if (!raw) throw new Error("Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
+  const privateDraftOffered=menu.tools.includes(DRAFT_ACTION);
   let parsed: unknown;
   try { parsed = JSON.parse(raw); }
   catch (error) {
-    throw new Error(`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
+    throw new Error(`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${privateDraftOffered?"[redacted]":raw.slice(0, 900)}`);
   }
   // Keep a bounded record of what the model *actually attempted* when a
   // structured response fails validation, rather than hiding its chosen action.
@@ -461,9 +466,9 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       ? parsed as Record<string, unknown> : null;
     return JSON.stringify({
       action: proposed?.action ?? null,
-      toolCall: proposed?.toolCall ?? null,
+      toolCall: privateDraftOffered?"[redacted]":proposed?.toolCall ?? null,
       fields: proposed ? Object.keys(proposed) : [],
-      raw: raw.slice(0, 900),
+      raw: privateDraftOffered?"[redacted]":raw.slice(0, 900),
     }).slice(0, 1600);
   };
   const invalid = (reason: string): never => {
@@ -592,7 +597,7 @@ export async function tick(env: Env, experiment = false) {
     invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage
       ?oracleInvitation(true,oracleHistory[0]?.status??null):null,
     status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday,...(freeOracle?{cost:0,remainingRun:oracleRemainingToday}:{})};
-  const menu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
@@ -605,6 +610,8 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  const menu=withSocialDraft(baseMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&state.lastSocialDraftDay!==day(now)
+       ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
   // Reserve quota *before* the model call, including failures.
   await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
     .bind(day(now), now.toISOString()).run();
@@ -836,6 +843,12 @@ export async function tick(env: Env, experiment = false) {
         toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
         await recordToolEvent(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:"item" in call?call.item:undefined,completed:true});
+      } else if (call.name === DRAFT_ACTION) {
+        if(!menu.tools.includes(DRAFT_ACTION) || (call.sketchId!==null && !menu.socialDraftSketchIds?.includes(call.sketchId)))
+          throw Error("Social draft or sketch unavailable");
+        await saveSocialDraft(env.DB,now,call);
+        state.lastSocialDraftDay=day(now);
+        toolOutcome="Private social draft saved for creator review; nothing was published";
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
         toolOutcome=await beginSketch(env.DB,call.title,call.intention);
@@ -921,7 +934,7 @@ export async function tick(env: Env, experiment = false) {
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:d.toolCall??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:d.toolCall?.name===DRAFT_ACTION?{name:DRAFT_ACTION,sketchId:d.toolCall.sketchId}:d.toolCall??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -958,8 +971,8 @@ export async function tick(env: Env, experiment = false) {
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,
-    currentGoal: pendingMessage ? state.currentGoal : d.goal,
-    currentActivity: pendingMessage ? state.currentActivity : d.activity,
+    currentGoal: pendingMessage || d.toolCall?.name===DRAFT_ACTION ? state.currentGoal : d.goal,
+    currentActivity: pendingMessage ? state.currentActivity : d.toolCall?.name===DRAFT_ACTION?"Drafting a social post":d.activity,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,
@@ -1222,6 +1235,10 @@ export default {
           parsed>Date.now()+60000 || parsed<Date.now()-90*86400000)
           return json({error:"Invalid journal anchor"},400);
         return json(await journalPage(env.DB,window,before,until));
+      }
+      if(path==="/social/drafts" && request.method==="GET"){
+        const enabled=env.SOCIAL_DRAFTS_ENABLED==="true";
+        return json({enabled,drafts:enabled?await listSocialDrafts(env.DB):[]});
       }
       if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true"});
       if (path === "/experience" && request.method === "GET") {
