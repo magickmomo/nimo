@@ -65,7 +65,6 @@ type Snapshot = {
 export default function World() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [isOwner, setIsOwner] = useState(false);
-  const [ownerSessionChecked, setOwnerSessionChecked] = useState(false);
   const [initialLoading,setInitialLoading]=useState(true);
   const [messagesOpen,setMessagesOpen]=useState(false);
   const [memoriesOpen,setMemoriesOpen]=useState(false);
@@ -172,7 +171,7 @@ export default function World() {
         setIsOwner(Boolean(body.authenticated));
         if(body.authenticated)void refreshRequestCount();
       }).catch(() => setIsOwner(false))
-      .finally(() => { setOwnerSessionChecked(true); void refresh(); });
+      .finally(() => { void refresh(); });
     const refreshOwnerSession = () => {
       void fetch("/api/world/session", { cache: "no-store" })
         .then(async response => {
@@ -382,7 +381,7 @@ export default function World() {
         {isOwner && <button type="button" className="world-messages-link" onClick={()=>setRequestsOpen(true)}>Requests {pendingRequests>0&&<span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests}</span>}</button>}
         <button type="button" className="world-messages-link" onClick={()=>setProjectsOpen(true)}>Projects</button>
         <a className="world-messages-link" href="/artworks">Artworks</a>
-        {ownerSessionChecked && !isOwner && <a className="world-messages-link" href="/login">Sign in</a>}
+        {!isOwner && <a className="world-messages-link" href="/login">Sign in</a>}
         <button type="button" className="world-messages-link" onClick={()=>{void refreshOracleQuota();setOracleOpen(true);}}>Oracle</button>
         {oracleQuota && <span className="world-oracle-quota" title={`Oracle consultations remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}. Resets at midnight UTC.`} aria-label={`Oracle consultations remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}`}>{oracleQuota.remaining}/{oracleQuota.limit}</span>}
         <button type="button" className="world-messages-link world-details-toggle" onClick={()=>setDetailsOpen(value=>!value)} aria-expanded={detailsOpen}>Details</button>
