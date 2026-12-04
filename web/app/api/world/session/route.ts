@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { OWNER_COOKIE, createOwnerSession, hasOwnerSession } from "../../../../lib/world-owner-session";
+import { OWNER_COOKIE, createOwnerSession, hasLegacyOwnerSession } from "../../../../lib/world-owner-session";
+import { hasBetterAuthOwnerSession } from "../../../../lib/nimo-auth";
 
 export async function GET(req:NextRequest) {
-  return NextResponse.json({authenticated:await hasOwnerSession(req)},{headers:{"Cache-Control":"private, no-store"}});
+  const [passwordSession, legacySession] = await Promise.all([
+    hasBetterAuthOwnerSession(req),
+    hasLegacyOwnerSession(req),
+  ]);
+  return NextResponse.json({authenticated:passwordSession || legacySession, passwordSession},
+    {headers:{"Cache-Control":"private, no-store"}});
 }
 export async function POST(req:NextRequest) {
   const owner=process.env.WORLD_OWNER_TOKEN;

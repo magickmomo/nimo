@@ -3,12 +3,12 @@ import type { NextRequest } from "next/server";
 const names = new Set(["__Secure-nimo_auth.session_token", "__Secure-nimo_auth.dont_remember"]);
 export const authReady = () => Boolean(process.env.NIMO_AUTH_WORKER_URL && (process.env.NIMO_AUTH_PROXY_SECRET?.length ?? 0) >= 32);
 
-export function nimoAuthCookies(request: NextRequest) {
+export function nimoAuthCookies(request: {cookies: Pick<NextRequest["cookies"], "get" | "getAll" | "has">}) {
   return request.cookies.getAll().filter(({name}) => names.has(name))
     .map(({name, value}) => name + "=" + encodeURIComponent(value)).join("; ");
 }
 
-export async function requestAuth(request: NextRequest, path: string, body?: string) {
+export async function requestAuth(request: {cookies: Pick<NextRequest["cookies"], "get" | "getAll" | "has">}, path: string, body?: string) {
   if (!authReady()) throw new Error("Account service is not configured");
   const base = new URL(process.env.NIMO_AUTH_WORKER_URL!);
   if (base.protocol !== "https:" && (process.env.NODE_ENV === "production" || base.hostname !== "127.0.0.1")) {
@@ -24,7 +24,7 @@ export async function requestAuth(request: NextRequest, path: string, body?: str
   });
 }
 
-export async function hasBetterAuthOwnerSession(request: NextRequest) {
+export async function hasBetterAuthOwnerSession(request: {cookies: Pick<NextRequest["cookies"], "get" | "getAll" | "has">}) {
   if (!authReady() || !request.cookies.has("__Secure-nimo_auth.session_token")) return false;
   try {
     const result = await requestAuth(request, "/api/auth/get-session");
