@@ -383,6 +383,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-entity={useThree ? sprite.id : undefined}
             data-three-x={useThree ? sprite.x : undefined}
             data-three-z={useThree ? sprite.y : undefined}
+            data-three-selected={useThree && selectedObjectId===sprite.id ? true : undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}

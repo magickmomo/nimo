@@ -13,3 +13,7 @@ pulses use a still frame in Three.js; walking, sleeping poses and route
 geometry use the existing game state. The next asset step is to replace one
 billboard at a time with a glTF model at the same world anchor, without changing
 the simulation. See `app/world/three-world.ts`.
+
+The first real mesh is `tree_005` (column 5, row 2). It is a low-poly model
+assembled in Three.js with a trunk, branches, lit foliage and a ground shadow.
+The original SVG keeps the same footprint, selection and fallback art.

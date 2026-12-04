@@ -1,8 +1,9 @@
 import {
-  CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
+  CanvasTexture, DirectionalLight, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
   Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
+import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
 
 type Status = "loading" | "ready" | "fallback";
 type Bounds = {x:number;y:number;width:number;height:number};
@@ -65,6 +66,13 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   canvas.setAttribute("aria-hidden","true");
   host.appendChild(canvas);
   const backdrop=new Scene(), scene=new Scene();
+  const tree=makePrototypeTree();
+  tree.object.visible=false;
+  scene.add(tree.object);
+  scene.add(new HemisphereLight(0xfff2d3,0x526a55,1.75));
+  const sunlight=new DirectionalLight(0xffefd8,1.12);
+  sunlight.position.set(-3,7,5);
+  scene.add(sunlight);
   const backdropCamera=new OrthographicCamera(-1,1,1,-1,.1,100);
   backdropCamera.position.z=10;
   const camera=new OrthographicCamera(-1,1,1,-1,.1,160);
@@ -166,9 +174,18 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         });
 
       const seen=new Set<string>();
+      tree.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
         const {threeEntity:id,threeX,threeZ}=node.dataset;
         if (!id) return;
+        if (id===PROTOTYPE_TREE_ID) {
+          tree.object.position.set(Number(threeX),0,Number(threeZ));
+          tree.object.visible=true;
+          tree.select(node.dataset.threeSelected==="true");
+          // Keep mixed sprites and meshes in the same SVG painter order.
+          tree.object.children.forEach(mesh=>{mesh.renderOrder=order+1;});
+          return;
+        }
         seen.add(id);
         let asset=entities.get(id);
         if (!asset) {
@@ -221,6 +238,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         asset.texture?.dispose();
         asset.object.material.dispose();
       }
+      tree.dispose();
       ground.texture?.dispose();
       groundMesh.geometry.dispose();
       groundMesh.material.dispose();
