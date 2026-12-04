@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import "./three-world.css";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, visibleTiles, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
@@ -10,6 +11,7 @@ const ORIGIN_X = SIZE * HW + 20;
 const ORIGIN_Y = 80;
 const BASE_WIDTH = SIZE * HW * 2 + 40;
 const BASE_HEIGHT = SIZE * HH * 2 + 120;
+const MAP_PROJECTION = {halfTileWidth:HW,halfTileHeight:HH,originX:ORIGIN_X,originY:ORIGIN_Y,width:BASE_WIDTH,height:BASE_HEIGHT};
 // Stable, coordinate-derived texture variation. No changing textures on refresh.
 const noise = (x: number, y: number, seed = 0) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
@@ -161,6 +163,33 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const viewportRef=useRef<HTMLDivElement>(null);
   const canvasRef=useRef<SVGSVGElement>(null);
+  const threeHost=useRef<HTMLDivElement>(null);
+  const threeInstance=useRef<{sync:()=>void;dispose:()=>void} | null>(null);
+  const [prototype,setPrototype]=useState(false);
+  const [useThree,setUseThree]=useState(false);
+  const [rendererState,setRendererState]=useState<"loading"|"ready"|"fallback">("loading");
+  useEffect(()=>{
+    if(new URLSearchParams(window.location.search).get("renderer")!=="three")return;
+    setPrototype(true);
+    setUseThree(true);
+  },[]);
+  useEffect(()=>{
+    if(!useThree)return;
+    let cancelled=false;
+    setRendererState("loading");
+    void import("./three-world").then(({mountThreeWorld})=>{
+      if(cancelled||!threeHost.current||!canvasRef.current)return;
+      threeInstance.current=mountThreeWorld(threeHost.current,canvasRef.current,MAP_PROJECTION,
+        status=>{if(!cancelled)setRendererState(status);});
+    }).catch(()=>{if(!cancelled)setRendererState("fallback");});
+    return ()=>{
+      cancelled=true;
+      threeInstance.current?.dispose();
+      threeInstance.current=null;
+    };
+  },[useThree]);
+  // The current movement frame and accessibility overlay always stay in sync.
+  useLayoutEffect(()=>{threeInstance.current?.sync();});
   const popupRef=useRef<HTMLDivElement>(null);
   const [popupPosition,setPopupPosition]=useState({left:0,top:0});
   useEffect(()=>{
@@ -277,13 +306,24 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
 
+  const terrainRevision = useThree
+    ? [showGrid,oracleActive,Math.round(current.x),Math.round(current.y),
+       seenTiles.map(p=>`${p.x}:${p.y}`).join(","),moving ? route.map(p=>`${p.x}:${p.y}`).join(",") : ""].join("|")
+    : "";
   return (
-    <div className="nimo-map">
+    <div className="nimo-map" data-world-renderer={prototype ? (useThree ? rendererState : "svg") : undefined}>
       <div className="nimo-map-heading">
         <span>WORLD 002 · NIMO'S WORLD</span>
         <span>{SIZE} × {SIZE} · Owner view</span>
+        {prototype && <div className="nimo-renderer-choice">
+          <span role="status">{!useThree ? "Original SVG" : rendererState==="ready" ? "Three.js prototype" : rendererState==="fallback" ? "WebGL unavailable · Original SVG" : "Starting Three.js…"}</span>
+          <button type="button" onClick={()=>{setRendererState("loading");setUseThree(value=>!value);}}>
+            {useThree ? "Use original map" : "Use Three.js"}
+          </button>
+        </div>}
       </div>
       <div className="nimo-map-viewport" ref={viewportRef}>
+      {useThree && <div className="nimo-three-surface" ref={threeHost} aria-hidden="true" />}
       <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
@@ -291,6 +331,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             <stop offset="0" stopColor="#9bc17d"/><stop offset="1" stopColor="#719b63"/>
           </linearGradient>
         </defs>
+        <g data-three-ground={terrainRevision}>
         <ellipse cx={ORIGIN_X} cy={ORIGIN_Y + (SIZE-1)*HH} rx={SIZE*HW - 10} ry={SIZE*HH - 10} fill="#071a18" opacity=".35"/>
         {tiles.map(tile => {
           const p = project(tile);
@@ -332,12 +373,17 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           }).join(" ")} fill="none" stroke="#315c67" strokeWidth="2"
             strokeDasharray="5 5" strokeLinecap="round" opacity=".5"/>
         )}
+        </g>
         {sprites.map(sprite => {
           const p = project(sprite);
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&(remembered.has(`${sprite.x}:${sprite.y}`)||inSight.has(`${sprite.x}:${sprite.y}`));
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
+            data-three-entity={useThree ? sprite.id : undefined}
+            data-three-x={useThree ? sprite.x : undefined}
+            data-three-z={useThree ? sprite.y : undefined}
+            data-three-selected={useThree && selectedObjectId===sprite.id ? true : undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
