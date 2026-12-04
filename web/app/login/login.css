@@ -1,0 +1,10 @@
+.nimo-login{min-height:100dvh;padding:clamp(1rem,5vw,4rem);background:#20211f;color:#f0ede4}
+.nimo-login section{max-width:28rem;margin:auto;padding:1.5rem;border:1px solid #55574e;border-radius:.75rem;background:#292b28}
+.nimo-login form,.nimo-login label{display:grid;gap:.65rem}
+.nimo-login form,.nimo-login details{margin-block:1rem}
+.nimo-login input,.nimo-login button{box-sizing:border-box;width:100%;font:inherit;padding:.65rem;border-radius:.4rem}
+.nimo-login input{border:1px solid #888a81;background:#20211f;color:#fff}
+.nimo-login button{border:0;background:#d3dfb8;color:#20211f;font-weight:600}
+.nimo-login summary{cursor:pointer}
+.nimo-login a{color:#d3dfb8}
+.nimo-login [role=alert]{color:#ffd0c7}
