@@ -55,6 +55,9 @@ type Env = {
 };
 type EventRow = ExperienceEvent;
 type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
+type BudgetPause = {startedAt:string;retryAt:string;status:"exhausted"|"paced"|"stopped"};
+type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
+function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
 type WorldRow = { id: number; state: string; next_tick: string };
 // Capabilities belong to the Worker, independently of persisted AI state.
 const AVAILABLE_TOOLS = ["rest","ask_oracle","write_document", "travel_to", "inspect", "remember_object", "pick_fruit", "pick_flowers", "plant_wildflower_seed", "discard_wildflower", "eat_fruit", "discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","inspect_artwork","expand_world"];
@@ -486,6 +489,7 @@ export async function tick(env: Env, experiment = false) {
   // A completed journey does not alter next_tick. The existing persisted
   // deadline was established AFTER the previous decision finished; lastTick
   // records its start and must never be used to shorten that cooldown.
+  if (Date.parse(world.next_tick) > now.getTime() && budgetPause(world.state) && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
   if (!experiment && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
@@ -510,7 +514,9 @@ export async function tick(env: Env, experiment = false) {
   }
 
   const last = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
-  const elapsed = Number.isFinite(last) ? awakeElapsedSeconds(new Date(last),now) : 60;
+  const paused=budgetPause(world.state);
+  const needsUntil=paused ? new Date(Math.min(now.getTime(),Date.parse(paused.startedAt))) : now;
+  const elapsed = Number.isFinite(last) ? awakeElapsedSeconds(new Date(last),needsUntil) : 60;
   // Recall and perception are read-side preparation, not meaningful autonomous
   // actions. Keep them out of D1 action_trace: each start/finish touches indexed
   // rows and runs for every decision, consuming the daily rows-written quota.
@@ -631,7 +637,11 @@ export async function tick(env: Env, experiment = false) {
     // decision with a spurious model failure.
     if(error instanceof BudgetBlocked){
       await finishTrace(env.DB,modelTrace,"failed",error.message);
-      await releaseDecisionSlot();
+      const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
+      const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
+      // Preserve lastTick as the last successful decision; freeze needs during the pause.
+      await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
+        .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
       return {status:"budget_wait"};
     }
     const message=error instanceof Error ? error.message : String(error);
@@ -966,6 +976,7 @@ export async function tick(env: Env, experiment = false) {
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
       update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
   }
+  delete (next as BudgetWorldState).budgetPause;
   await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(JSON.stringify(next)).run();
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
@@ -1209,7 +1220,7 @@ export default {
           return json({error:"Invalid journal anchor"},400);
         return json(await journalPage(env.DB,window,before,until));
       }
-      if (path === "/budget" && request.method === "GET") return json(await budgetSnapshot(env.DB));
+      if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true"});
       if (path === "/experience" && request.method === "GET") {
         return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
       }
