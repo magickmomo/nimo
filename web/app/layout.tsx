@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./style.css";
+import AdminSettingsLink from "./admin-settings-link";
 
 export const metadata: Metadata = {
   title: "Nimo’s World",
@@ -12,7 +13,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <header className="site-header">
           <a className="brand" href="/" aria-label="Nimo home">nimo.</a>
-          <a className="site-owner-link" href="/world/settings">Owner sign-in</a>
+          <AdminSettingsLink />
         </header>
         <main>{children}</main>
       </body>

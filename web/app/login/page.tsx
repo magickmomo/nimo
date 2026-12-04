@@ -30,7 +30,12 @@ export default function Login() {
 
   useEffect(() => {
     void Promise.all([
-      call("/api/auth/get-session").then(s=>setSignedIn(Boolean(s.authenticated))).catch(()=>setReady(false)),
+      call("/api/auth/get-session").then(s=>{
+        if (s.authenticated) {
+          setSignedIn(true);
+          window.location.replace("/world/settings");
+        }
+      }).catch(()=>setReady(false)),
       call("/api/auth/setup-status").then(s=>setCanSetUp(Boolean(s.canSetUp))).catch(()=>{}),
       call("/api/world/session").then(s=>{if(s.authenticated)setLegacy(true);}).catch(()=>{}),
     ]).finally(()=>setBusy(false));
@@ -45,7 +50,6 @@ export default function Login() {
         setLegacy(true); setToken(""); setShowLegacy(false);
         window.location.assign("/world");
       } else if (kind === "signout") {
-        if (signedIn) await call("/api/auth/sign-out", "POST", {});
         if (legacy) await call("/api/world/session", "DELETE");
         setSignedIn(false); setLegacy(false); setCanSetUp(false);
       } else {
@@ -68,13 +72,13 @@ export default function Login() {
     } finally {setBusy(false);}
   }
 
+  if (signedIn) return <div className="nimo-login"><section><p role="status">Opening Settings…</p></section></div>;
   return <div className="nimo-login"><section>
     <a href="/world">← Nimo’s world</a>
-    <h1>{signedIn ? "Owner account" : canSetUp ? "Set up your owner account" : "Owner sign-in"}</h1>
+    <h1>{canSetUp ? "Set up your owner account" : "Sign in"}</h1>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!ready && <p>Password sign-in is currently unavailable. You can still use your owner token.</p>}
-    {signedIn ? <form onSubmit={event=>submit(event,"signout")}><button disabled={busy}>Sign out</button></form> : <>
       {ready && <form onSubmit={event=>submit(event,canSetUp ? "setup" : "password")}>
         {canSetUp && <>
           <p>Enter your one-time setup code and choose an email and password. Public registration is off.</p>
@@ -92,6 +96,5 @@ export default function Login() {
           <button disabled={busy}>Unlock owner access</button>
         </form>
       </details>}
-    </>}
   </section></div>;
 }

@@ -13,7 +13,7 @@ export async function createOwnerSession(secret:string) {
   const expiry=String(Math.floor(Date.now()/1000)+lifetime);
   return expiry+"."+await sign(expiry,secret);
 }
-export async function hasLegacyOwnerSession(req:NextRequest) {
+export async function hasLegacyOwnerSession(req: {cookies: Pick<NextRequest["cookies"], "get" | "getAll" | "has">}) {
   const secret=process.env.WORLD_OWNER_TOKEN;
   const cookie=req.cookies.get(OWNER_COOKIE)?.value;
   if(!secret||!cookie||!/^[0-9]+\.[a-f0-9]{64}$/.test(cookie))return false;
@@ -25,6 +25,6 @@ export async function hasLegacyOwnerSession(req:NextRequest) {
   return mismatch===0;
 }
 
-export async function hasOwnerSession(req: NextRequest) {
+export async function hasOwnerSession(req: {cookies: Pick<NextRequest["cookies"], "get" | "getAll" | "has">}) {
   return await hasLegacyOwnerSession(req) || await hasBetterAuthOwnerSession(req);
 }
