@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { signOutOwner } from "../../../lib/owner-signout";
 
 type WorldSnapshot = {
   autonomousEnabled: boolean;
@@ -34,14 +35,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
   async function signOut() {
     setBusy(true); setError(""); setNotice("");
     try {
-      if (passwordSession) {
-        const response = await fetch("/api/auth/sign-out", {
-          method:"POST", headers:{"Content-Type":"application/json"}, body:"{}",
-        });
-        if (!response.ok) throw new Error("Could not sign out of your account");
-      }
-      const response = await fetch("/api/world/session", {method:"DELETE"});
-      if (!response.ok) throw new Error("Could not clear the owner session");
+      await signOutOwner(passwordSession);
       window.location.replace("/world");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not sign out");
