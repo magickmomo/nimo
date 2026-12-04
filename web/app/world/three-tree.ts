@@ -49,18 +49,25 @@ export function makePrototypeTree() {
     canopy.scale.set(1,1.08,.92);
     group.add(canopy);
   }
-  // Decorative mesh only: the simulation's fruit and inventory are unchanged.
-  const fruitMaterial=new MeshLambertMaterial({color:0x3685ee,transparent:true});
-  for (const [x,y,z] of [[-.10,.99,.51],[.55,1.025,.075]]) {
-    const fruit=new Mesh(new SphereGeometry(.115,14,10),fruitMaterial);
+  // These are a visual marker for the tree, not an inventory/stock display.
+  const fruits=[
+    {x:-.13,y:1.32,z:.49,r:.105,tall:1.20,lean:-.24,color:0x3384e0},
+    {x:.185,y:1.73,z:.305,r:.082,tall:1.10,lean:.18,color:0x4a98ee},
+    {x:.53,y:1.53,z:.035,r:.122,tall:1.13,lean:.30,color:0x3075d5},
+  ];
+  for (const {x,y,z,r,tall,lean,color} of fruits) {
+    const material=new MeshLambertMaterial({color,transparent:true});
+    const fruit=new Mesh(new SphereGeometry(r,14,10),material);
     fruit.name="decorative-blue-fruit";
     fruit.position.set(x,y,z);
-    fruit.scale.set(1,1.08,1);
+    fruit.scale.set(1,tall,.94);
+    fruit.rotation.z=lean;
     group.add(fruit);
 
-    const stem=new Mesh(new CylinderGeometry(.012,.014,.12,5),bark);
-    stem.position.set(x,y+.135,z-.015);
-    stem.rotation.x=-.24;
+    const stemLength=r*.95;
+    const stem=new Mesh(new CylinderGeometry(.011,.013,stemLength,5),bark);
+    stem.position.set(x-lean*.04,y+r*tall+stemLength*.25,z-.023);
+    stem.rotation.set(-.34,0,lean);
     group.add(stem);
   }
   return {
