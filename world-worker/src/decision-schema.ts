@@ -1,3 +1,5 @@
+import {DRAFT_ACTION} from "./action-menu";
+import {socialDraftInput} from "./social-drafts";
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
 import {validateStrokes} from "./sketchbook";
@@ -8,6 +10,7 @@ export type DecisionAction = "OBSERVE" | "THINK" | "REMEMBER" | "ACT" | "REQUEST
 export type DecisionTool =
   | {name:"read_document";path:string}
   | {name:"search_memory";query:string}
+  | { name:typeof DRAFT_ACTION;text:string;sketchId:number|null }
   | { name:"start_sketch";title:string;intention:string }
   | { name:"draw_strokes";sketchId:number;strokes:{points:[number,number][];color:string;width:number}[] }
   | { name:"finish_sketch";sketchId:number;status:"finished"|"abandoned" }
@@ -44,7 +47,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = ["read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = [DRAFT_ACTION,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -141,6 +144,8 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "eat_fruit" || tool.name === "discard_fruit") {
       if (!["amber","blue","red"].includes(String(tool.fruit)))fail("Invalid fruit type");
       toolCall={name:tool.name,fruit:tool.fruit as "amber"|"blue"|"red"};
+    } else if (tool.name === DRAFT_ACTION) {
+      toolCall={name:DRAFT_ACTION,...socialDraftInput(tool.caption,tool.sketchId)};
     } else if (tool.name === "start_sketch") {
       if(!string(tool.title,100)||!tool.title.trim()||!string(tool.intention,300)||!tool.intention.trim())fail("Invalid sketch intention");
       toolCall={name:"start_sketch",title:tool.title,intention:tool.intention};
