@@ -69,7 +69,7 @@ export default function Login() {
     } finally {setBusy(false);}
   }
 
-  return <main className="nimo-login"><section>
+  return <div className="nimo-login"><section>
     <a href="/world">← Nimo’s world</a>
     <h1>{signedIn ? "Owner account" : canSetUp ? "Set up your owner account" : "Owner sign-in"}</h1>
     {error && <p role="alert">{error}</p>}
@@ -91,5 +91,5 @@ export default function Login() {
         </form>
       </details>}
     </>}
-  </section></main>;
+  </section></div>;
 }
