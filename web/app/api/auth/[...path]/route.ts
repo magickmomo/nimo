@@ -27,6 +27,8 @@ function sameOrigin(req: NextRequest) {
 }
 
 function setupCode() {
+  // Vercel production never provisions accounts, even if a setup code was left configured.
+  if ((process.env.VERCEL === "1" || process.env.VERCEL_ENV) && process.env.VERCEL_ENV !== "preview") return null;
   const code = process.env.NIMO_ADMIN_SETUP_CODE;
   return code && /^[A-Za-z0-9_-]{32,128}$/.test(code) ? code : null;
 }
