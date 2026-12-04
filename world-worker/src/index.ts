@@ -185,8 +185,11 @@ async function journalPage(db:D1Database,window:string,before:number|null,until:
   const bindings:(string|number)[]=[until];
   if(since){predicates.push("created_at >= ?");bindings.push(since);}
   if(before!==null){predicates.push("id < ?");bindings.push(before);}
+  // A bounded window should seek by time first. Keep the ID index for the
+  // unbounded view, and preserve the existing ID ordering and cursor in both.
+  const journalIndex=since ? "events_public_created_at" : "events_latest";
   const rows=await db.prepare(
-    `SELECT id,created_at,kind,content,action FROM events INDEXED BY events_latest
+    `SELECT id,created_at,kind,content,action FROM events INDEXED BY ${journalIndex}
       WHERE ${predicates.join(" AND ")} ORDER BY id DESC LIMIT ?`
   ).bind(...bindings,limit+1).all<EventRow>();
   const entries=rows.results.slice(0,limit);
