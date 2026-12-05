@@ -4,22 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import ts from "typescript";
+import { importTypeScript } from "./import-typescript.mjs";
 
-const compile = source => ts.transpileModule(source,{
- compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}
-}).outputText;
-const itemRegistryCode=compile(readFileSync(new URL("../../shared/world-model/item-registry.ts",import.meta.url),"utf8"));
-const itemRegistryUrl="data:text/javascript;base64,"+Buffer.from(itemRegistryCode).toString("base64");
-const map=compile(readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8"));
-const mapUrl="data:text/javascript;base64,"+Buffer.from(map).toString("base64");
-const source=readFileSync(new URL("../src/garden.ts",import.meta.url),"utf8")
- .replace('import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";',
-   'import { WORLD_OBJECTS } from "'+mapUrl+'";')
- .replace('from "../../shared/world-model/item-registry";','from "'+itemRegistryUrl+'";');
-const garden=await import("data:text/javascript;base64,"+Buffer.from(compile(source)).toString("base64"));
+const garden=await importTypeScript(new URL("../src/garden.ts",import.meta.url));
 test("the new garden is reachable but distant from the starting position",async()=>{
- const world=await import(mapUrl);
+ const world=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
  const points=["well_001","store_001","plot_001","plot_002","plot_003"];
  for(const id of points){
   const object=world.WORLD_OBJECTS.find(o=>o.id===id);

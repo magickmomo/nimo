@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-const worker=readFileSync(new URL('../src/index.ts',import.meta.url),'utf8');
+const worker=readFileSync(new URL('../src/http/world-router.ts',import.meta.url),'utf8');
 const section=readFileSync(new URL('../src/world/public-snapshot.ts',import.meta.url),'utf8');
 const cache=readFileSync(new URL('../src/world-snapshot-cache.ts',import.meta.url),'utf8');
 test('public snapshot is stored independently from owner data',()=>{

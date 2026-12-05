@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
+const tickSource=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
 
 const load=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const itemCode=ts.transpileModule(load("../../shared/world-model/item-registry.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -10,8 +11,8 @@ const moduleSource=load("../src/vending.ts").replace('from "../../shared/world-m
 const executable=ts.transpileModule(moduleSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 // The vending catalogue now shares the item registry runtime values.
 const vending=await import("data:text/javascript;base64,"+Buffer.from(executable).toString("base64"));
-const worldMap=load("../../shared/world-model/world-map.ts");
-const index=load("../src/index.ts");
+const worldMap=load("../../shared/world-model/live-garden-layout.ts");
+const index=load("../src/turn/execute-action.ts");
 const schema=load("../schema.sql");
 const actionMenu=load("../src/action-menu.ts");
 const decision=load("../src/decision-schema.ts");
@@ -30,7 +31,7 @@ test("catalog is finite and never invents coins or purchased items",()=>{
   assert.match(schema,/INSERT OR IGNORE INTO vending_state\(id,coins\) VALUES\(1,0\)/);
   assert.match(moduleSource,/PURCHASE FAILED/);
   assert.match(moduleSource,/available:false/);
-  assert.match(index,/vending.items.filter\(item=>item.available && \(item.id!=="sketchpad"\|\|!sketchbook.owned\)\)/);
+  assert.match(tickSource,/vending.items.filter\(item=>item.available && \(item.id!=="sketchpad"\|\|!sketchbook.owned\)\)/);
   assert.match(moduleSource,/PURCHASE UNAVAILABLE/);
   assert.doesNotMatch(moduleSource,/UPDATE vending_state SET coins=coins\+/);
 });
@@ -51,8 +52,9 @@ test("blocked purchases are idempotent, logged and evaluated",()=>{
 });
 
 test("Nimo is not told about undiscovered vending machine",()=>{
-  assert.doesNotMatch(index,/A vending machine, if found/);
-  assert.match(index,/perception\.visibleObjects\.some\(o=>o\.id===vending\.machineId\)/);
-  assert.match(index,/vending\.inspected\?\{coins:vending\.coins,inspected:true,items:vending\.items\}/);
-  assert.doesNotMatch(index,/workspace, food, vending:\{machineId:vending\.machineId/);
+  const model=load("../src/decision/decide.ts");
+  assert.doesNotMatch(model,/A vending machine, if found/);
+  assert.match(model,/perception\.visibleObjects\.some\(o=>o\.id===vending\.machineId\)/);
+  assert.match(model,/vending\.inspected\?\{coins:vending\.coins,inspected:true,items:vending\.items\}/);
+  assert.doesNotMatch(model,/workspace, food, vending:\{machineId:vending\.machineId/);
 });

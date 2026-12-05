@@ -4,16 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
+import {useWorldCamera} from "./use-world-camera";
+
 const HW = 29;
 const HH = 16;
 const ORIGIN_X = SIZE * HW + 20;
 const ORIGIN_Y = 80;
 const BASE_WIDTH = SIZE * HW * 2 + 40;
 const BASE_HEIGHT = SIZE * HH * 2 + 120;
-const OVERVIEW_ZOOM = 1;
-const FOLLOW_FRAME_HEIGHT = 185;
-const OVERVIEW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95,2.45,3.1,4,5];
-const FOLLOW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95];
 const nook = objects.find(object=>object.id==="garden_nook_001");
 // Stable, coordinate-derived texture variation. No changing textures on refresh.
 const noise = (x: number, y: number, seed = 0) => {
@@ -164,7 +162,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; actionTrace?:WorldActionToast[]; showActionToasts?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
-  const viewportRef=useRef<HTMLDivElement>(null);
   const canvasRef=useRef<SVGSVGElement>(null);
   const popupRef=useRef<HTMLDivElement>(null);
   const [popupPosition,setPopupPosition]=useState({left:0,top:0});
@@ -180,21 +177,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     return()=>{document.removeEventListener("keydown",close);document.removeEventListener("pointerdown",outside);};
   },[inventoryOpen]);
   const [clock, setClock] = useState(() => Date.now());
-  const [zoom, setZoom] = useState(OVERVIEW_ZOOM);
-  const [follow, setFollow] = useState(false);
-  const [viewportSize,setViewportSize]=useState({width:BASE_WIDTH,height:BASE_HEIGHT});
-  useLayoutEffect(()=>{
-    const viewport=viewportRef.current;
-    if(!viewport)return;
-    const measure=()=>{
-      const {width,height}=viewport.getBoundingClientRect();
-      if(width>0&&height>0)setViewportSize(old=>old.width===width&&old.height===height?old:{width,height});
-    };
-    measure();
-    const observer=new ResizeObserver(measure);
-    observer.observe(viewport);
-    return ()=>observer.disconnect();
-  },[]);
   const [showGrid, setShowGrid] = useState(false);
   const [reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
@@ -253,15 +235,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const focalPoint=project(seated&&nook?nook:current);
-  const {width,height}=viewportSize;
-  const scale=(follow?Math.min(width,height)/FOLLOW_FRAME_HEIGHT:Math.min(width/BASE_WIDTH,height/BASE_HEIGHT))*zoom;
-  const viewWidth=width/scale,viewHeight=height/scale;
-  const viewX=(follow?focalPoint.x:BASE_WIDTH/2)-viewWidth/2;
-  const viewY=(follow?focalPoint.y-(seated?25:11):BASE_HEIGHT/2)-viewHeight/2;
-  const stops=follow?FOLLOW_STOPS:OVERVIEW_STOPS;
-  const zoomIndex=stops.indexOf(zoom);
-  const resetCamera=()=>{setFollow(false);setZoom(OVERVIEW_ZOOM);};
-  const toggleFollow=()=>{setFollow(!follow);setZoom(OVERVIEW_ZOOM);};
+  const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
+    zoomIn,zoomOut,canZoomIn,canZoomOut}=useWorldCamera(focalPoint,seated,BASE_WIDTH,BASE_HEIGHT);
   useLayoutEffect(()=>{
     if(!inventoryOpen)return;
     const place=()=>{
@@ -391,8 +366,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
          <button type="button" onClick={resetCamera}>Reset view</button>
        </div>
        <div className="nimo-map-controls nimo-map-zoom" role="group" aria-label="Map zoom">
-         <button type="button" onClick={() => setZoom(stops[zoomIndex+1])} disabled={zoomIndex>=stops.length-1} aria-label="Zoom in">+</button>
-         <button type="button" onClick={() => setZoom(stops[zoomIndex-1])} disabled={zoomIndex<=0} aria-label="Zoom out">−</button>
+         <button type="button" onClick={zoomIn} disabled={!canZoomIn} aria-label="Zoom in">+</button>
+         <button type="button" onClick={zoomOut} disabled={!canZoomOut} aria-label="Zoom out">−</button>
        </div>
        </div>
        <div className="nimo-map-footer">

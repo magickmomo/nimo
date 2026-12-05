@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import ts from "typescript";
+import { importTypeScript } from "./import-typescript.mjs";
 
-const mapSource = readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8");
-const compiledMap = ts.transpileModule(mapSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const mapModule = "data:text/javascript;base64,"+Buffer.from(compiledMap).toString("base64");
-const sketchSource=readFileSync(new URL("../src/sketchbook.ts",import.meta.url),"utf8");
-const sketchJs=ts.transpileModule(sketchSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const sketchModule="data:text/javascript;base64,"+Buffer.from(sketchJs).toString("base64");
-const itemCode=ts.transpileModule(readFileSync(new URL("../../shared/world-model/item-registry.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const itemModule="data:text/javascript;base64,"+Buffer.from(itemCode).toString("base64");
-const source = readFileSync(new URL("../src/decision-schema.ts",import.meta.url),"utf8")
-  .replace('from "../../shared/world-model/world-map";',`from "${mapModule}";`)
-  .replace('from "./sketchbook";',`from "${sketchModule}";`)
-  .replace('from "../../shared/world-model/item-registry";',`from "${itemModule}";`);
-const js = ts.transpileModule(source,{
-  compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022},
-}).outputText;
-const {validateDecision} = await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {validateDecision}=await importTypeScript(new URL("../src/decision-schema.ts",import.meta.url));
 const base = (action, toolCall=null) => ({
   action, monologue:"I have considered the evidence.", activity:"considering",
   goal:"Examine my surroundings", identityUpdate:null, toolCall,

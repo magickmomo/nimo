@@ -5,7 +5,7 @@ import ts from "typescript";
 const src=readFileSync(new URL("../src/goal-review.ts",import.meta.url),"utf8");
 const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {consecutivePassiveDecisions,goalReviewContext}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
-const world=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const world=["turn/tick","decision/decide"].map(file=>readFileSync(new URL("../src/"+file+".ts",import.meta.url),"utf8")).join("\n");
 test("passive streak counts genuine consecutive autonomous decisions, not system noise",()=>{
  const events=[
   {kind:"system",action:"ERROR"},

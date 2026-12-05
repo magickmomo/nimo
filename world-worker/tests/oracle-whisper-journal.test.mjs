@@ -16,6 +16,6 @@ test("public journal includes Oracle whispers without exposing private visitor m
 });
 
 test("Oracle message has correct public event type and action",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
  assert.match(worker,/await log\(env\.DB,"world",oracleEncounter\.invitation,"ORACLE_WHISPER"\)/);
 });

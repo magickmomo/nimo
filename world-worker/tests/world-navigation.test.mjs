@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import ts from "typescript";
+import { importTypeScript } from "./import-typescript.mjs";
 
-// Load the production TypeScript world rules rather than duplicating them here.
-const path = new URL("../../shared/world-model/world-map.ts", import.meta.url);
-const compiled = ts.transpileModule(readFileSync(path,"utf8"), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const world = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
+const world=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 
 test("central 9x9 perception window preserves original landmarks", () => {
   const p = {x:4,y:4};

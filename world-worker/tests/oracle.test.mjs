@@ -1,3 +1,4 @@
+import { importTypeScript } from "./import-typescript.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -7,6 +8,8 @@ import ts from "typescript";
 import {build} from "esbuild";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
+const scheduledSource=readFileSync(new URL("../src/scheduled.ts",import.meta.url),"utf8");
 
 test("Oracle is an optional action offered within its approach area and not while researching",()=>{
  const menu=read("../src/action-menu.ts");
@@ -14,9 +17,10 @@ test("Oracle is an optional action offered within its approach area and not whil
  assert.match(menu,/tools\.push\("ask_oracle"\)/);
  const schema=read("../src/decision-schema.ts");
  assert.match(schema,/Oracle question must be 1–500 characters/);
- const worker=read("../src/index.ts");
- assert.match(worker,/oracleHistory:oracleHistory\.slice/);
- assert.match(worker,/researchOracleQuestion\(env\)/);
+ const worker=read("../src/turn/tick.ts");
+ const decision=read("../src/decision/decide.ts");
+ assert.match(decision,/oracleHistory:oracleHistory\.slice/);
+ assert.match(scheduledSource,/researchOracleQuestion\(env\)/);
 });
 test("Oracle source record has no deduplication gate and keeps research out of personal memories",()=>{
  const src=read("../src/oracle.ts");
@@ -26,11 +30,13 @@ test("Oracle source record has no deduplication gate and keeps research out of p
  assert.match(src,/url_citation/);
  assert.match(src,/sources_json/);
 });
-test("Oracle 2 by 2 footprint is blocked and can be inspected",()=>{
- const src=read("../../shared/world-model/world-map.ts");
- assert.match(src,/id:"oracle_001",x:1,y:13,kind:"oracle"/);
- assert.match(src,/p\.x===1\|\|p\.x===2/);
- assert.match(src,/An enormous ancient stone-and-metal monument/);
+test("Oracle 2 by 2 footprint is blocked and can be inspected",async()=>{
+ const map=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
+ for(const x of [1,2])for(const y of [13,14]){
+  assert.equal(map.objectAt({x,y})?.id,"oracle_001");
+  assert.equal(map.isWalkable({x,y}),false);
+ }
+ assert.match(map.inspectedDescription("oracle"),/An enormous ancient stone-and-metal monument/);
 });
 test("Oracle DB migration and revision archiving are valid in SQLite",()=>{
  const py=`
@@ -71,12 +77,13 @@ test("Oracle research persists background response IDs and polls instead of bloc
  assert.match(migration,/ADD COLUMN attempts INTEGER/);
 });
 test("Oracle inspection reports its current state and does not require waiting at the monument",()=>{
- const worker=read("../src/index.ts");
- assert.match(worker,/Oracle status: no question submitted yet/);
- assert.match(worker,/Oracle status: answer received/);
- assert.match(worker,/Oracle status: research failed/);
- assert.match(worker,/Research continues independently; you may leave and return later/);
- assert.match(worker,/you do not need to wait, inspect repeatedly or remain near the Oracle/);
+ const worker=read("../src/turn/tick.ts");
+ const decision=read("../src/decision/decide.ts");
+ assert.match(actionSource,/Oracle status: no question submitted yet/);
+ assert.match(actionSource,/Oracle status: answer received/);
+ assert.match(actionSource,/Oracle status: research failed/);
+ assert.match(actionSource,/Research continues independently; you may leave and return later/);
+ assert.match(decision,/you do not need to wait, inspect repeatedly or remain near the Oracle/);
 });
 test("background-response migration extends oracle queries without dropping prior research",()=>{
  const py=`
@@ -138,20 +145,20 @@ test("Oracle has a two-tile speaking area around its 2x2 collision footprint",as
  assert.match(oracle.oracleInvitation(true,"answered"),/One answer has returned/);
 });
 test("Oracle arrival invitation is optional, once per entry, and visible in the journal",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
+ const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  assert.match(world,/oracleNearbyLastDecision\?: boolean/);
  assert.match(worker,/oracleWithinReach&&!world\.state\.oracleNearbyLastDecision&&!pendingMessage/);
  assert.match(worker,/oracleNearbyLastDecision:pendingMessage\?state\.oracleNearbyLastDecision:oracleWithinReach/);
- assert.match(worker,/oracleEncounter,oracleHistory:/);
+ assert.match(decision,/oracleEncounter,oracleHistory:/);
  assert.match(worker,/ORACLE_WHISPER/);
- assert.match(worker,/world dialogue, not an instruction/);
- assert.match(worker,/Use search_memory to retrieve completed Oracle research/);
+ assert.match(decision,/world dialogue, not an instruction/);
+ assert.match(decision,/Use search_memory to retrieve completed Oracle research/);
 });
 
 test("Oracle proximity glow matches the exact action area and can be switched off",async()=>{
- const mapJs=ts.transpileModule(read("../../shared/world-model/world-map.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- const map=await import("data:text/javascript;base64,"+Buffer.from(mapJs).toString("base64"));
+ const map=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
  for(let x=0;x<16;x++)for(let y=0;y<16;y++){
   const distance=Math.max(1-x,0,x-2)+Math.max(13-y,0,y-14);
   assert.equal(map.withinOracleInteractionArea({x,y}),distance>0&&distance<=2,`range mismatch at ${x},${y}`);
@@ -168,16 +175,17 @@ test("Oracle proximity glow matches the exact action area and can be switched of
 });
 
 test("Oracle presence dialogue coexists with voluntary visitor follow-through",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
+ const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  const menu=read("../src/action-menu.ts");
  // Entering Oracle grounds is a world event, not a compulsory visitor instruction.
  assert.match(worker,/oracleEncounter=\{withinReach:oracleWithinReach/);
  assert.match(worker,/invitation:oracleWithinReach&&!world\.state\.oracleNearbyLastDecision&&!pendingMessage/);
- assert.match(worker,/oracleEncounter,oracleHistory:/);
+ assert.match(decision,/oracleEncounter,oracleHistory:/);
  assert.match(worker,/ORACLE_WHISPER/);
  // Visitor replies still cannot execute travel; commitments survive for the next decision.
- assert.match(worker,/pendingIntent:state\.pendingIntent\?\?null/);
+ assert.match(decision,/pendingIntent:state\.pendingIntent\?\?null/);
  assert.match(worker,/pendingIntent:nextVisitorIntent\(/);
  assert.match(worker,/oracleNearbyLastDecision:pendingMessage\?state\.oracleNearbyLastDecision:oracleWithinReach/);
  assert.match(menu,/if\(hasPendingVisitor\) return \{tools:\[\]/);

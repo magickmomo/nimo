@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/decision/decide.ts",import.meta.url),"utf8");
 const prompt=worker.split("const system = `")[1]?.split("`;")[0]??"";
 
 test("help-seeking is explicitly optional and based on a meaningful unresolved obstacle",()=>{

@@ -16,14 +16,15 @@ test("rejects malformed, oversized and off-page strokes",()=>{
   assert.throws(()=>validateStrokes(payload));
 });
 const migration=readFileSync(new URL("../migrations/017_sketchbook.sql",import.meta.url),"utf8");
-const index=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const index=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
 test("drawing is gated by purchase and stored in D1",()=>{
  assert.match(migration,/nimo_sketchbook/);
  assert.match(migration,/nimo_sketches/);
  assert.match(index,/buySketchbook\(env.DB,decisionKey\)/);
  assert.match(index,/drawStrokes\(env.DB,call.sketchId,call.strokes\)/);
- assert.match(index,/path === "\/artworks"/);
+ assert.match(routerSource,/path === "\/artworks"/);
 });
+const routerSource=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
 
 
 /** A fake D1 backend where writes succeed but mutation metadata/RETURNING is

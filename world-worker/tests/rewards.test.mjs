@@ -52,7 +52,7 @@ test("negative and huge positive rewards stay bounded",()=>{
 });
 test("verified waypoint and decision reward writes use idempotency keys",()=>{
   const journey=readFileSync(new URL("../src/journeys.ts",import.meta.url),"utf8");
-  const index=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+  const index=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
   const rewards=readFileSync(new URL("../src/rewards.ts",import.meta.url),"utf8");
   assert.match(journey,/INSERT OR IGNORE INTO world_rewards/);
   // Only genuinely new tiles earn points; revisits must not store zero-point rewards.\n  assert.match(journey,/visit_count=1/);\n  assert.match(journey,/SELECT \?,\x27explore_tile\x27,10,\?/);\n  assert.doesNotMatch(journey,/THEN 10 ELSE 0/);

@@ -27,14 +27,15 @@ test("Questions and declined suggestions do not become commands, and commitments
   {text:"Visit the Oracle",sourceEventId:100,acceptedAt:"later"});
 });
 test("Visitor reply cannot execute actions but may accept a later one",()=>{
- const src=read("../src/index.ts");
+ const src=read("../src/turn/tick.ts");
+ const decision=read("../src/decision/decide.ts");
  const menu=read("../src/action-menu.ts");
  const schema=read("../src/decision-schema.ts");
- assert.match(src,/pendingIntent:state\.pendingIntent\?\?null/);
+ assert.match(decision,/pendingIntent:state\.pendingIntent\?\?null/);
  assert.match(src,/nextVisitorIntent\(state\.pendingIntent,pendingMessage\?\.id\?\?null,d\.replyIntent/);
  assert.match(src,/d\.intentDisposition,!!d\.toolCall&&!toolFailed/);
- assert.match(src,/REPLY with toolCall:null/);
- assert.match(src,/being unable to move DURING a REPLY does not mean travel_to is unavailable afterward/);
+ assert.match(decision,/REPLY with toolCall:null/);
+ assert.match(decision,/being unable to move DURING a REPLY does not mean travel_to is unavailable afterward/);
  assert.match(menu,/replyIntent:hasPendingVisitor\?\{type:\["string","null"\]\}:\{type:"null"\}/);
  assert.match(schema,/REPLY cannot execute tools/);
 });

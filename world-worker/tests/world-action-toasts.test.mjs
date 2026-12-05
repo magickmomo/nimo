@@ -5,10 +5,10 @@ import {test} from "node:test";
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 
 test("action toasts are overlaid inside world viewport, separate from zoom controls",()=>{
- const page=read("../../web/app/world/page.tsx");
+ const stage=read("../../web/app/world/world-stage.tsx");
  const map=read("../../web/app/world/isometric-world.tsx");
- assert.doesNotMatch(page,/className="world-card world-action-monitor"/);
- assert.match(page,/actionTrace=\{isOwner \? recentActionToasts : \[\]\}/);
+ assert.doesNotMatch(stage,/className="world-card world-action-monitor"/);
+ assert.match(stage,/actionTrace=\{isOwner \? recentActionToasts : \[\]\}/);
  assert.match(map,/className="nimo-map-controls nimo-map-zoom"/);
  assert.ok(map.indexOf('className="nimo-action-stack"') < map.indexOf('className="nimo-map-controls nimo-map-zoom"'),"Toasts must sit outside the control bar");
  assert.match(map,/className="nimo-map-controls nimo-map-actions"/);
@@ -30,10 +30,10 @@ test("upward fade shows newest and two preceding, revealing a third predecessor 
 });
 
 test("fast refresh supplies actual public actions rather than technical decisions",()=>{
- const worker=read("../src/index.ts");
- const page=read("../../web/app/world/page.tsx");
+ const worker=read("../src/http/world-router.ts");
+ const stage=read("../../web/app/world/world-stage.tsx");
  assert.match(worker,/events:await publicEvents\(env\.DB,24\)/);
- assert.match(page,/event\.kind === "thought"/);
- assert.match(page,/\["ACT","THINK","OBSERVE","REMEMBER"\]/);
- assert.match(page,/showActionToasts=\{isOwner\}/);
+ assert.match(stage,/event\.kind === "thought"/);
+ assert.match(stage,/\["ACT","THINK","OBSERVE","REMEMBER"\]/);
+ assert.match(stage,/showActionToasts=\{isOwner\}/);
 });

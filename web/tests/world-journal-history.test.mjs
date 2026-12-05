@@ -15,7 +15,7 @@ test("historical journal uses bounded keyset pagination and fixed time windows",
   assert.match(worker,/action <> 'REQUEST'/);
 });
 test("journal UI fetches old events on demand instead of scanning full history on each snapshot",()=>{
-  const ui=read("../app/world/page.tsx");
+  const ui=read("../app/world/world-journal-panel.tsx");
   const proxy=read("../app/api/world/journal/route.ts");
   assert.match(ui,/Last hour/);
   assert.match(ui,/Last 6 hours/);

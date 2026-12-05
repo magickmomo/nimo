@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {fileURLToPath} from "node:url";
+import {build} from "esbuild";
+
+test("decision boundary sends exactly the captured request and keeps visitor replies tool-free",async t=>{
+  const {outputFiles}=await build({
+    stdin:{resolveDir:fileURLToPath(new URL("../src",import.meta.url)),contents:`
+      export {decide} from "./decision/decide";
+      export {buildActionMenu} from "./action-menu";
+      export {modelPerception} from "../../shared/world-model/world-map";
+      export {INITIAL_STATE} from "../../shared/world-model/world";
+    `},bundle:true,write:false,format:"esm",platform:"node"
+  });
+  const {decide,buildActionMenu,modelPerception,INITIAL_STATE}=await import(
+    "data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64")
+  );
+  const payloads=[];
+  const responses=[
+    {type:"function_call",name:"travel_to",arguments:'{"x":6,"y":5,"goal":null,"intentDisposition":"keep"}'},
+    {type:"function_call",name:"reply",arguments:'{"text":"Hello from the garden.","replyIntent":null,"intentDisposition":"keep"}'},
+  ];
+  const fetchStub=t.mock.method(globalThis,"fetch",async (url,init)=>{
+    assert.equal(url,"https://api.openai.com/v1/responses");
+    assert.equal(init.method,"POST");
+    payloads.push(JSON.parse(init.body));
+    return Response.json({output:[responses.shift()],usage:{input_tokens:12,output_tokens:4}});
+  });
+  const db={prepare(){assert.fail("No database queries expected for these fixtures");}};
+  const env={DB:db,OPENAI_API_KEY:"local-fixture",COMPACT_CONTEXT:"true"};
+  const perception=modelPerception({x:4,y:4},16);
+  const priority={mode:"normal",blockedInspectIds:[],blockedNoteIds:[]};
+  const context={
+    state:INITIAL_STATE,history:[],workspace:[],perception,memory:{seen:[],visited:[],inspected:[]},
+    objects:[],pendingMessage:null,priority,menu:buildActionMenu(priority,perception.directions,[],[]),
+    food:{inventory:[],capacity:9,trees:[]},rate:1/60,vending:{machineId:"vending_001",inspected:false,coins:0,items:[]},
+    garden:{inventory:[],inventoryUsed:0,capacity:9,plots:[]},knownObjectIds:[],longTermMemories:[],
+    projects:[],creatorRequests:[],sketchbook:{owned:false,active:null,drawings:[]},
+    oracleHistory:[],oracleEncounter:{withinReach:false,invitation:null,status:"unavailable",remainingToday:3},
+  };
+  const captured=[];
+  const usage=[];
+  const callbacks={onUsage:value=>usage.push(value),onRequest:value=>captured.push(value)};
+  const travel=await decide(env,context,callbacks);
+  assert.equal(travel.action,"ACT");
+  assert.deepEqual(travel.toolCall,{name:"travel_to",x:6,y:5});
+  assert.ok(payloads[0].tools.some(tool=>tool.name==="travel_to"));
+  const visitor={id:3,created_at:"2026-12-05T12:00:00Z",content:"Hello, Nimo!"};
+  const reply=await decide(env,{...context,pendingMessage:visitor,menu:buildActionMenu(priority,[],[],[],true)},callbacks);
+  assert.equal(reply.action,"REPLY");
+  assert.equal(reply.monologue,"Hello from the garden.");
+  assert.equal(reply.toolCall,null);
+  assert.deepEqual(payloads[1].tools.map(tool=>tool.name),["reply"]);
+  assert.match(payloads[1].input,/Hello, Nimo!/);
+  assert.deepEqual(payloads,captured);
+  assert.equal(fetchStub.mock.callCount(),2);
+  assert.deepEqual(usage,[{input_tokens:12,cached_input_tokens:0,output_tokens:4,reasoning_tokens:0},{input_tokens:12,cached_input_tokens:0,output_tokens:4,reasoning_tokens:0}]);
+  assert.ok(payloads.every(payload=>!JSON.stringify(payload).includes("local-fixture")));
+});

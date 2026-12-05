@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 
-const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/decision/decide.ts",import.meta.url),"utf8");
 const source=readFileSync(new URL("../src/workspace/documents.ts",import.meta.url),"utf8");
 
 test("worker reads and permits up to 100 saved notes",()=>{

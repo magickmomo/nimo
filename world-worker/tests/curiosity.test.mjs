@@ -5,6 +5,7 @@ import ts from "typescript";
 const source=readFileSync(new URL("../src/curiosity.ts",import.meta.url),"utf8");
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {curiosityStep,curiosityGuidance,choiceName,recentChoices,activityFor,verifiedActivityEvidence,noveltyAssessment}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
 
 test("all sketch steps are one drawing activity; only a new drawing is counted",()=>{
  assert.deepEqual(["start_sketch","draw_strokes","finish_sketch"].map(n=>activityFor(n).name),["drawing","drawing","drawing"]);
@@ -160,10 +161,10 @@ test("flower actions use the shared activity and verified-outcome framework",()=
  assert.ok(discoveryResult.value<routine.value);
 });
 test("Worker grants flower curiosity only on confirmed outcomes",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
- assert.match(worker,/noveltyEvidence=verifiedActivityEvidence\(call\.name,\{/);
- assert.match(worker,/seedFound:picked\.seed/);
- assert.match(worker,/subject:planted\.id,completed:true/);
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
+ assert.match(actionSource,/noveltyEvidence=verifiedActivityEvidence\(call\.name,\{/);
+ assert.match(actionSource,/seedFound:picked\.seed/);
+ assert.match(actionSource,/subject:planted\.id,completed:true/);
 });
 
 test("routine outcomes do not manufacture discovery",()=>{
@@ -201,16 +202,16 @@ test("novelty history is bounded and repeated milestones are idempotent",()=>{
 });
 
 test("Worker only grants novelty after verified action results",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
  assert.ok(worker.includes('noveltyAssessment(noveltyEvidence'));
- assert.ok(worker.includes('noveltyEvidence=verifiedActivityEvidence(call.name'));
+ assert.ok(actionSource.includes('noveltyEvidence=verifiedActivityEvidence(call.name'));
  assert.ok(worker.includes('curiosityNoveltyKeys:novelty.keys'));
  assert.ok(worker.includes('d.action==="REPLY" || toolFailed ? null'));
  assert.ok(worker.includes('curiosityStep(state.emotions.curiosity'));
 });
 
 test("async discoveries count only after verified completion",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
  const oracle=readFileSync(new URL("../src/oracle.ts",import.meta.url),"utf8");
  const journeys=readFileSync(new URL("../src/journeys.ts",import.meta.url),"utf8");
  assert.ok(worker.includes('r.action==="explore_tile"&&r.points>0'));

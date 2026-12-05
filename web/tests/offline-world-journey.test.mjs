@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 
-const page = readFileSync(new URL("../app/world/page.tsx", import.meta.url), "utf8");
+const page = readFileSync(new URL("../app/world/world-stage.tsx", import.meta.url), "utf8");
 const map = readFileSync(new URL("../app/world/isometric-world.tsx", import.meta.url), "utf8");
 
 test("offline snapshots freeze movement at the cached authoritative position", () => {
