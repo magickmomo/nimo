@@ -74,7 +74,7 @@ export default function Login() {
 
   if (signedIn) return <div className="nimo-login"><section><p role="status">Opening Settings…</p></section></div>;
   return <div className="nimo-login"><section>
-    <a href="/world">← Nimo’s world</a>
+    <a href="/world">← Nimo’s Garden</a>
     <h1>{canSetUp ? "Set up your owner account" : "Sign in"}</h1>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
