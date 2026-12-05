@@ -8,7 +8,7 @@ async function fromTs(src) {
  const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  return import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 }
-const world=await fromTs(read("../../web/lib/world-map.ts"));
+const world=await fromTs(read("../../shared/world-model/world-map.ts"));
 const curiosity=await fromTs(read("../src/curiosity.ts"));
 
 test("garden nook at (6,13) is a discoverable, non-walkable bench landmark",()=>{

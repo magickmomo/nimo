@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
-const source=read("../src/visitor-intent.ts").replace('import type {PendingIntent} from "../../web/lib/world";',"");
+const source=read("../src/visitor-intent.ts").replace('import type {PendingIntent} from "../../shared/world-model/world";',"");
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {nextVisitorIntent}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 

@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'world-worker/**'
+      - 'shared/world-model/**'
       - '.github/workflows/nimo-worker-checks.yml'
   push:
     branches: [main]
     paths:
       - 'world-worker/**'
+      - 'shared/world-model/**'
       - '.github/workflows/nimo-worker-checks.yml'
 
 permissions:

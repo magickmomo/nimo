@@ -1,7 +1,7 @@
 import {GARDEN_GROW_MS} from "./garden";
 import {MAX_INVENTORY,FOOD_TREES} from "./food";
-import {ITEM_REGISTRY} from "../../web/lib/item-registry";
-import {withinOracleInteractionArea, type Point} from "../../web/lib/world-map";
+import {ITEM_REGISTRY} from "../../shared/world-model/item-registry";
+import {withinOracleInteractionArea, type Point} from "../../shared/world-model/world-map";
 
 export type OracleSource={title:string;url:string};
 type OracleRow={id:number;question:string;status:string;started_at:string|null;response_id:string|null;attempts:number};

@@ -9,14 +9,14 @@ import ts from "typescript";
 const compile = source => ts.transpileModule(source,{
  compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}
 }).outputText;
-const itemRegistryCode=compile(readFileSync(new URL("../../web/lib/item-registry.ts",import.meta.url),"utf8"));
+const itemRegistryCode=compile(readFileSync(new URL("../../shared/world-model/item-registry.ts",import.meta.url),"utf8"));
 const itemRegistryUrl="data:text/javascript;base64,"+Buffer.from(itemRegistryCode).toString("base64");
-const map=compile(readFileSync(new URL("../../web/lib/world-map.ts",import.meta.url),"utf8"));
+const map=compile(readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8"));
 const mapUrl="data:text/javascript;base64,"+Buffer.from(map).toString("base64");
 const source=readFileSync(new URL("../src/garden.ts",import.meta.url),"utf8")
- .replace('import { WORLD_OBJECTS, type Point } from "../../web/lib/world-map";',
+ .replace('import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";',
    'import { WORLD_OBJECTS } from "'+mapUrl+'";')
- .replace('from "../../web/lib/item-registry";','from "'+itemRegistryUrl+'";');
+ .replace('from "../../shared/world-model/item-registry";','from "'+itemRegistryUrl+'";');
 const garden=await import("data:text/javascript;base64,"+Buffer.from(compile(source)).toString("base64"));
 test("the new garden is reachable but distant from the starting position",async()=>{
  const world=await import(mapUrl);

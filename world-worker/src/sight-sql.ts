@@ -1,4 +1,4 @@
-import { visibleTiles, type Point } from "../../web/lib/world-map";
+import { visibleTiles, type Point } from "../../shared/world-model/world-map";
 
 // The 9x9 field of vision can contain up to 81 tiles, exceeding D1's limit when
 // x and y are bound separately. Coordinates originate solely from the fixed,

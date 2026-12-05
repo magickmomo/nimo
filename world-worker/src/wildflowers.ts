@@ -1,4 +1,4 @@
-import {isWalkable,destination,type Direction,type Point,WORLD_SIZE} from "../../web/lib/world-map";
+import {isWalkable,destination,type Direction,type Point,WORLD_SIZE} from "../../shared/world-model/world-map";
 import {adjacent,INVENTORY_CAPACITY} from "./garden";
 
 // Wildflowers are low ground-cover: walkable scenery, not a solid obstacle.

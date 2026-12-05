@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import ts from "typescript";
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const source=readFileSync(new URL("../../web/lib/item-registry.ts",import.meta.url),"utf8");
+const source=readFileSync(new URL("../../shared/world-model/item-registry.ts",import.meta.url),"utf8");
 const registry=await import("data:text/javascript;base64,"+Buffer.from(compile(source)).toString("base64"));
 const {ITEM_REGISTRY,SALEABLE_ITEMS,itemDefinition,isSaleableItem,inventorySlotsUsed,saleableCarriedItems}=registry;
 test("all carried items share the same property contract",()=>{

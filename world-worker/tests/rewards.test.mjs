@@ -6,10 +6,10 @@ import ts from "typescript";
 function compile(source) {
   return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 }
-const worldJs=compile(readFileSync(new URL("../../web/lib/world.ts",import.meta.url),"utf8"));
+const worldJs=compile(readFileSync(new URL("../../shared/world-model/world.ts",import.meta.url),"utf8"));
 const worldUri="data:text/javascript;base64,"+Buffer.from(worldJs).toString("base64");
 const rewardSource=readFileSync(new URL("../src/rewards.ts",import.meta.url),"utf8")
-  .replace('from "../../web/lib/world"',`from "${worldUri}"`);
+  .replace('from "../../shared/world-model/world"',`from "${worldUri}"`);
 const { REWARD_POINTS, inspectScore, applyRewards } =
   await import("data:text/javascript;base64,"+Buffer.from(compile(rewardSource)).toString("base64"));
 

@@ -1,8 +1,8 @@
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
 import {validateStrokes} from "./sketchbook";
-import { WORLD_SIZE,objectById } from "../../web/lib/world-map";
-import {isSaleableItem,type SaleableItem} from "../../web/lib/item-registry";
+import { WORLD_SIZE,objectById } from "../../shared/world-model/world-map";
+import {isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
 export type DecisionAction = "OBSERVE" | "THINK" | "REMEMBER" | "ACT" | "REQUEST" | "REPLY" | "WRITE_JOURNAL";
 export type DecisionTool =

@@ -2,8 +2,8 @@
  * Hidden effects never appear in the agent's observations until learned by eating.
  * Real seconds are used in the original world; lab 008 uses simulated seconds.
  */
-import { clamp } from "../../web/lib/world";
-import { WORLD_OBJECTS, type Point } from "../../web/lib/world-map";
+import { clamp } from "../../shared/world-model/world";
+import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
 
 export type Fruit = "amber"|"blue"|"red";
 export type FoodTree = { id:string; fruit:Fruit; stock:number; capacity:number; regrow_at:number|null; seen_fruit:Fruit|null; last_seen_stock:number|null; last_inspected_at:string|null };

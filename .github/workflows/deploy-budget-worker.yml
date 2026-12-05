@@ -2,7 +2,7 @@ name: Deploy budget-controlled Nimo Worker
 on:
   push:
     branches: [main]
-    paths: ['world-worker/**', '.github/workflows/deploy-budget-worker.yml']
+    paths: ['world-worker/**', 'shared/world-model/**', '.github/workflows/deploy-budget-worker.yml']
   workflow_dispatch:
 permissions:
   contents: read

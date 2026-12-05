@@ -4,7 +4,7 @@ import {test} from "node:test";
 import ts from "typescript";
 const sqlite=await import("node:sqlite").catch(()=>null);
 
-const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/journal/events.ts", import.meta.url), "utf8");
 
 test("public journal uses chronological index without changing visibility filters", () => {
   const publicEvents = source.slice(source.indexOf("async function publicEvents("), source.indexOf("/** On-demand journal pagination."));
@@ -16,7 +16,7 @@ test("public journal uses chronological index without changing visibility filter
 });
 
 test("paginated journal keeps filters, date anchors and id cursor while using chronological index", () => {
-  const page = source.slice(source.indexOf("async function journalPage("), source.indexOf("// Owner-only historical export."));
+  const page = source.slice(source.indexOf("async function journalPage("), source.length);
   assert.match(page, /journalIndex=since \? "events_public_created_at" : "events_latest"/);
   assert.match(page, /created_at <= \?/);
   assert.match(page, /created_at >= \?/);
@@ -27,9 +27,7 @@ test("paginated journal keeps filters, date anchors and id cursor while using ch
 });
 
 test("production journal seeks by time, filters private events, and preserves ID pagination", {skip:!sqlite}, async()=>{
-  const first=source.indexOf("async function journalPage(");
-  const last=source.indexOf("// Owner-only historical export.");
-  const tsSource="export "+source.slice(first,last).trim();
+  const tsSource=source;
   const compiled=ts.transpileModule(tsSource,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
   const {journalPage}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
   const db=new sqlite.DatabaseSync(":memory:");

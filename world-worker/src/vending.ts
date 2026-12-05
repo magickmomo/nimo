@@ -1,5 +1,5 @@
-import type {Point} from "../../web/lib/world-map";
-import {itemDefinition} from "../../web/lib/item-registry";
+import type {Point} from "../../shared/world-model/world-map";
+import {itemDefinition} from "../../shared/world-model/item-registry";
 
 /** Physical vending state, not a suggested quest or prompt reward. */
 export const VENDING_MACHINE_ID="vending_001";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 
-const source=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const source=readFileSync(new URL("../src/journal/events.ts",import.meta.url),"utf8");
 
 test("public journal includes Oracle whispers without exposing private visitor messages",()=>{
  const expected="(kind='world' AND action='ORACLE_WHISPER')";
@@ -16,5 +16,6 @@ test("public journal includes Oracle whispers without exposing private visitor m
 });
 
 test("Oracle message has correct public event type and action",()=>{
- assert.match(source,/await log\(env\.DB,"world",oracleEncounter\.invitation,"ORACLE_WHISPER"\)/);
+ const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ assert.match(worker,/await log\(env\.DB,"world",oracleEncounter\.invitation,"ORACLE_WHISPER"\)/);
 });
