@@ -46,7 +46,7 @@ export function selectRelevantMemories(memories:MemoryRow[],context:RecallContex
   const supporting = terms([...context.availableActions,...(context.needs??[]),...(context.recent??[])].join(" "));
   if(max<=0)return [];
   const priority=criticalFoodRecall(memories,context);
-  const ranked=memories.filter(m=>m.id!==priority?.id).map(memory=>{
+  const ranked=memories.filter(m=>!priority||m.id!==priority.id).map(memory=>{
     const subject = terms(memory.subject);
     const content = terms(memory.statement);
     let score = 0;
