@@ -1,0 +1,14 @@
+# Local preview only. Not used by any deployment workflow.
+name = "nimo-world-005-local"
+main = "src/world-005/entry.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "GARDEN_PREVIEW"
+class_name = "World005Preview"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["World005Preview"]

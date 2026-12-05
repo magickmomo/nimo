@@ -129,3 +129,5 @@ Seed collection, basic long-term intentions and discovery logging are initial or
 ## Scope note
 
 This document is a design and implementation plan, not a claim that the new world is already implemented. The existing refactor does not itself create a new world, start a cron or copy memories. All suggested prices, dimensions, species and additional objects are provisional; the blank-slate cognitive state, unchanged memory architecture and server-authoritative isolation are firm requirements.
+
+First local implementation and run instructions: [World 005 preview](WORLD_005_PREVIEW.md).
