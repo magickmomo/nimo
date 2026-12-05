@@ -412,9 +412,9 @@ export default function World() {
       {oracleOpen && <WorldOraclePanel onClose={closeOracle}/>}
       {initialLoading && !data ? <section className="world-loading" role="status" aria-live="polite">
         <span className="world-loading-spinner" aria-hidden="true"/>
-        <strong>Loading Nimo’s current world…</strong>
+        <strong>Loading Nimo’s Garden…</strong>
         <p className="meta">Fetching his latest position and state.</p>
-      </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s world. <button type="button" onClick={()=>{setInitialLoading(true);void refresh();}}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
+      </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s Garden. <button type="button" onClick={()=>{setInitialLoading(true);void refresh();}}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
         {state && <section className="world-status-strip world-floating-meters" aria-label="Nimo's internal state">
               {meters.map((item) => {
@@ -474,7 +474,7 @@ export default function World() {
             ))}
           </ol> : <p className="meta">Nimo has not recorded a structured inspection of this object yet.</p>}
           <p className="meta">Environment properties are verified; labels and notes are Nimo's own interpretation.</p>
-        </> : <p className="meta">Click an object in Nimo's world to see his saved observations, labels and notes.</p>}
+        </> : <p className="meta">Click an object in Nimo’s Garden to see his saved observations, labels and notes.</p>}
       </details>
       {isOwner && <details className="world-card world-secondary-panel world-operator-settings">
         <summary>Diagnostics &amp; controls</summary>

@@ -101,7 +101,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         </div>
         {notice && <p role="status">{notice}</p>}
       </div>
-      <p><a href="/world">Return to Nimo's world</a></p>
+      <p><a href="/world">Return to Nimo’s Garden</a></p>
     </div>
   );
 }
