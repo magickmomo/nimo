@@ -1,0 +1,272 @@
+import { eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
+import type { ModelDecision } from "../decision/decide";
+import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
+import { inspectFruit, pickFruit, eatFruit, discardFruit, type foodView } from "../food";
+import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
+import { inspectVending, attemptPurchase, type vendingSnapshot } from "../vending";
+import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
+import { askOracle, recentOracle } from "../oracle";
+import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, nearObject } from "../garden";
+import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
+import { recordCreatorRequest } from "../creator-requests";
+import { createProject, updateProject } from "../projects";
+import { buySketchbook, beginSketch, drawStrokes, closeSketch } from "../sketchbook";
+import { inspectArtwork } from "../artwork-inspection";
+import { startTrace, finishTrace, traced } from "../action-trace";
+import { beginJourney, advanceJourney } from "../journeys";
+import { destination, objectAt, displayPoint, type modelPerception, type Point, type Direction } from "../../../shared/world-model/world-map";
+import { writeDocument, type DocumentRow } from "../workspace/documents";
+import { getPosition } from "../world/position";
+import type { WorldState } from "../world/read-world";
+import type { ActionMenu } from "../action-menu";
+import type { Env } from "../bindings";
+import { log } from "../journal/write-event";
+
+async function inspectObject(db: D1Database, direction: Direction) {
+  const from = await getPosition(db);
+  const at = destination(from, direction);
+  const object = objectAt(at);
+  if (!object) throw new Error(`No inspectable object directly ${direction}`);
+  return inspectAndRemember(db, object);
+}
+
+type ActionInputs = {
+  d: ModelDecision;
+  state: WorldState;
+  position: Point;
+  perception: ReturnType<typeof modelPerception>;
+  menu: ActionMenu;
+  food: Awaited<ReturnType<typeof foodView>>;
+  vending: Awaited<ReturnType<typeof vendingSnapshot>>;
+  rate: number;
+  freeOracle: boolean;
+  now: Date;
+  decisionKey: string;
+};
+
+export async function executeAction(env: Env, {
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,
+}: ActionInputs) {
+  // Tool execution is authoritative; journal records verified results, never claims.
+  let toolOutcome: string | null = null;
+  let verifiedExperience:VerifiedOutcome|null=null;
+  let noveltyEvidence:NoveltyEvidence=null;
+  // Unsuccessful attempts remain in the journal, but do not satisfy curiosity.
+  let toolFailed=false;
+  let outcomeEventId:number|null=null;
+  let toolEventId:number|null=null;
+  const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
+    const id=await log(db,kind,content,action);
+    toolEventId=id;
+    if(eligibleEvent({id,kind,content,action,created_at:now.toISOString()}))outcomeEventId=id;
+    return id;
+  };
+  if (d.toolCall) {
+    const call = d.toolCall;
+    try {
+      if (call.name === "ask_oracle") {
+        if(!menu.tools.includes("ask_oracle"))throw Error("Oracle is unavailable at this position");
+        const id=await askOracle(env.DB,position,call.question,freeOracle);
+        toolOutcome="ORACLE QUESTION #"+id+(freeOracle?" QUEUED (free): ":" QUEUED (10 coins paid): ")+call.question;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"ORACLE_ASK");
+      } else if (call.name === "read_document") {
+        const doc=await env.DB.prepare("SELECT path,content,revision FROM documents WHERE path=?").bind(call.path).first<DocumentRow>();
+        if(!doc)throw Error("Document not found");
+        toolOutcome=JSON.stringify(doc);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
+      } else if (call.name === "search_memory") {
+        const hits=await searchHistoricalMemory(env.DB,call.query);
+        toolOutcome=JSON.stringify({query:call.query,hits});
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
+      } else if (call.name === "write_document") {
+        const saved = await traced(env.DB,"write",`Write document ${call.path}`,()=>writeDocument(env.DB,call),
+          result=>`Saved revision ${result.revision}`);
+        toolOutcome = `WRITE OK: ${saved.path} revision ${saved.revision} (${call.content.length} chars)`;
+        await recordToolEvent(env.DB, "tool", toolOutcome, "WRITE_OK");
+        verifiedExperience={type:"writing",subject:saved.path,revision:saved.revision};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:saved.path,revision:saved.revision});
+        await recordReward(env.DB,decisionKey,"write_document",
+          saved.revision===1?REWARD_POINTS.firstDocument:REWARD_POINTS.revisedDocument,
+          `${saved.path} revision ${saved.revision}`);
+      } else if (call.name === "travel_to_object") {
+        if(!menu.travelObjectIds?.includes(call.objectId))throw Error("Object is not visible");
+        const from=await getPosition(env.DB);
+        const to=objectTravelDestination(from,call.objectId,perception);
+        if(from.x!==to.x||from.y!==to.y){await beginJourney(env.DB,from,to);await advanceJourney(env.DB,new Date(),true);}
+        toolOutcome=`TRAVEL OK: beside ${call.objectId} at (${to.x+1}, ${to.y+1})`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_OK");
+      } else if (call.name === "travel_to") {
+        const from = await getPosition(env.DB);
+        const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
+        let route: Point[];
+        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
+        catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
+        toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
+        await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
+         await advanceJourney(env.DB,new Date(),true);
+        // Each verified waypoint will receive its own reward in advanceJourney.
+        // Starting a journey does not earn points.
+      } else if (call.name === "inspect") {
+        const found = await traced(env.DB,"inspect",`Inspect object ${call.direction} of Nimo`,
+          ()=>inspectObject(env.DB,call.direction),
+          result=>`${result.objectId}: ${result.comparison}; ${result.recordedObservations} recorded observations`);
+        const fruit=found.objectId.startsWith("tree_") ? await inspectFruit(env.DB,found.objectId) : null;
+        const machine=found.objectId==="vending_001" ? await inspectVending(env.DB) : null;
+        const oracle=found.objectId==="oracle_001" ? (await recentOracle(env.DB,1))[0] : null;
+        const oracleStatus=found.objectId==="oracle_001"
+          ? oracle
+            ? oracle.status==="answered"||oracle.status==="unsourced"
+              ? " Oracle status: answer received for question #"+oracle.id+". The answer is available through search_memory; you can read it anywhere."
+              : oracle.status==="failed"
+                ? " Oracle status: research failed for question #"+oracle.id+". "+(oracle.error||"No reason recorded")+"."
+                : " Oracle status: "+oracle.status+" for question #"+oracle.id+". Research continues independently; you may leave and return later."
+            : " Oracle status: no question submitted yet."
+          : "";
+        toolOutcome = `INSPECT OK: ${found.objectId}. ${found.description} Comparison: ${found.comparison}. Recorded observations: ${found.recordedObservations}.` +
+          (fruit ? ` Fruit: ${fruit.fruit}; available: ${fruit.stock}.` : "") +
+          (machine ? ` Display: ${machine.items.map(item=>`${item.label} (${item.price} coins; ${item.available?"available":"not for sale"}) — ${item.description}`).join("; ")}. Coins: ${machine.coins}.` : "") + oracleStatus;
+        await recordToolEvent(env.DB, "tool", toolOutcome, "INSPECT_OK");
+        verifiedExperience={type:"inspection",subject:found.objectId,comparison:found.comparison,fruitRevealed:fruit!==null};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:found.objectId,comparison:found.comparison,inspectionVersion:found.recordedObservations});
+        await recordReward(env.DB,decisionKey,"inspect",inspectScore(found.comparison),
+          `${found.objectId}: ${found.comparison}`);
+      } else if (call.name === "rest") {
+        // Rest is a place-specific, observable action, not a meter refill.
+        if(!menu.restAtNook||!nearObject(position,"garden_nook_001"))
+          throw Error("Rest is available only beside the quiet garden nook");
+        toolOutcome="RESTED: Sat quietly on the garden nook bench.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"RESTED");
+      } else if (call.name === "pick_flowers") {
+        if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
+        const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
+        toolOutcome=picked.message;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{
+          subject:picked.patchId,
+          seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
+          completed:true
+        });
+      } else if (call.name === "plant_wildflower_seed") {
+        if(!menu.flowerPlantDirections.includes(call.direction))throw Error("Cannot plant there");
+        const planted=await plantFlowerSeed(env.DB,position,call.direction,decisionKey);
+        toolOutcome=planted.message;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_SEED_PLANTED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:planted.id,completed:true});
+      } else if (call.name === "discard_wildflower") {
+        if(!menu.heldFlowerKinds.includes(call.kind))throw Error("Flower item not carried");
+        toolOutcome=await discardWildflower(env.DB,call.kind,decisionKey);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
+      } else if (call.name === "pick_fruit") {
+        if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
+        const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
+          ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);
+        toolOutcome=`PICK OK: ${picked.fruit} from ${picked.treeId} (inventory capacity 9).`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
+        verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:picked.treeId});
+      } else if (call.name === "eat_fruit") {
+        if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
+        const eaten=await traced(env.DB,"inspect",`Eat ${call.fruit} fruit`,
+          ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate),
+          v=>`Hunger ${v.before}% to ${v.after}%`);
+        state.emotions.hunger=eaten.hunger;
+        toolOutcome=`EAT OK: ${eaten.fruit}; observed fullness ${Math.round((100-eaten.before)*100)/100}% to ${Math.round((100-eaten.after)*100)/100}%.`+
+          (eaten.censored?" Observation censored at boundary.":"");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
+        verifiedExperience={type:"eating",subject:eaten.fruit,before:eaten.before,after:eaten.after,censored:eaten.censored};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,censored:eaten.censored,difference:eaten.after-eaten.before});
+      } else if (call.name === "discard_fruit") {
+        if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
+        await discardFruit(env.DB,call.fruit);
+        toolOutcome=`DISCARD OK: ${call.fruit} fruit.`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
+      } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop" || call.name === "sell_item") {
+        if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
+        if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
+        if(call.name==="sell_item"&&!menu.saleItems.includes(call.item))throw Error("Item not offered for sale");
+        const result=await traced(env.DB,"vending",`Execute ${call.name}`,async()=>{
+          if(call.name==="take_can")return takeCan(env.DB,position,decisionKey);
+          if(call.name==="fill_can")return fillCan(env.DB,position,decisionKey);
+          if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey);
+          if(call.name==="water_plot")return waterPlot(env.DB,position,call.plotId,decisionKey);
+          if(call.name==="harvest_crop")return harvestCrop(env.DB,position,call.plotId,decisionKey);
+          if(call.name==="sell_item")return sellItem(env.DB,position,call.item,decisionKey);
+          throw Error("Unknown garden tool");
+        },v=>v);
+        toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:"item" in call?call.item:undefined,completed:true});
+      } else if (call.name === "start_sketch") {
+        if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
+        toolOutcome=await beginSketch(env.DB,call.title,call.intention);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
+      } else if (call.name === "draw_strokes") {
+        if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
+        toolOutcome=await drawStrokes(env.DB,call.sketchId,call.strokes);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
+      } else if (call.name === "finish_sketch") {
+        if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
+        toolOutcome=await closeSketch(env.DB,call.sketchId,call.status);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_FINISHED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{completed:call.status==="finished"});
+      } else if (call.name === "expand_world") {
+        if(!menu.tools.includes("expand_world"))throw Error("World expansion proposals unavailable");
+        const description = `WORLD EXPANSION (${call.changeType}): ${call.title}\nTarget: ${call.target}\nProposal: ${call.description}\nReason: ${call.reason}`;
+        const eventId=await recordToolEvent(env.DB,"request",description,"WORLD_EXPANSION_REQUEST");
+        await recordCreatorRequest(env.DB,eventId,description,JSON.stringify([call.changeType,call.title.trim(),call.target.trim(),call.description.trim(),call.reason.trim()]));
+        toolOutcome=`WORLD EXPANSION REQUESTED: ${call.title}; pending creator review. No world changes were made.`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"WORLD_EXPANSION_QUEUED");
+      } else if (call.name === "inspect_artwork") {
+        if(!menu.inspectArtworkIds.includes(call.sketchId))throw Error("Artwork unavailable for paid inspection");
+        toolOutcome=await inspectArtwork(env,call.sketchId);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"ARTWORK_INSPECTED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:String(call.sketchId),completed:true});
+      } else if (call.name === "create_project") {
+        if(!menu.tools.includes("create_project"))throw Error("Project limit reached");
+        toolOutcome=await createProject(env.DB,call.title,call.objective,call.nextStep);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PROJECT_CREATED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
+      } else if (call.name === "update_project") {
+        if(!menu.projectIds.includes(call.projectId))throw Error("Project not editable");
+        toolOutcome=await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PROJECT_UPDATED");
+        noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
+      } else if (call.name === "buy_item") {
+        if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
+        const purchase=await traced(env.DB,"vending",`Attempt to buy ${call.itemId}`,
+          ()=>call.itemId==="seed_packet" ? buySeeds(env.DB,position,decisionKey).then(message=>({message,success:true,item:{id:"seed_packet",price:2},coins:vending.coins-2,firstAttempt:true})) : call.itemId==="sketchpad" ? buySketchbook(env.DB,decisionKey).then(message=>({message,success:true,item:{id:"sketchpad",price:3},coins:vending.coins-3,firstAttempt:true})) : attemptPurchase(env.DB,position,call.itemId,decisionKey),
+          result=>result.message);
+        toolOutcome=purchase.message;
+        if(!purchase.success)toolFailed=true;
+        await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");
+        if(purchase.success)noveltyEvidence=verifiedActivityEvidence(call.name,{subject:call.itemId,completed:true});
+        if(!purchase.success)verifiedExperience={type:"purchase_blocked",subject:purchase.item.id,
+          price:purchase.item.price,coins:purchase.coins,firstAttempt:purchase.firstAttempt};
+      } else if (call.name === "remember_object") {
+        const beforeNote = await env.DB.prepare("SELECT object_id FROM object_notes WHERE object_id=?")
+          .bind(call.objectId).first();
+        const saved = await traced(env.DB,"label",`Save Nimo note for ${call.objectId}`,
+          ()=>saveObjectNote(env.DB,call.objectId,call.label,call.note),
+          result=>`Saved personal label and note for ${result.objectId}`);
+        toolOutcome = `OBJECT NOTE OK: ${saved.objectId}. Label: ${saved.label}. Note: ${saved.note}`;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"OBJECT_NOTE_OK");
+        verifiedExperience={type:"object_note",subject:saved.objectId,first:!beforeNote};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:saved.objectId,first:!beforeNote});
+        await recordReward(env.DB,decisionKey,"remember_object",
+          beforeNote?REWARD_POINTS.revisedObjectNote:REWARD_POINTS.firstObjectNote,
+          `${saved.objectId}: ${beforeNote?"revised":"first"} note`);
+      }
+    } catch (err) {
+      toolFailed=true;
+      toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
+      if(call.name==="travel_to") {
+        const reason=err instanceof JourneyError ? err.code : "execution_error";
+        toolOutcome=JSON.stringify({attempted:{x:call.x,y:call.y},actual:displayPoint(await getPosition(env.DB)),reason});
+      }
+      await recordReward(env.DB,decisionKey,call.name,REWARD_POINTS.failedAction,toolOutcome);
+      await recordToolEvent(env.DB, "tool", toolOutcome, call.name === "travel_to" ? "TRAVEL_ERROR" : call.name === "inspect" ? "INSPECT_ERROR" : call.name === "remember_object" ? "OBJECT_NOTE_ERROR" : call.name === "buy_item" ? "PURCHASE_ERROR" : "WRITE_ERROR");
+      verifiedExperience={type:"failure",subject:call.name,reason:err instanceof Error?err.message:String(err)};
+    }
+  }
+  return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId};
+}

@@ -17,7 +17,7 @@ test("live world routes newer reasoning models through structured Responses",()=
 test("world export is owner authenticated and reads durable history, not snapshot only",()=>{
   const route=read("../app/api/world/export/route.ts");
   const page=read("../app/world/world-journal-panel.tsx");
-  const worker=read("../../world-worker/src/index.ts");
+  const worker=read("../../world-worker/src/http/world-router.ts");
   const session=read("../lib/world-owner-session.ts");
   assert.match(route,/if\(!\(await hasOwnerSession\(req\)\)\)/);
   assert.match(session,/return await hasLegacyOwnerSession\(req\) \|\| await hasBetterAuthOwnerSession\(req\)/);

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
+const scheduledSource=readFileSync(new URL("../src/scheduled.ts",import.meta.url),"utf8");
 
-const worker = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../src/turn/tick.ts", import.meta.url), "utf8");
 const wrangler = readFileSync(new URL("../wrangler.toml.example", import.meta.url), "utf8");
 
 test("at most two decisions a minute using persistent, atomic cooldown", () => {
@@ -17,7 +19,7 @@ test("at most two decisions a minute using persistent, atomic cooldown", () => {
 test("daily limit is removed, including old config values", () => {
   assert.doesNotMatch(worker, /MAX_DAILY_AI_CALLS|daily_limit_reached|FROM decisions WHERE day/);
   assert.doesNotMatch(wrangler, /MAX_DAILY_AI_CALLS/);
-  assert.match(worker, /cr(on|on is minute-granular)/);
+  assert.match(scheduledSource, /cr(on|on is minute-granular)/);
 });
 
 test("journey arrival must not shorten an already persisted completion-based deadline", () => {
@@ -51,6 +53,6 @@ test("tracked production Wrangler config preserves the every-minute schedule",()
 test("production uses full perception and instant travel independently of experiment mode",()=>{
   assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
   assert.match(worker,/advanceJourney\(env\.DB, now, true\)/);
-  assert.match(worker,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*await advanceJourney\(env\.DB,new Date\(\),true\)/);
+  assert.match(actionSource,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*await advanceJourney\(env\.DB,new Date\(\),true\)/);
   assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\)/);
 });

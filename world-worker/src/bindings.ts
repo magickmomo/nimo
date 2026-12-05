@@ -1,0 +1,17 @@
+import type { BudgetEnv } from "./api-budget";
+
+export type Env = BudgetEnv & {
+  ARCHIVES?: R2Bucket;
+  AGENT_INBOX?: KVNamespace;
+  OPENAI_API_KEY: string;
+  OPENAI_MODEL?: string;
+  ORACLE_MODEL?: string;
+  EXPERIMENT_ACCESS?: string;
+  COMPACT_CONTEXT?: string;
+  ARTWORK_VISION_MODEL?: string;
+  MEMORY_MODEL?: string;
+  MEMORY_CONSOLIDATION_ENABLED?: string;
+  STRUCTURED_THINKING?: string;
+  INTENTION_PROGRESS?: string;
+  WORLD_INTERNAL_SECRET: string;
+};

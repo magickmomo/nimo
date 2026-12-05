@@ -8,6 +8,8 @@ import ts from "typescript";
 import {build} from "esbuild";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
+const scheduledSource=readFileSync(new URL("../src/scheduled.ts",import.meta.url),"utf8");
 
 test("Oracle is an optional action offered within its approach area and not while researching",()=>{
  const menu=read("../src/action-menu.ts");
@@ -15,10 +17,10 @@ test("Oracle is an optional action offered within its approach area and not whil
  assert.match(menu,/tools\.push\("ask_oracle"\)/);
  const schema=read("../src/decision-schema.ts");
  assert.match(schema,/Oracle question must be 1–500 characters/);
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
  const decision=read("../src/decision/decide.ts");
  assert.match(decision,/oracleHistory:oracleHistory\.slice/);
- assert.match(worker,/researchOracleQuestion\(env\)/);
+ assert.match(scheduledSource,/researchOracleQuestion\(env\)/);
 });
 test("Oracle source record has no deduplication gate and keeps research out of personal memories",()=>{
  const src=read("../src/oracle.ts");
@@ -75,12 +77,12 @@ test("Oracle research persists background response IDs and polls instead of bloc
  assert.match(migration,/ADD COLUMN attempts INTEGER/);
 });
 test("Oracle inspection reports its current state and does not require waiting at the monument",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
  const decision=read("../src/decision/decide.ts");
- assert.match(worker,/Oracle status: no question submitted yet/);
- assert.match(worker,/Oracle status: answer received/);
- assert.match(worker,/Oracle status: research failed/);
- assert.match(worker,/Research continues independently; you may leave and return later/);
+ assert.match(actionSource,/Oracle status: no question submitted yet/);
+ assert.match(actionSource,/Oracle status: answer received/);
+ assert.match(actionSource,/Oracle status: research failed/);
+ assert.match(actionSource,/Research continues independently; you may leave and return later/);
  assert.match(decision,/you do not need to wait, inspect repeatedly or remain near the Oracle/);
 });
 test("background-response migration extends oracle queries without dropping prior research",()=>{
@@ -143,7 +145,7 @@ test("Oracle has a two-tile speaking area around its 2x2 collision footprint",as
  assert.match(oracle.oracleInvitation(true,"answered"),/One answer has returned/);
 });
 test("Oracle arrival invitation is optional, once per entry, and visible in the journal",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
  const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  assert.match(world,/oracleNearbyLastDecision\?: boolean/);
@@ -173,7 +175,7 @@ test("Oracle proximity glow matches the exact action area and can be switched of
 });
 
 test("Oracle presence dialogue coexists with voluntary visitor follow-through",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/turn/tick.ts");
  const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  const menu=read("../src/action-menu.ts");

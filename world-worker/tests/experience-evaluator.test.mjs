@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
+const routerSource=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
 
 const read=(p)=>readFileSync(new URL(p,import.meta.url),"utf8");
 const evalCode=read("../src/memory/experience-evaluator.ts");
-const worker=read("../src/index.ts");
+const worker=read("../src/turn/tick.ts");
 const journey=read("../src/journeys.ts");
 const schema=read("../schema.sql");
 
@@ -30,7 +31,7 @@ test("experience telemetry is persisted idempotently without touching motivation
 });
 test("experience telemetry remains accessible in the Worker, but not the simplified main dashboard",()=>{
   const ui=read("../../web/app/world/page.tsx");
-  assert.match(worker,/path === "\/experience"/);
+  assert.match(routerSource,/path === "\/experience"/);
   assert.doesNotMatch(ui,/Observation-only: verified outcomes, not rewards/);
   assert.doesNotMatch(ui,/\/api\/world\/experience/);
   assert.match(ui,/Export log/);

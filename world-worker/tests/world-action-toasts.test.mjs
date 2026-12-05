@@ -30,7 +30,7 @@ test("upward fade shows newest and two preceding, revealing a third predecessor 
 });
 
 test("fast refresh supplies actual public actions rather than technical decisions",()=>{
- const worker=read("../src/index.ts");
+ const worker=read("../src/http/world-router.ts");
  const page=read("../../web/app/world/page.tsx");
  assert.match(worker,/events:await publicEvents\(env\.DB,24\)/);
  assert.match(page,/event\.kind === "thought"/);

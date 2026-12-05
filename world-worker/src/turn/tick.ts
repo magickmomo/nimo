@@ -1,0 +1,382 @@
+import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience } from "../memory";
+import { BudgetBlocked } from "../api-budget";
+import { progressAt, recordProgress } from "../intention-progress";
+import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
+import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/world";
+import { hungerRate, refreshFood, foodView } from "../food";
+import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
+import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
+import { buildActionMenu } from "../action-menu";
+import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
+import { nextVisitorIntent } from "../visitor-intent";
+import { vendingSnapshot, isAdjacentToVending } from "../vending";
+import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../curiosity";
+import { awakeElapsedSeconds } from "../sleep-schedule";
+import { adjacentToOracle, recentOracle, oracleInvitation } from "../oracle";
+import { gardenSnapshot, adjacent, nearObject } from "../garden";
+import { refreshWildflowers, wildflowerSnapshot, adjacentFlowerPatches, plantableDirections } from "../wildflowers";
+import { requestContext, recordCreatorRequest } from "../creator-requests";
+import { projectList } from "../projects";
+import { sketchbookSnapshot } from "../sketchbook";
+import { ARTWORK_INSPECTION_COST } from "../artwork-inspection";
+import { startTrace, finishTrace } from "../action-trace";
+import { saveDecisionInputAudit, type DecisionInputAudit } from "../decision-input-audit";
+import { advanceJourney, recordSight } from "../journeys";
+import { destination, objectAt, modelPerception, displayPoint, WORLD_SIZE } from "../../../shared/world-model/world-map";
+import { events } from "../journal/events";
+import type { DocumentRow } from "../workspace/documents";
+import { AVAILABLE_TOOLS } from "../world/available-tools";
+import { decisionEnvironmentMemory } from "../world/environment-memory";
+import { getPosition } from "../world/position";
+import { getWorld, type WorldState } from "../world/read-world";
+import { autonomousEnabled, manualAutonomousEnabled } from "../world/world-control";
+import type { Env } from "../bindings";
+import { drainAgentInbox } from "../http/agent-mailbox";
+import { log } from "../journal/write-event";
+import { utcDay as day } from "../utc-day";
+import { executeAction } from "./execute-action";
+
+type BudgetPause = {startedAt:string;retryAt:string;status:"exhausted"|"paced"|"stopped"};
+type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
+function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
+
+const DECISION_INTERVAL_MS = 30_000; // At most two decisions per minute while idle.
+const DECISION_CLAIM_LEASE_MS = 120_000; // Prevent overlapping model calls; recover if a Worker dies.
+
+// A visitor message remains pending until a verified reply is journalled.
+async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMessage | null> {
+  return db.prepare(`SELECT v.id,v.created_at,v.content FROM events v
+    WHERE v.kind='visitor'
+      AND NOT EXISTS (
+        SELECT 1 FROM events r
+        WHERE r.action = 'REPLY_TO:' || CAST(v.id AS TEXT)
+      )
+    ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
+}
+
+export async function tick(env: Env, experiment = false) {
+  const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
+  const now = new Date();
+  // Sleep stops decisions *before* any model call or usage quota reservation.
+  if (!(await isAwake(env.DB))) return { status: "sleeping" };
+  // Recover buffered messages before Nimo makes a new decision.
+  await drainAgentInbox(env);
+  // Complete or advance an existing journey before considering another LLM call.
+  // No AI decisions occur while the physical action remains in progress.
+  const journey = await advanceJourney(env.DB, now, true);
+  if (journey.status === "travelling" || journey.status === "paused")
+    return {status:"action_in_progress"};
+  const world = await getWorld(env.DB);
+  // A completed journey does not alter next_tick. The existing persisted
+  // deadline was established AFTER the previous decision finished; lastTick
+  // records its start and must never be used to shorten that cooldown.
+  if (Date.parse(world.next_tick) > now.getTime() && budgetPause(world.state) && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
+  if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
+  const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
+  if (!experiment && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
+    return { status: "not_due" };
+
+  // Atomically reserve a lease longer than a typical model call, so simultaneous
+  // cron invocations or manual ticks cannot start a second request.
+  const leaseUntil = new Date(now.getTime() + DECISION_CLAIM_LEASE_MS).toISOString();
+  const claimed = await env.DB.prepare(
+    "UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?"
+  ).bind(leaseUntil, world.next_tick).run();
+  if (claimed.meta.changes !== 1) return { status: "already_claimed" };
+  const releaseDecisionSlot = async () => {
+    // Minimum 30s after finishing, not simply 30s after starting the LLM call.
+    const eligibleAt = new Date(Date.now() + DECISION_INTERVAL_MS).toISOString();
+    await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
+      .bind(eligibleAt,leaseUntil).run();
+  };
+  if (!(await isAwake(env.DB))) {
+    await releaseDecisionSlot();
+    return { status: "sleeping" };
+  }
+
+  const last = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
+  const paused=budgetPause(world.state);
+  const needsUntil=paused ? new Date(Math.min(now.getTime(),Date.parse(paused.startedAt))) : now;
+  const elapsed = Number.isFinite(last) ? awakeElapsedSeconds(new Date(last),needsUntil) : 60;
+  // Recall and perception are read-side preparation, not meaningful autonomous
+  // actions. Keep them out of D1 action_trace: each start/finish touches indexed
+  // rows and runs for every decision, consuming the daily rows-written quota.
+  const [history,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory] = await Promise.all([
+    events(env.DB,120),env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
+      .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results),
+    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),recallMemories(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),
+  ]);
+  const position = await getPosition(env.DB);
+  await recordSight(env.DB,position);
+  await refreshWildflowers(env.DB,now.getTime());
+  const wildflowers=await wildflowerSnapshot(env.DB);
+  const perception = modelPerception(position,WORLD_SIZE);
+  const flowerPerception = {...perception,
+    wildflowers:wildflowers.patches
+      .map(p=>({id:p.id,x:p.x+1,y:p.y+1,blooms:p.blooms,
+        directlyAdjacent:adjacent(position,p),description:"Low wildflowers in a sparse patch of grass"}))};
+  const rate=await hungerRate(env.DB);
+  await refreshFood(env.DB,now.getTime());
+  const food=await foodView(env.DB);
+  const vending=await vendingSnapshot(env.DB);
+  const garden=await gardenSnapshot(env.DB,now.getTime());
+  let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
+  const actionHistory=recentChoices(world.state.curiosityActionHistory);
+  const earlierRewards = await pendingRewards(env.DB, world.state.rewardCursor ?? 0);
+  const lastRewardId = earlierRewards.at(-1)?.id ?? (world.state.rewardCursor ?? 0);
+  // Journey completion and Oracle answers are asynchronous. Their durable,
+  // verified rewards become curiosity signals on the next decision. Multiple
+  // new tiles from one journey satisfy curiosity once, not once per tile.
+  const foundNewPlace=earlierRewards.some(r=>r.action==="explore_tile"&&r.points>0);
+  const researchCompleted=earlierRewards.some(r=>r.action==="oracle_answered");
+  const asyncNovelty=(foundNewPlace?0.16:0)+(researchCompleted?0.16:0);
+  emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
+  // Messages do not modify paused needs.
+  const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
+    curiosityActionHistory: actionHistory, tools: [...AVAILABLE_TOOLS] };
+  // Update curiosity only after a completed decision; errors and rejected actions
+  // must not mutate the meter or the ten-choice history.
+  const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
+  const seenObjectIds = objects.filter(item=>memory.seen.some(tile=>tile.x===item.x&&tile.y===item.y)).map(item=>item.id);
+  const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
+  const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
+  const hasCan=garden.inventory.some(i=>i.kind==="watering_can");
+  const wateredCan=garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units>0);
+  const hasSeeds=garden.inventory.some(i=>i.kind==="seed_packet");
+  const room=garden.inventoryUsed<garden.capacity;
+  const gardenTools:string[]=[];
+  const saleItems:string[]=[];
+  if(nearObject(position,"well_001")){
+    if(!hasCan&&room)gardenTools.push("take_can");
+    if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
+  }
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&hasSeeds)gardenTools.push("plant_seed");
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready))&&room)gardenTools.push("harvest_crop");
+  if(nearObject(position,"store_001")){
+    saleItems.push(...saleableCarriedItems([
+      ...garden.inventory.map(i=>i.kind),
+      ...food.inventory.map(i=>i.fruit),
+      ...wildflowers.inventory.map(i=>i.kind)
+    ] as ItemKind[]));
+    if(saleItems.length)gardenTools.push("sell_item");
+  }
+  const oracleWithinReach=adjacentToOracle(position);
+  const oracleIsBusy=env.API_BUDGET_ENABLED==="true"||oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
+   const oracleUsedToday=oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length;
+   const freeOracle=experiment&&env.EXPERIMENT_ACCESS==='true';
+   const oracleRemainingToday=Math.max(0,3-(freeOracle?oracleHistory.length:oracleUsedToday));
+  const oracleEncounter={withinReach:oracleWithinReach,
+    invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage
+      ?oracleInvitation(true,oracleHistory[0]?.status??null):null,
+    status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday,...(freeOracle?{cost:0,remainingRun:oracleRemainingToday}:{})};
+  const menu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
+    {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems},
+    {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
+     {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
+     {adjacent:oracleWithinReach,busy:oracleIsBusy||oracleRemainingToday===0,coins:vending.coins,free:freeOracle},
+     env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
+     {pickableIds:garden.capacity-garden.inventoryUsed>=2
+        ? adjacentFlowerPatches(position,wildflowers.patches):[],
+      plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
+        ? plantableDirections(position,wildflowers.patches):[],
+      carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
+     nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  // Reserve quota *before* the model call, including failures.
+  await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
+    .bind(day(now), now.toISOString()).run();
+  let d: ModelDecision;
+  let usage:Record<string,number>|null=null;
+  // Record the exact model used for each new decision so exported histories
+  // can distinguish model changes. Earlier records cannot be retroactively tagged.
+  const modelTrace=await startTrace(env.DB,"decide",
+    pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
+    {model:env.OPENAI_MODEL || "gpt-6-luna"});
+  let sentRequest:unknown=null;
+  let requestCapturedAt=now.toISOString();
+  // One R2 write per model attempt, including malformed/failed responses.
+  // The existing action_trace UPDATE retains its original D1 write count.
+  const archiveDecision=async(outcome:DecisionInputAudit["outcome"]):Promise<string|null>=>{
+    if(sentRequest===null)return null;
+    try {
+      return await saveDecisionInputAudit(env.ARCHIVES,{
+        format:"nimo-decision-input-v1",traceId:modelTrace,capturedAt:requestCapturedAt,
+        request:sentRequest,outcome,
+      });
+    }catch(error){
+      // Observability must never block Nimo's decision or distort its outcome.
+      console.error("Decision R2 audit unavailable",error);
+      return null;
+    }
+  };
+  try {
+    d=await decide(env,{
+      state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
+      food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,projects,creatorRequests,
+      sketchbook,oracleHistory,oracleEncounter,
+    },{
+      onUsage:value=>{usage=value;},
+      onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();},
+    });
+  }catch(error) {
+    // Only an actual model/validation failure belongs in this handler.
+    // A later trace-persistence error must never overwrite a selected R2
+    // decision with a spurious model failure.
+    if(error instanceof BudgetBlocked){
+      await finishTrace(env.DB,modelTrace,"failed",error.message);
+      const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
+      const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
+      // Preserve lastTick as the last successful decision; freeze needs during the pause.
+      await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
+        .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
+      return {status:"budget_wait"};
+    }
+    const message=error instanceof Error ? error.message : String(error);
+    const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
+    try {
+      await finishTrace(env.DB,modelTrace,"failed",message,
+        {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
+    }catch(traceError){
+      console.error("Failed to persist model-error trace",traceError);
+    }
+    await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
+    await releaseDecisionSlot();
+    return { status: "model_error" };
+  }
+  // Model selection is now final. Archive it once; a failed D1 trace update
+  // cannot change the archived outcome or prevent the chosen action running.
+  const auditKey=await archiveDecision({status:"selected",decision:d});
+  try {
+    await finishTrace(env.DB,modelTrace,"completed",
+      `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
+      {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
+  }catch(traceError){
+    console.error("Failed to persist selected-decision trace",traceError);
+  }
+  // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
+  // Invalid proposals remain visible rather than being silently rewritten into other actions.
+  const priorityTarget = d.toolCall?.name === "inspect"
+    ? objectAt(destination(position,d.toolCall.direction))?.id ?? null : null;
+  const priorityBlock = priorityBlockReason(priority,d.toolCall,priorityTarget);
+  if (priorityBlock) {
+    await log(env.DB,"system",`Priority gate blocked proposed action: ${priorityBlock}`,"PRIORITY_BLOCK");
+    await releaseDecisionSlot();
+    return {status:"priority_blocked"};
+  }
+  // A pause made while the model was thinking discards the result. An in-flight
+  // request might still be billed; subsequent requests will not start.
+  if (!(await isAwake(env.DB))) {
+    await releaseDecisionSlot();
+    return { status: "paused_during_decision" };
+  }
+  const decisionKey = `decision:${state.tickCount+1}`;
+  const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
+  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId}=
+    await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey});
+  if(outcomeEventId!==null){
+    const call=d.toolCall!;
+    const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
+      : "plotId" in call ? call.plotId : "item" in call ? call.item
+      : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
+    const outcome=verifiedExperience?.type==="eating"
+      ? {fruit:verifiedExperience.subject,beforeFullness:100-verifiedExperience.before,
+        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored}
+      : {observation:toolOutcome,failed:toolFailed};
+    await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
+      (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
+      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
+  }
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:d.toolCall??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
+  // Never allow experimental telemetry to interrupt Nimo's normal actions.
+  // Records are persisted only AFTER verified outcomes, with idempotent keys.
+  if(verifiedExperience) {
+    try { await recordExperience(env.DB,decisionKey,verifiedExperience,outcomeEventId); }
+    catch(e) { console.warn("Experience telemetry unavailable",e); }
+  }
+  if (!d.toolCall) {
+    await recordReward(env.DB,decisionKey,d.action.toLowerCase(),
+      d.action==="REPLY"&&pendingMessage?REWARD_POINTS.visitorReply:REWARD_POINTS.passive,
+      d.action==="REPLY"&&pendingMessage?"Verified response to visitor":`${d.action}: no independently verified external outcome`);
+    // A passive decision is already recorded below in the journal, so don't
+    // write an additional start+finish pair to action_trace for the same text.
+    // Tool actions and the live model-decision trace remain visible.
+  }
+  const i = d.identityUpdate;
+  const identity = state.identity;
+  // Only acknowledge the reward batch observed before this decision.
+  // An Oracle answer or journey that completes during the model call must
+  // remain pending so its curiosity relief is not silently discarded.
+  state.rewardCursor = lastRewardId;
+  const chosen=choiceName(d.action,d.toolCall?.name);
+  // Only verified outcomes can create novelty. Persist the exact milestone
+  // keys so repeating a sale, note, drawing or garden step cannot farm relief.
+  // Queued research and travel starts never count as discoveries.
+  const novelty=d.action==="REPLY" || toolFailed
+    ? {novelty:"none" as const,keys:state.curiosityNoveltyKeys??[]}
+    : noveltyAssessment(noveltyEvidence,state.curiosityNoveltyKeys??[]);
+  // Replies and failed actions cannot satisfy curiosity.
+  const curiosity=d.action==="REPLY" || toolFailed ? null :
+    curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
+      {novelty:novelty.novelty});
+  const next: WorldState = {
+    ...state, identity,
+    emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
+    curiosityActionHistory:curiosity?.history??actionHistory,
+    curiosityNoveltyKeys:novelty.keys,
+    currentGoal: pendingMessage ? state.currentGoal : d.goal,
+    currentActivity: pendingMessage ? state.currentActivity : d.activity,
+    lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
+      : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
+    oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,
+    pendingIntent:nextVisitorIntent(state.pendingIntent,pendingMessage?.id??null,d.replyIntent,
+      d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
+    tickCount: state.tickCount + 1, lastTick: now.toISOString(),
+  };
+  if(env.INTENTION_PROGRESS==="true"){
+    const prior=progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history);
+    const outcomeStatus=toolFailed?"failed"
+      : verifiedExperience?.type==="inspection"&&verifiedExperience.comparison==="unchanged"?"unchanged"
+      : d.toolCall?.name==="travel_to"||d.toolCall?.name==="ask_oracle"?"pending"
+      : outcomeEventId!==null?"observed":"unverified";
+    next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
+      d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null}:null,
+      d.intentionUpdate);
+    console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
+      update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
+  }
+  delete (next as BudgetWorldState).budgetPause;
+  await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(JSON.stringify(next)).run();
+  if(oracleEncounter.invitation && !pendingMessage){
+    await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
+  }
+  if (pendingMessage) {
+    // Reply marker also serves as the persistent acknowledgement for this exact event.
+    // Subsequent decisions can reliably find the next unanswered visitor message.
+    await log(env.DB, "reply", d.monologue, `REPLY_TO:${pendingMessage.id}`);
+    if(d.replyIntent)await log(env.DB,"tool",
+      "Nimo accepted visitor request #"+pendingMessage.id+": "+d.replyIntent,"INTENT_ACCEPTED");
+  } else if (d.action==="THINK"&&d.structuredThought) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO events(kind,content,action) VALUES('thought',?,'THINK')").bind(d.monologue),
+      env.DB.prepare("INSERT INTO structured_thoughts(event_id,trace_id,thought_json) VALUES(last_insert_rowid(),?,?)")
+        .bind(modelTrace,JSON.stringify(d.structuredThought)),
+    ]);
+    const event=await env.DB.prepare("SELECT event_id AS id FROM structured_thoughts WHERE trace_id=?").bind(modelTrace).first<{id:number}>();
+    console.log("NIMO_STRUCTURED_THOUGHT",JSON.stringify({decisionKey,eventId:event?.id,...d.structuredThought}));
+  } else if (d.action!=="ACT") {
+    const eventId=await log(env.DB, d.action==="REQUEST"?"request":"thought", d.monologue, d.action);
+    if(d.action==="REQUEST"){
+      try{await recordCreatorRequest(env.DB,eventId,d.monologue);}
+      catch(e){console.error("Request inbox indexing failed",e);}
+    }
+  }
+  if (identity !== state.identity) await log(env.DB, "identity", `Self-description revised: ${identity}. Evidence: ${i?.evidence}`, "REMEMBER");
+  // Keep isolated experiment behaviour. Live reviews run on their own cron,
+  // not inside a decision or while holding its lock.
+  if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
+    await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
+  }
+  await releaseDecisionSlot();
+  return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome };
+}

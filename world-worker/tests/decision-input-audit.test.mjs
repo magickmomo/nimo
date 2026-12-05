@@ -7,9 +7,10 @@ const src=readFileSync(new URL("../src/decision-input-audit.ts",import.meta.url)
 const mod=await import("data:text/javascript;base64,"+Buffer.from(compile(src)).toString("base64"));
 const {decisionAuditKey,saveDecisionInputAudit,decisionAuditExport}=mod;
 const trace=readFileSync(new URL("../src/action-trace.ts",import.meta.url),"utf8");
-const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
 const decision=readFileSync(new URL("../src/decision/decide.ts",import.meta.url),"utf8");
 const proxy=readFileSync(new URL("../../web/app/api/world/decision-context/export/route.ts",import.meta.url),"utf8");
+const routerSource=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
 
 function fakeBucket(){
  const saved=new Map();
@@ -103,7 +104,7 @@ test("existing trace writes remain unchanged; no new D1 read, write or migration
  const catchTrace=worker.indexOf('console.error("Failed to persist selected-decision trace"');
  assert.ok(modelFailure>=0 && modelSelected>modelFailure && successTrace>modelSelected && catchTrace>successTrace);
  assert.match(worker,/Only an actual model\/validation failure belongs in this handler/);
- assert.match(worker,/if\(!env\.ARCHIVES\)return json\(/);
+ assert.match(routerSource,/if\(!env\.ARCHIVES\)return json\(/);
  assert.match(proxy,/hasOwnerSession\(req\)/);
  assert.match(proxy,/cache:"no-store"/);
 });

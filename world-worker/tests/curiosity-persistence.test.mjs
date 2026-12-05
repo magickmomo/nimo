@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
 
 test("curiosity only updates after a successful decision, never before the model call",()=>{
  const preCall=worker.split("const actionHistory=recentChoices(")[1]?.split("d=await decide(")[0]??"";
@@ -12,7 +13,8 @@ test("curiosity only updates after a successful decision, never before the model
  const save=afterCall.indexOf("UPDATE world SET state=? WHERE id=1");
  assert.ok(update>0&&save>update);
  for(const marker of ['return { status: "model_error" }','return {status:"priority_blocked"}','return { status: "paused_during_decision" }']){
-   assert.ok(afterCall.indexOf(marker)<update,`${marker} happens before updating curiosity`);
+   const exit=afterCall.indexOf(marker);
+   assert.ok(exit>=0&&exit<update,`${marker} happens before updating curiosity`);
  }
 });
 
@@ -22,9 +24,9 @@ test("replies do not change curiosity or action preferences",()=>{
 });
 
 test("failed tools and unsuccessful purchases cannot satisfy curiosity",()=>{
- assert.match(worker,/let toolFailed=false;/);
- assert.match(worker,/if\(!purchase\.success\)toolFailed=true;/);
- assert.match(worker,/catch \(err\) \{\s*toolFailed=true;/);
+ assert.match(actionSource,/let toolFailed=false;/);
+ assert.match(actionSource,/if\(!purchase\.success\)toolFailed=true;/);
+ assert.match(actionSource,/catch \(err\) \{\s*toolFailed=true;/);
  assert.match(worker,/d\.action==="REPLY" \|\| toolFailed \? null\s*:\s*curiosityStep/);
 });
 

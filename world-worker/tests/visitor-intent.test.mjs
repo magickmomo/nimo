@@ -27,7 +27,7 @@ test("Questions and declined suggestions do not become commands, and commitments
   {text:"Visit the Oracle",sourceEventId:100,acceptedAt:"later"});
 });
 test("Visitor reply cannot execute actions but may accept a later one",()=>{
- const src=read("../src/index.ts");
+ const src=read("../src/turn/tick.ts");
  const decision=read("../src/decision/decide.ts");
  const menu=read("../src/action-menu.ts");
  const schema=read("../src/decision-schema.ts");

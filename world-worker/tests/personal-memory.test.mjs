@@ -14,7 +14,7 @@ test("Oracle research stays in Oracle history instead of personal memory",()=>{
   assert.match(oracle,/UPDATE oracle_queries SET event_id=\?,memory_id=NULL/);
   assert.match(memory,/m\.category!='knowledge'/);
   assert.match(memory,/ROW_NUMBER\(\) OVER/);
-  const worker=read("../src/index.ts");
+  const worker=read("../src/turn/execute-action.ts");
   assert.doesNotMatch(worker,/recordVerifiedMemory/);
   assert.doesNotMatch(memory,/recordVerifiedMemory/);
   assert.match(worker,/await recordToolEvent\(env\.DB,"tool",toolOutcome,"EAT_OK"\)/);

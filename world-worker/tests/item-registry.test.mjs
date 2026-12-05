@@ -42,7 +42,7 @@ test("slot accounting is shared across all inventory kinds",()=>{
  assert.equal(inventorySlotsUsed([{kind:"flower_seed"},{kind:"wildflower"},{kind:"crop"},{kind:"watering_can"}]),4);
 });
 test("worker action gating and UI are backed by the same registry",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
  const garden=readFileSync(new URL("../src/garden.ts",import.meta.url),"utf8");
  const schema=readFileSync(new URL("../src/decision-schema.ts",import.meta.url),"utf8");
  const ui=readFileSync(new URL("../../web/app/world/world-inventory.tsx",import.meta.url),"utf8");

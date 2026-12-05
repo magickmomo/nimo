@@ -62,7 +62,7 @@ test("DST change days use consecutive UK 22:00 boundaries without gaps or overla
 });
 
 test("archive is separate from scheduled loop and never restricted to oldest 10000",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/scheduled.ts",import.meta.url),"utf8");
  const archive=readFileSync(new URL("../src/daily-archive.ts",import.meta.url),"utf8");
  assert.match(worker,/archiveLatestCompletedDay\(env\.DB,env\.ARCHIVES,new Date\(\)\)/);
  assert.match(archive,/rowid>\?/);
@@ -103,7 +103,7 @@ test("date-specific downloads cover the requested UK calendar date, not latest a
  assert.throws(()=>calendarDayWindow("2026-02-30"));
 });
 test("selected archive endpoint never substitutes an earlier archive",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
  assert.match(worker,/path === "\/archive\/day"/);
  assert.match(worker,/selectedDayArchive\(env.DB,env.ARCHIVES,day\)/);
  const archive=readFileSync(new URL("../src/daily-archive.ts",import.meta.url),"utf8");

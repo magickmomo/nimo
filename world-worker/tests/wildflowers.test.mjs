@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import ts from "typescript";
+const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
+const routerSource=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
 
 const src=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8")
  .replace(/^import .*;\n/g,"");
@@ -65,14 +67,14 @@ test("picked blooms and newly planted seeds regrow gradually",()=>{
  assert.deepEqual(flowerRegrowth(empty,at+3*FLOWER_REGROW_MS),{blooms:3,regrow_at:null});
 });
 test("Worker and action menu enforce flower proximity at both offer and execution",()=>{
- const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
  const menu=readFileSync(new URL("../src/action-menu.ts",import.meta.url),"utf8");
  const logic=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8");
  assert.match(menu,/if\(flowers\.pickableIds\.length\)tools\.push\("pick_flowers"\)/);
  assert.match(menu,/enum:menu\.flowerPatchIds/);
  assert.match(worker,/adjacentFlowerPatches\(position,wildflowers\.patches\)/);
- assert.match(worker,/if\(!menu\.flowerPatchIds\.includes\(call\.patchId\)\)/);
+ assert.match(actionSource,/if\(!menu\.flowerPatchIds\.includes\(call\.patchId\)\)/);
  assert.match(logic,/if\(!patch\|\|!adjacent\(pos,patch\)\|\|patch\.blooms<=0\)/);
  assert.match(logic,/flowerSeedDrop\(random\(\)\)/);
- assert.match(worker,/wildflowers:await wildflowerSnapshot/);
+ assert.match(routerSource,/wildflowers:await wildflowerSnapshot/);
 });
