@@ -90,3 +90,35 @@ test("a missing, zero or invalid memory cap blocks memory calls before the provi
  }
  assert.equal(provider.mock.callCount(),0);
 });
+
+test("rollups backfill outstanding charges and preserve totals on settlement, deletion and reapplication",async()=>{
+ const {sqlite,DB}=isolatedWorld();
+ const {readFileSync}=await import("node:fs");
+ const migration=readFileSync(new URL("../migrations/038_read_efficiency.sql",import.meta.url),"utf8");
+ sqlite.exec("DROP TRIGGER api_budget_accumulate; DROP TRIGGER api_budget_reconcile; DROP TRIGGER api_budget_subtract; DROP TRIGGER api_budget_immutable_period; DROP TABLE api_budget_totals;");
+ sqlite.exec(`INSERT INTO api_budget_calls VALUES
+ ('a','2026-12-03','2026-12','memory','gpt-4.1-mini',600,600,'reserved',NULL,NULL),
+ ('b','2026-12-02','2026-12','memory','gpt-4.1-mini',600,200,'settled',NULL,NULL),
+ ('c','2026-12-03','2026-12','cognition','gpt-6-luna',600,80,'settled',NULL,NULL)`);
+ sqlite.exec(migration);
+ const env={DB,API_BUDGET_ENABLED:"true",...memoryCaps};
+ assert.equal((await memoryBudgetSnapshot(env,when)).monthlyMicropounds,800);
+ assert.equal((await budgetSnapshot(DB,when)).monthlyMicropounds,80);
+ sqlite.exec("UPDATE api_budget_calls SET charged=300 WHERE id='a'");
+ assert.equal((await memoryBudgetSnapshot(env,when)).dailyMicropounds,300);
+ assert.equal((await memoryBudgetSnapshot(env,when)).monthlyMicropounds,500);
+ sqlite.exec("DELETE FROM api_budget_calls WHERE id='b'");
+ sqlite.exec(migration);
+ assert.equal((await memoryBudgetSnapshot(env,when)).monthlyMicropounds,300);
+ assert.throws(()=>sqlite.exec("UPDATE api_budget_calls SET purpose='cognition' WHERE id='a'"),/cannot change/);
+});
+
+test("new Worker can claim safely before migration 038 exists",async t=>{
+ const {sqlite,DB}=isolatedWorld();
+ sqlite.exec("DROP TRIGGER api_budget_accumulate; DROP TRIGGER api_budget_reconcile; DROP TRIGGER api_budget_subtract; DROP TRIGGER api_budget_immutable_period; DROP TABLE api_budget_totals;");
+ const env={DB,API_BUDGET_ENABLED:"true"};
+ const provider=t.mock.method(globalThis,"fetch",async()=>Response.json({usage:{input_tokens:1000,output_tokens:100}}));
+ await budgetFetch(env,"cognition",url,request,when);
+ assert.equal(provider.mock.callCount(),1);
+ assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,94);
+});

@@ -61,3 +61,20 @@ The migration rebuilds four coordinate tables and is **not directly idempotent**
 ## Sketchbook release 017
 
 PR #71 adds persistent, stroke-based vector drawing and an owner-only Artworks viewer. **Before deploying the new Worker**, put Nimo to sleep and back up D1. Use the manual `current-main` deployment: it applies `017_sketchbook.sql` and verifies `nimo_sketchbook` and `nimo_sketches` before deploying. Do not deploy via bare `npm run deploy` against an unmigrated production database. Merge the corresponding web changes first, or deploy both while Nimo remains asleep. Wake Nimo only after verifying the gallery and purchase schema. Existing artworks cannot appear until Nimo independently buys the sketchpad and starts drawing.
+
+
+## Read-efficiency migration 038
+
+Deploy a Worker containing the new budget claim that verifies its own row
+with `RETURNING id` **before** applying migration 038. The previous Worker
+checks a D1 change count that may include trigger writes. The new Worker
+supports running without the new rollup and will use the original ledger
+until migration 038 is applied.
+
+Apply the migration as one D1 transaction or batch, against canonical
+`nimo-world`. It creates the ordered sketchbook index and backfills the
+budget rollups from the existing ledger without changing the spend caps.
+Check totals against the ledger and keep migration 038 off any Worker
+version that still uses change counts for reservations. To roll back to
+such a version, remove the `api_budget_accumulate`, `api_budget_reconcile`,
+`api_budget_subtract` and `api_budget_immutable_period` triggers first.

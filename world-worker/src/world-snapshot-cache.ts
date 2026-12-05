@@ -6,11 +6,11 @@ export const WORLD_SNAPSHOT_CACHE_KEY = "snapshots/world-public-v1.json";
 export const WORLD_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 export type CachedWorldSnapshot = {capturedAt:string; snapshot:Record<string,unknown>};
 
-export async function cachedWorldSnapshot(bucket:R2Bucket|undefined):Promise<CachedWorldSnapshot|null> {
+export async function cachedWorldSnapshot(bucket:R2Bucket|undefined,allowHistoricalFallback=true):Promise<CachedWorldSnapshot|null> {
   if(!bucket)return null;
   try {
     const object=await bucket.get(WORLD_SNAPSHOT_CACHE_KEY);
-    if(!object)return await archivedWorldSnapshot(bucket);
+    if(!object)return allowHistoricalFallback?await archivedWorldSnapshot(bucket):null;
     const value=await object.json<CachedWorldSnapshot>();
     if(!value || typeof value.capturedAt!=="string" || !Number.isFinite(Date.parse(value.capturedAt)) ||
        !value.snapshot || typeof value.snapshot!=="object" ||
