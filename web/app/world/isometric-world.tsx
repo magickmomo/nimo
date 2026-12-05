@@ -279,10 +279,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
 
   return (
     <div className="nimo-map">
-      <div className="nimo-map-heading">
-        <span>WORLD 002 · <span className="garden-map-title">Nimo’s Garden</span></span>
-        <span>{SIZE} × {SIZE} · Owner view</span>
-      </div>
       <div className="nimo-map-viewport" ref={viewportRef}>
       <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
