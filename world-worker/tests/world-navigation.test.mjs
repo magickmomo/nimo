@@ -4,7 +4,7 @@ import { test } from "node:test";
 import ts from "typescript";
 
 // Load the production TypeScript world rules rather than duplicating them here.
-const path = new URL("../../web/lib/world-map.ts", import.meta.url);
+const path = new URL("../../shared/world-model/world-map.ts", import.meta.url);
 const compiled = ts.transpileModule(readFileSync(path,"utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;

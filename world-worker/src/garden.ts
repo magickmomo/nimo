@@ -1,5 +1,5 @@
-import { WORLD_OBJECTS, type Point } from "../../web/lib/world-map";
-import {itemDefinition,isSaleableItem,type SaleableItem} from "../../web/lib/item-registry";
+import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
+import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
 export const GARDEN_GROW_MS = 5 * 60 * 1000;
 export const INVENTORY_CAPACITY = 9;

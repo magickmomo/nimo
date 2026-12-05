@@ -2,7 +2,8 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 
-const source=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const source=readFileSync(new URL("../src/workspace/documents.ts",import.meta.url),"utf8");
 
 test("worker reads and permits up to 100 saved notes",()=>{
  assert.match(source,/const MAX_DOCS = 100;/);
@@ -13,7 +14,7 @@ test("worker reads and permits up to 100 saved notes",()=>{
 });
 
 test("agent sees 100-note limit, individual note size and overwrite semantics stay unchanged",()=>{
- assert.match(source,/workspace to 100 files/);
+ assert.match(worker,/workspace to 100 files/);
  assert.match(source,/const MAX_DOC_CHARS = 2000/);
  assert.match(source,/ON CONFLICT\(path\) DO UPDATE SET content=excluded\.content/);
 });

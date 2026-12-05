@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'world-worker/**'
+      - 'shared/world-model/**'
       - 'web/**'
       - '.github/workflows/nimo-world-003.yml'
   push:

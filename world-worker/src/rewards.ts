@@ -1,4 +1,4 @@
-import { clamp, type WorldState } from "../../web/lib/world";
+import { clamp, type WorldState } from "../../shared/world-model/world";
 
 /** Only actions available in the present world receive scores. */
 export const REWARD_POINTS = {

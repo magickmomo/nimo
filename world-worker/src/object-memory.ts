@@ -1,4 +1,4 @@
-import { WORLD_OBJECTS, objectById, observableProperties, type WorldObject } from "../../web/lib/world-map";
+import { WORLD_OBJECTS, objectById, observableProperties, type WorldObject } from "../../shared/world-model/world-map";
 
 type ObservationRow = { id:number; object_id:string; observed_at:string; properties_json:string; comparison:string; changed_properties:string };
 type NoteRow = { object_id:string; label:string; note:string; updated_at:string };

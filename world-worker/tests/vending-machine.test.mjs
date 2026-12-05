@@ -4,13 +4,13 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 
 const load=path=>readFileSync(new URL(path,import.meta.url),"utf8");
-const itemCode=ts.transpileModule(load("../../web/lib/item-registry.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const itemCode=ts.transpileModule(load("../../shared/world-model/item-registry.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const itemModule="data:text/javascript;base64,"+Buffer.from(itemCode).toString("base64");
-const moduleSource=load("../src/vending.ts").replace('from "../../web/lib/item-registry";',`from "${itemModule}";`);
+const moduleSource=load("../src/vending.ts").replace('from "../../shared/world-model/item-registry";',`from "${itemModule}";`);
 const executable=ts.transpileModule(moduleSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 // The vending catalogue now shares the item registry runtime values.
 const vending=await import("data:text/javascript;base64,"+Buffer.from(executable).toString("base64"));
-const worldMap=load("../../web/lib/world-map.ts");
+const worldMap=load("../../shared/world-model/world-map.ts");
 const index=load("../src/index.ts");
 const schema=load("../schema.sql");
 const actionMenu=load("../src/action-menu.ts");
@@ -47,7 +47,7 @@ test("blocked purchases are idempotent, logged and evaluated",()=>{
   assert.match(moduleSource,/INSERT OR IGNORE INTO vending_attempts/);
   assert.match(index,/PURCHASE_FAILED/);
   assert.match(index,/type:"purchase_blocked"/);
-  assert.match(index,/vendingAttempts/);
+  assert.match(load("../src/journal/export-ledger.ts"),/vendingAttempts/);
 });
 
 test("Nimo is not told about undiscovered vending machine",()=>{

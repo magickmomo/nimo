@@ -1,4 +1,4 @@
-import type {PendingIntent} from "../../web/lib/world";
+import type {PendingIntent} from "../../shared/world-model/world";
 
 /** A reply never executes an action. Only Nimo's explicit acceptance creates a
  * persisted intention; successful subsequent tools or his own decision can

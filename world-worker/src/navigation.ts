@@ -1,4 +1,4 @@
-import { displayPoint, modelPerception, WORLD_SIZE, shortestPath, objectAt, isWalkable, type Point } from "../../web/lib/world-map";
+import { displayPoint, modelPerception, WORLD_SIZE, shortestPath, objectAt, isWalkable, type Point } from "../../shared/world-model/world-map";
 import type { ExperienceEvent } from "./experience-context";
 
 export class JourneyError extends Error {

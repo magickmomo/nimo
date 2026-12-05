@@ -1,0 +1,28 @@
+import { AVAILABLE_TOOLS } from "./available-tools";
+import { getWorld } from "./read-world";
+import { getPosition } from "./position";
+import { environmentMemory } from "./environment-memory";
+import { autonomousEnabled, manualAutonomousEnabled } from "./world-control";
+import { publicEvents } from "../journal/events";
+import { foodView } from "../food";
+import { gardenSnapshot } from "../garden";
+import { journeySnapshot } from "../journeys";
+import { objectMemory } from "../object-memory";
+import { scheduledAsleep } from "../sleep-schedule";
+import { vendingSnapshot } from "../vending";
+import { wildflowerSnapshot } from "../wildflowers";
+
+export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown):Promise<Record<string,unknown>> {
+  const world=await getWorld(db);
+  world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
+  return {
+    world,events:await publicEvents(db),position:await getPosition(db),
+    journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),
+    objects:await objectMemory(db),food:await foodView(db),
+    vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
+    wildflowers:await wildflowerSnapshot(db),
+    autonomousEnabled:await autonomousEnabled(db),
+    manualAutonomousEnabled:await manualAutonomousEnabled(db),
+    scheduledAsleep:scheduledAsleep(new Date()),
+  };
+}

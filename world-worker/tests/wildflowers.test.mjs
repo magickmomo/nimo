@@ -24,7 +24,7 @@ test("five seeded patches are well-spaced and avoid solid world objects",async()
  assert.equal(matches.length,5,"D1 migration should create five patches");
  const positions=matches.map(m=>({x:Number(m[1]),y:Number(m[2]),blooms:Number(m[3])}));
  assert.deepEqual(positions[0],{x:13,y:11,blooms:3});
- const mapSource=readFileSync(new URL("../../web/lib/world-map.ts",import.meta.url),"utf8");
+ const mapSource=readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8");
  const worldJs=ts.transpileModule(mapSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  const map=await import("data:text/javascript;base64,"+Buffer.from(worldJs).toString("base64"));
  for(const p of positions)assert.equal(map.isWalkable(p),true,"Patch must not occupy an existing obstacle");

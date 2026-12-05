@@ -1,5 +1,5 @@
 import { JourneyError } from "./navigation";
-import { shortestPath, visibleTiles, displayPoint, WORLD_SIZE, inBounds, isWalkable, type Point } from "../../web/lib/world-map";
+import { shortestPath, visibleTiles, displayPoint, WORLD_SIZE, inBounds, isWalkable, type Point } from "../../shared/world-model/world-map";
 import { completedStepIndex, resumeStartTime } from "./journey-clock";
 import { sightInsertSql } from "./sight-sql";
 
