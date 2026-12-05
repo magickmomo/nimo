@@ -3,7 +3,8 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 
 const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
-const prompt=worker.split("const system = \`")[1]?.split("\`;")[0]??"";
+const decision=readFileSync(new URL("../src/decision/decide.ts",import.meta.url),"utf8");
+const prompt=decision.split("const system = \`")[1]?.split("\`;")[0]??"";
 
 test("world prompt does not give away the garden and economy",()=>{
   assert.ok(prompt.length>100);
@@ -17,7 +18,7 @@ test("world prompt does not give away the garden and economy",()=>{
 
 test("garden interactions and visibility-constrained context are retained",()=>{
   assert.match(worker,/gardenSnapshot\(env.DB/);
-  assert.match(worker,/garden\.plots\.filter\(p=>perception\.visibleTiles/);
+  assert.match(decision,/garden\.plots\.filter\(p=>perception\.visibleTiles/);
   assert.match(worker,/buildActionMenu\(/);
   assert.match(worker,/call.name === "take_can"/);
 });

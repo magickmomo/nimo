@@ -94,7 +94,7 @@ test("walking CSS must not have a free-running animation and the worker retains 
  const worker=readFileSync(new URL("../../world-worker/src/journeys.ts",import.meta.url),"utf8");
  assert.doesNotMatch(css,/@keyframes nimo-leg-left|@keyframes nimo-walk-bob/);
  assert.match(renderer,/frame\.legSwing/);
- assert.match(renderer,/const focalPoint = project\(current\)/);
+ assert.match(renderer,/const focalPoint\s*=\s*project\(seated&&nook\?nook:current\)/);
  assert.match(renderer,/eligibleJourneyReplay\(journey,Date\.now\(\)\)/);
  assert.match(worker,/SET status='idle', paused_at=NULL/);
 });

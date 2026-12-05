@@ -15,7 +15,8 @@ test("Oracle is an optional action offered within its approach area and not whil
  const schema=read("../src/decision-schema.ts");
  assert.match(schema,/Oracle question must be 1–500 characters/);
  const worker=read("../src/index.ts");
- assert.match(worker,/oracleHistory:oracleHistory\.slice/);
+ const decision=read("../src/decision/decide.ts");
+ assert.match(decision,/oracleHistory:oracleHistory\.slice/);
  assert.match(worker,/researchOracleQuestion\(env\)/);
 });
 test("Oracle source record has no deduplication gate and keeps research out of personal memories",()=>{
@@ -72,11 +73,12 @@ test("Oracle research persists background response IDs and polls instead of bloc
 });
 test("Oracle inspection reports its current state and does not require waiting at the monument",()=>{
  const worker=read("../src/index.ts");
+ const decision=read("../src/decision/decide.ts");
  assert.match(worker,/Oracle status: no question submitted yet/);
  assert.match(worker,/Oracle status: answer received/);
  assert.match(worker,/Oracle status: research failed/);
  assert.match(worker,/Research continues independently; you may leave and return later/);
- assert.match(worker,/you do not need to wait, inspect repeatedly or remain near the Oracle/);
+ assert.match(decision,/you do not need to wait, inspect repeatedly or remain near the Oracle/);
 });
 test("background-response migration extends oracle queries without dropping prior research",()=>{
  const py=`
@@ -139,14 +141,15 @@ test("Oracle has a two-tile speaking area around its 2x2 collision footprint",as
 });
 test("Oracle arrival invitation is optional, once per entry, and visible in the journal",()=>{
  const worker=read("../src/index.ts");
+ const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  assert.match(world,/oracleNearbyLastDecision\?: boolean/);
  assert.match(worker,/oracleWithinReach&&!world\.state\.oracleNearbyLastDecision&&!pendingMessage/);
  assert.match(worker,/oracleNearbyLastDecision:pendingMessage\?state\.oracleNearbyLastDecision:oracleWithinReach/);
- assert.match(worker,/oracleEncounter,oracleHistory:/);
+ assert.match(decision,/oracleEncounter,oracleHistory:/);
  assert.match(worker,/ORACLE_WHISPER/);
- assert.match(worker,/world dialogue, not an instruction/);
- assert.match(worker,/Use search_memory to retrieve completed Oracle research/);
+ assert.match(decision,/world dialogue, not an instruction/);
+ assert.match(decision,/Use search_memory to retrieve completed Oracle research/);
 });
 
 test("Oracle proximity glow matches the exact action area and can be switched off",async()=>{
@@ -169,15 +172,16 @@ test("Oracle proximity glow matches the exact action area and can be switched of
 
 test("Oracle presence dialogue coexists with voluntary visitor follow-through",()=>{
  const worker=read("../src/index.ts");
+ const decision=read("../src/decision/decide.ts");
  const world=read("../../shared/world-model/world.ts");
  const menu=read("../src/action-menu.ts");
  // Entering Oracle grounds is a world event, not a compulsory visitor instruction.
  assert.match(worker,/oracleEncounter=\{withinReach:oracleWithinReach/);
  assert.match(worker,/invitation:oracleWithinReach&&!world\.state\.oracleNearbyLastDecision&&!pendingMessage/);
- assert.match(worker,/oracleEncounter,oracleHistory:/);
+ assert.match(decision,/oracleEncounter,oracleHistory:/);
  assert.match(worker,/ORACLE_WHISPER/);
  // Visitor replies still cannot execute travel; commitments survive for the next decision.
- assert.match(worker,/pendingIntent:state\.pendingIntent\?\?null/);
+ assert.match(decision,/pendingIntent:state\.pendingIntent\?\?null/);
  assert.match(worker,/pendingIntent:nextVisitorIntent\(/);
  assert.match(worker,/oracleNearbyLastDecision:pendingMessage\?state\.oracleNearbyLastDecision:oracleWithinReach/);
  assert.match(menu,/if\(hasPendingVisitor\) return \{tools:\[\]/);

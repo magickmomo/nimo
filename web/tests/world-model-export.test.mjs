@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url";
 const read=(path)=>fs.readFileSync(fileURLToPath(new URL(path,import.meta.url)),"utf8");
 
 test("live world routes newer reasoning models through structured Responses",()=>{
-  const worker=read("../../world-worker/src/index.ts");
-  assert.match(worker,/env\.OPENAI_MODEL \|\| "gpt-6\.1-sol"/);
+  const worker=read("../../world-worker/src/decision/decide.ts");
+  assert.match(worker,/env\.OPENAI_MODEL \|\| "gpt-6-luna"/);
   assert.match(worker,/reasoning: \{ effort: "low" \}/);
-  assert.match(worker,/max_output_tokens: 4000/);
-  assert.match(worker,/format: \{ \.\.\.format\.json_schema, type: "json_schema" \}/);
+  assert.match(worker,/max_output_tokens: 2200/);
+  assert.match(worker,/tools, tool_choice:"required", parallel_tool_calls:false/);
   assert.match(worker,/reasoningModel \? "responses" : "chat\/completions"/);
-  assert.match(worker,/data\.output\?\.flatMap/);
+  assert.match(worker,/data\.output\?\.filter\(o=>o\.type==="function_call"\)/);
 });
 
 test("world export is owner authenticated and reads durable history, not snapshot only",()=>{

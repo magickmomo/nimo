@@ -8,6 +8,7 @@ const mod=await import("data:text/javascript;base64,"+Buffer.from(compile(src)).
 const {decisionAuditKey,saveDecisionInputAudit,decisionAuditExport}=mod;
 const trace=readFileSync(new URL("../src/action-trace.ts",import.meta.url),"utf8");
 const worker=readFileSync(new URL("../src/index.ts",import.meta.url),"utf8");
+const decision=readFileSync(new URL("../src/decision/decide.ts",import.meta.url),"utf8");
 const proxy=readFileSync(new URL("../../web/app/api/world/decision-context/export/route.ts",import.meta.url),"utf8");
 
 function fakeBucket(){
@@ -90,7 +91,7 @@ test("existing trace writes remain unchanged; no new D1 read, write or migration
  assert.match(trace,/INSERT INTO action_trace\(kind,status,detail,metadata\)/);
  assert.match(trace,/UPDATE action_trace SET status=/);
  assert.doesNotMatch(src,/\.prepare\(|\.batch\(|D1Database/);
- assert.match(worker,/onRequest\(payload\)/);
+ assert.match(decision,/onRequest\(payload\)/);
  assert.match(worker,/decisionAuditKey:auditKey/);
  assert.match(worker,/saveDecisionInputAudit\(env\.ARCHIVES/);
  assert.match(worker,/status:"failed",error:message/);
