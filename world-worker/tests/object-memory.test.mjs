@@ -8,8 +8,8 @@ const compile = src => ts.transpileModule(src, {
 }).outputText;
 const mapSource=readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8");
 const mapUri="data:text/javascript;base64,"+Buffer.from(compile(mapSource)).toString("base64");
-const source=readFileSync(new URL("../src/object-memory.ts",import.meta.url),"utf8")
-  .replace('from "../../shared/world-model/world-map"',`from "${mapUri}"`);
+const source=readFileSync(new URL("../src/memory/object-memory.ts",import.meta.url),"utf8")
+  .replace('from "../../../shared/world-model/world-map"',`from "${mapUri}"`);
 const {compareObservations}=await import("data:text/javascript;base64,"+Buffer.from(compile(source)).toString("base64"));
 
 test("first inspection is explicitly first rather than changed",()=>{

@@ -12,7 +12,7 @@ async function loadTs(path){
 }
 
 test("only verified tool outcomes are eligible evidence",async()=>{
- const {eligibleEvent}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {eligibleEvent}=await loadTs("../src/memory/validate-memory-proposals.ts");
  assert.equal(eligibleEvent({id:1,created_at:"2026-11-20T20:00:00Z",action:"ORACLE_ANSWER",content:"Science"}),false);
  assert.equal(eligibleEvent({id:2,created_at:"2026-11-20T20:00:00Z",action:"THINK",content:"I believe"}),false);
  assert.equal(eligibleEvent({id:3,kind:"tool",created_at:"2026-11-20T20:00:00Z",action:"SELL_ITEM_OK",content:"Sold crop"}),true);
@@ -25,7 +25,7 @@ test("only verified tool outcomes are eligible evidence",async()=>{
 });
 
 test("LLM consolidation may save no memories, and rejects unsupported claims",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[{id:10,kind:"tool",action:"SELL_ITEM_OK",content:"SELL_ITEM OK: Sold crop",created_at:"2026-11-20T20:00:00Z"}];
  const known=[{id:1,subject:"world:store:crop-sale",statement:"Earlier attempt failed",category:"experience",status:"tentative"}];
  assert.deepEqual(validatedProposals({memories:[]},events,known),[]);
@@ -40,7 +40,7 @@ test("LLM consolidation may save no memories, and rejects unsupported claims",as
 });
 
 test("model update of absent subject becomes a create, preserving citations and confidence",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[{id:6513,kind:"tool",action:"SELL_ITEM_OK",content:"Sold harvested crop for 3 coins",created_at:"2026-11-20T21:47:21Z"},
  {id:6518,kind:"tool",action:"OBJECT_NOTE_OK",content:"Recorded sale results",created_at:"2026-11-20T21:49:12Z"}];
  const existing=[{id:1,subject:"fruit:amber",statement:"Amber helps fullness",category:"food",status:"tentative"}];
@@ -53,7 +53,7 @@ test("model update of absent subject becomes a create, preserving citations and 
 });
 
 test("recorded reflections can support memories of reflections, but fabricated evidence IDs are rejected",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[
   {id:20,kind:"thought",action:"THINK",content:"I want to explore a composition",created_at:"2026-11-20T21:01:00Z"},
   {id:21,kind:"tool",action:"SKETCH_FINISHED",content:"Finished drawing #90",created_at:"2026-11-20T21:02:00Z"}
@@ -67,7 +67,7 @@ test("recorded reflections can support memories of reflections, but fabricated e
 });
 
 test("invalid evidence diagnostics identify the affected subject and IDs",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[{id:6402,kind:"tool",action:"EAT_OK",content:"Observed fullness increase",created_at:"2026-11-20T21:07:00Z"}];
  const proposal={operation:"create",subject:"world:fruit:amber",statement:"Amber fruit restored my fullness.",
   category:"food",confidence:0.6,evidenceIds:[6402,9999]};
@@ -76,7 +76,7 @@ test("invalid evidence diagnostics identify the affected subject and IDs",async(
 });
 
 test("hourly review accepts up to twelve genuine citations but rejects fabricated or excessive IDs",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=Array.from({length:13},(_,i)=>({
   id:6402+i,kind:"tool",action:"EAT_OK",
   content:"A verified fruit action "+i,created_at:"2026-11-20T21:07:00.000Z"
@@ -92,7 +92,7 @@ test("hourly review accepts up to twelve genuine citations but rejects fabricate
 });
 
 test("four model proposals do not invalidate the hour; Oracle-only research is omitted",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[
   {id:6402,kind:"tool",action:"EAT_OK",content:"Amber fruit improved fullness",created_at:"2026-11-20T21:01:00Z"},
   {id:6404,kind:"tool",action:"SKETCH_FINISHED",content:"Finished drawing #89",created_at:"2026-11-20T21:03:00Z"},
@@ -114,7 +114,7 @@ test("four model proposals do not invalidate the hour; Oracle-only research is o
 });
 
 test("extra independently grounded proposals are bounded to three",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=Array.from({length:4},(_,i)=>({id:i+1,kind:"tool",action:"SKETCH_FINISHED",
   content:"Finished drawing",created_at:"2026-11-20T21:00:00Z"}));
  const items=events.map((e,i)=>({operation:"create",subject:"sketch:study-"+i,
@@ -123,7 +123,7 @@ test("extra independently grounded proposals are bounded to three",async()=>{
 });
 
 test("recall favours current context, not merely the newest memory",async()=>{
- const {selectRelevantMemories}=await loadTs("../src/personal-memory-recall.ts");
+ const {selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
  const memory=(subject,statement)=>({subject,statement,category:"experience",status:"tentative",confidence:0.75,evidence_count:1});
  const records=[
    memory("world:garden:planting","Planting worked with an empty plot"),
@@ -162,7 +162,7 @@ print('Safe and repeatable hourly cursor')
 });
 
 test("thoughts support reflections and cannot by themselves verify a physical outcome",async()=>{
- const {validatedProposals}=await loadTs("../src/personal-memory-consolidation.ts");
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[{id:1,kind:"thought",action:"WRITE_JOURNAL",content:"I prefer to look around in the morning."}];
  const proposal={operation:"create",kind:"reflective",subject:"habit:exploring",
    statement:"I enjoy looking around in the morning.",category:"experience",confidence:0.65,evidenceIds:[1]};
@@ -171,7 +171,7 @@ test("thoughts support reflections and cannot by themselves verify a physical ou
 });
 
 test("replay the stuck live prompt: a learned food effect earns one of three recall slots at 0% fullness",async()=>{
- const {selectRelevantMemories}=await loadTs("../src/personal-memory-recall.ts");
+ const {selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
  const record=(id,subject,statement,category="experience",status="tentative",evidence_count=2)=>
   ({id,subject,statement,category,status,evidence_count,confidence:.8});
  const memories=[
@@ -195,7 +195,7 @@ test("replay the stuck live prompt: a learned food effect earns one of three rec
 });
 
 test("food recall uses learned effects, prefers carried food, and falls back to a last-seen source",async()=>{
- const {criticalFoodRecall}=await loadTs("../src/personal-memory-recall.ts");
+ const {criticalFoodRecall}=await loadTs("../src/memory/personal-memory-recall.ts");
  const m=(id,fruit,statement,status="established",evidence_count=4,confidence=.8)=>
   ({id,subject:"food:"+fruit,category:"food",statement,status,evidence_count,confidence});
  const memories=[

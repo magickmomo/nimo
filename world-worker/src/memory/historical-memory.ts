@@ -1,4 +1,4 @@
-import { eligibleEvent, type VerifiedEvent } from "./personal-memory-consolidation";
+import { eligibleEvent, type VerifiedEvent } from "./validate-memory-proposals";
 
 export async function searchHistoricalMemory(db: D1Database, query: string) {
   const terms = [...new Set(query.toLowerCase().match(/[a-z0-9_-]+/g))].slice(0,6);

@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import ts from "typescript";
 
 const read=(p)=>readFileSync(new URL(p,import.meta.url),"utf8");
-const evalCode=read("../src/experience-evaluator.ts");
+const evalCode=read("../src/memory/experience-evaluator.ts");
 const worker=read("../src/index.ts");
 const journey=read("../src/journeys.ts");
 const schema=read("../schema.sql");

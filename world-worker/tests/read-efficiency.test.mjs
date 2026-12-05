@@ -9,7 +9,7 @@ async function load(file){
 }
 test("recall preserves ranking inputs and bounds evidence IDs without joining the event ledger",async()=>{
  const {sqlite,DB}=isolatedWorld();
- const {consolidatedMemories,recallMemories,recallEvidenceIds,memoryEvidence}=await load("../src/consolidated-memory.ts");
+ const {consolidatedMemories,recallMemories,recallEvidenceIds,memoryEvidence}=await load("../src/memory/consolidated-memory.ts");
  sqlite.exec(`INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status) VALUES
   (601,'food:amber','Amber fruit restores fullness.','food',0.8,'established'),
   (602,'place:bench','The bench is pleasant.','place',0.8,'established');`);
@@ -20,7 +20,7 @@ test("recall preserves ranking inputs and bounds evidence IDs without joining th
  const before=await consolidatedMemories(DB);const after=await recallMemories(DB);
  assert.deepEqual(after.map(x=>x.id),before.map(x=>x.id));
  assert.equal(after.find(x=>x.id===601).evidence_count,40);
- const recall=await load("../src/personal-memory-recall.ts");
+ const recall=await load("../src/memory/personal-memory-recall.ts");
  const ctx={goal:"Visit the bench",activity:"eat fruit",availableActions:[],visibleObjectIds:[],carriedFruits:["amber"],fullness:0};
  assert.deepEqual(recall.selectRelevantMemories(after,ctx).map(x=>x.id),recall.selectRelevantMemories(before,ctx).map(x=>x.id));
  assert.deepEqual(await recallEvidenceIds(DB,601),(await memoryEvidence(DB,601)).slice(0,4).map(x=>x.id));

@@ -1,7 +1,12 @@
+import {
+  buildExperienceContext, consolidatePersonalExperiences, consolidatedMemories, CRITICAL_FULLNESS,
+  eligibleEvent, inspectAndRemember, memoryEvidence, objectMemory, recallEvidenceIds, recallMemories,
+  recentExperiences, recordExperience, saveObjectNote, searchHistoricalMemory, selectRelevantMemories,
+  type VerifiedOutcome,
+} from "./memory";
 import {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,BudgetBlocked,type BudgetEnv} from "./api-budget";
 import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionUpdate} from "./intention-progress";
 import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
-import {searchHistoricalMemory} from "./historical-memory";
 import {navigationContext, travelDestination, objectTravelDestination, JourneyError} from "./navigation";
 import { INITIAL_STATE, fullnessFromHunger, updateEmotions } from "../../shared/world-model/world";
 import {cachedWorldSnapshot,saveWorldSnapshot} from "./world-snapshot-cache";
@@ -11,9 +16,7 @@ import { computePriorityPolicy, priorityBlockReason, type PriorityPolicy } from 
 import { buildActionMenu, decisionResponseFormat, type ActionMenu } from "./action-menu";
 import { buildCapabilityCatalogue } from "./capability-catalogue";
 import {saleableCarriedItems,type ItemKind} from "../../shared/world-model/item-registry";
-import { buildExperienceContext } from "./experience-context";
 import { nextVisitorIntent } from "./visitor-intent";
-import { recordExperience, recentExperiences, type VerifiedOutcome } from "./experience-evaluator";
 import { vendingSnapshot, inspectVending, attemptPurchase, isAdjacentToVending } from "./vending";
 import { validateDecision, type Decision } from "./decision-schema";
 import { curiosityStep, choiceName, recentChoices, verifiedActivityEvidence, noveltyAssessment, type NoveltyEvidence } from "./curiosity";
@@ -22,14 +25,10 @@ import {adjacentToOracle,askOracle,recentOracle,researchOracleQuestion,oracleInv
 import { archiveLatestCompletedDay, latestArchiveKeys, selectedDayArchive, shouldArchiveNow } from "./daily-archive";
 import { gardenSnapshot, takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, adjacent, nearObject, type GardenState } from "./garden";
 import {refreshWildflowers,wildflowerSnapshot,adjacentFlowerPatches,plantableDirections,pickFlowers,plantFlowerSeed,discardWildflower} from "./wildflowers";
-import { inspectAndRemember, saveObjectNote, objectMemory } from "./object-memory";
 import { requestInbox, requestContext, recordCreatorRequest, changeRequestStatus, respondToCreatorRequest } from "./creator-requests";
 import { projectList, createProject, updateProject } from "./projects";
 import { sketchbookSnapshot, sketchbookPage, buySketchbook, beginSketch, drawStrokes, closeSketch, type SketchFilter } from "./sketchbook";
 import { inspectArtwork, ARTWORK_INSPECTION_COST } from "./artwork-inspection";
-import { consolidatedMemories, memoryEvidence, recallMemories, recallEvidenceIds } from "./consolidated-memory";
-import {consolidatePersonalExperiences, eligibleEvent} from "./personal-memory-consolidation";
-import {CRITICAL_FULLNESS,selectRelevantMemories} from "./personal-memory-recall";
 import { startTrace, finishTrace, recentTrace, traced } from "./action-trace";
 import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from "./decision-input-audit";
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
