@@ -280,7 +280,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   return (
     <div className="nimo-map">
       <div className="nimo-map-heading">
-        <span>WORLD 002 · NIMO’S GARDEN</span>
+        <span>WORLD 002 · <span className="garden-map-title">Nimo’s Garden</span></span>
         <span>{SIZE} × {SIZE} · Owner view</span>
       </div>
       <div className="nimo-map-viewport" ref={viewportRef}>
