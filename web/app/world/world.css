@@ -1465,7 +1465,7 @@ main:has(> .world-dashboard){
   .world-dashboard>.world-layout>.world-main>.world-floating-meters{
     position:absolute;
     z-index:9;
-    top:54px;
+    top:18px;
     left:50%;
     right:auto;
     bottom:auto;
@@ -1539,7 +1539,7 @@ main:has(> .world-dashboard){
   .world-dashboard>.world-layout>.world-main>.world-floating-meters{
     position:absolute;
     z-index:9;
-    top:65px;
+    top:18px;
     left:50%;
     transform:translateX(-50%);
     width:min(420px,calc(100% - 28px));
@@ -1561,7 +1561,7 @@ main:has(> .world-dashboard){
 }
 @media (max-width:600px){
   .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    top:57px;
+    top:12px;
     width:min(260px,calc(100% - 72px));
     padding:6px 8px;
     gap:8px;
