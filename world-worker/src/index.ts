@@ -29,7 +29,7 @@ import { sketchbookSnapshot, sketchbookPage, buySketchbook, beginSketch, drawStr
 import { inspectArtwork, ARTWORK_INSPECTION_COST } from "./artwork-inspection";
 import { consolidatedMemories, memoryEvidence } from "./consolidated-memory";
 import {consolidatePersonalExperiences, eligibleEvent} from "./personal-memory-consolidation";
-import {selectRelevantMemories} from "./personal-memory-recall";
+import {CRITICAL_FULLNESS,selectRelevantMemories} from "./personal-memory-recall";
 import { startTrace, finishTrace, recentTrace, traced } from "./action-trace";
 import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from "./decision-input-audit";
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
@@ -318,11 +318,16 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   // Expose a single unambiguous fullness meter to the model; stored D1 hunger remains inverse.
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
+  const criticalNeedsContext=!pendingMessage&&modelEmotions.fullness<=CRITICAL_FULLNESS
+    ? "\nWhen fullness is critically low, consider your carried food and what you learned about it, or a known food source if needed. Stock from an earlier visit is not a guarantee. You can address a need and return to your current intention afterward; the choice remains yours." : "";
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
+    fullness:modelEmotions.fullness,
+    lastSeenFoodSources:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
+      ? [{id:tree.id,fruit:tree.seen_fruit}]:[]),
     needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
     recent:experience.recentEvents.filter(e=>e.action!=="RETRIEVAL_OK").slice(0,2).map(e=>e.content),
   });
@@ -370,7 +375,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
+    {role:"system",content:system+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];

@@ -169,3 +169,47 @@ test("thoughts support reflections and cannot by themselves verify a physical ou
  assert.deepEqual(validatedProposals({memories:[proposal]},events,[]),[proposal]);
  assert.throws(()=>validatedProposals({memories:[{...proposal,kind:"semantic"}]},events,[]),/requires verified evidence/);
 });
+
+test("replay the stuck live prompt: a learned food effect earns one of three recall slots at 0% fullness",async()=>{
+ const {selectRelevantMemories}=await loadTs("../src/personal-memory-recall.ts");
+ const record=(id,subject,statement,category="experience",status="tentative",evidence_count=2)=>
+  ({id,subject,statement,category,status,evidence_count,confidence:.8});
+ const memories=[
+  record(207,"navigation:travel_to_various_natural_objects_confirmed","Travel beside tree_005, rock_001, and shrub_001 was successful."),
+  record(204,"object:tree_003_characteristics_and_location","Travel beside tree_003 is reliably achievable.","object"),
+  record(205,"strategy:avoid_redundant_travel_after_complete_inspection_and_picking_unavailable","Repeating travel is unproductive. Set a fresh nearby nature walk or creative activity."),
+  record(169,"food:amber_fruit_effectiveness_for_fullness_restoration","Eating amber fruit reliably restores fullness significantly, as observed when fullness increased from about 66.21% to 100% after consumption.","food","established"),
+ ];
+ const ctx={goal:"Take a gentle walk and notice a new nearby natural feature.",activity:"travel_to_object",
+  visibleObjectIds:["tree_005","tree_003","rock_001","shrub_001"],availableActions:["travel_to_object","inspect","eat_fruit"],
+  carriedFruits:["amber"],needs:["fullness","hunger"],recent:["TRAVEL OK beside tree_005 and tree_003","Arrived beside shrub_001"],
+  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
+ const normal=selectRelevantMemories(memories,{...ctx,fullness:.6});
+ const critical=selectRelevantMemories(memories,{...ctx,fullness:0});
+ assert.deepEqual(critical.map(m=>m.id),[169,...normal.filter(m=>m.id!==169).slice(0,2).map(m=>m.id)]);
+ assert.equal(critical.length,3);
+ assert.notEqual(normal[0].id,169);
+ assert.equal(selectRelevantMemories(memories,{...ctx,fullness:.15})[0].id,169);
+ assert.deepEqual(selectRelevantMemories(memories,{...ctx,fullness:0},0),[]);
+ assert.equal(ctx.goal,"Take a gentle walk and notice a new nearby natural feature.");
+});
+
+test("food recall uses learned effects, prefers carried food, and falls back to a last-seen source",async()=>{
+ const {criticalFoodRecall}=await loadTs("../src/personal-memory-recall.ts");
+ const m=(id,fruit,statement,status="established",evidence_count=4,confidence=.8)=>
+  ({id,subject:"food:"+fruit,category:"food",statement,status,evidence_count,confidence});
+ const memories=[
+  m(1,"red","Red fruit does not restore fullness."),
+  m(2,"blue","Eating blue fruit raised fullness.","tentative"),
+  m(3,"green","Green fruit restores fullness.","established",0),
+  m(4,"purple","Purple fruit restores fullness."),
+  m(5,"amber","Amber fruit restores fullness.","established",10,.9),
+  m(6,"red","Red fruit lowers fullness."),
+ ];
+ const base={goal:null,activity:null,visibleObjectIds:[],availableActions:[],fullness:0,
+  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
+ assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:["red","blue","green","purple"]})?.id,4);
+ assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:[]})?.id,5);
+ assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:["red","blue","green"],lastSeenFoodSources:[]}),null);
+ assert.equal(criticalFoodRecall(memories,{...base,fullness:.16,carriedFruits:["purple"]}),null);
+});
