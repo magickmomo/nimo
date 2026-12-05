@@ -1,4 +1,4 @@
-import type { ExperienceEvent } from "../experience-context";
+import type { ExperienceEvent } from "../memory";
 export type EventRow = ExperienceEvent;
 
 export async function events(db: D1Database, count = 60) {

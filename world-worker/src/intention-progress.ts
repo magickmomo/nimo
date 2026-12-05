@@ -1,5 +1,5 @@
-import type {ExperienceEvent} from "./experience-context";
-import {eligibleEvent} from "./personal-memory-consolidation";
+import type {ExperienceEvent} from "./memory";
+import {eligibleEvent} from "./memory";
 
 type Status = "failed"|"unchanged"|"observed"|"pending"|"unverified";
 type Attempt = {tick:number;action:string;status:Status;eventId:number|null;outcome:string|null;intentionSince:number|null};

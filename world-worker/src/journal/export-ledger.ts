@@ -4,7 +4,7 @@ import { getWorld } from "../world/read-world";
 import { getPosition } from "../world/position";
 import { autonomousEnabled } from "../world/world-control";
 import { journeySnapshot } from "../journeys";
-import { objectMemory } from "../object-memory";
+import { objectMemory } from "../memory";
 import { sketchbookSnapshot } from "../sketchbook";
 import { foodView, hungerRate } from "../food";
 import { vendingSnapshot } from "../vending";

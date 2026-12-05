@@ -9,7 +9,7 @@ const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 
 test("Oracle research stays in Oracle history instead of personal memory",()=>{
   const oracle=read("../src/oracle.ts");
-  const memory=read("../src/consolidated-memory.ts");
+  const memory=read("../src/memory/consolidated-memory.ts");
   assert.doesNotMatch(oracle,/recordVerifiedMemory\(/);
   assert.match(oracle,/UPDATE oracle_queries SET event_id=\?,memory_id=NULL/);
   assert.match(memory,/m\.category!='knowledge'/);
@@ -64,7 +64,7 @@ test("Atomic personal-memory prune keeps exactly 24, including when reactivating
  const py=`
 import sqlite3,pathlib,sys,re
 root=pathlib.Path(sys.argv[1])
-src=(root/'src/consolidated-memory.ts').read_text()
+src=(root/'src/memory/consolidated-memory.ts').read_text()
 m=re.search('export const pruneOverflowSql='+chr(96)+r'(.+?)'+chr(96)+';',src,re.S)
 assert m,'Cannot find source prune SQL'
 prune=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'24')
@@ -98,7 +98,7 @@ print('24-slot personal memory is bounded and independent from Oracle knowledge'
 test("Reinforced memory survives the 24-slot limit and one burst cannot inflate its strength",()=>{
  const py=`
 import sqlite3,pathlib,sys,re
-src=(pathlib.Path(sys.argv[1])/'src/consolidated-memory.ts').read_text()
+src=(pathlib.Path(sys.argv[1])/'src/memory/consolidated-memory.ts').read_text()
 m=re.search('export const pruneOverflowSql='+chr(96)+r'(.+?)'+chr(96)+';',src,re.S)
 assert m,'Missing prune SQL'
 sql=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'24')

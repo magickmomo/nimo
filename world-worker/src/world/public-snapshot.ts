@@ -7,7 +7,7 @@ import { publicEvents } from "../journal/events";
 import { foodView } from "../food";
 import { gardenSnapshot } from "../garden";
 import { journeySnapshot } from "../journeys";
-import { objectMemory } from "../object-memory";
+import { objectMemory } from "../memory";
 import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
