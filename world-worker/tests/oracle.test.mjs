@@ -27,7 +27,7 @@ test("Oracle source record has no deduplication gate and keeps research out of p
  assert.match(src,/sources_json/);
 });
 test("Oracle 2 by 2 footprint is blocked and can be inspected",()=>{
- const src=read("../../web/lib/world-map.ts");
+ const src=read("../../shared/world-model/world-map.ts");
  assert.match(src,/id:"oracle_001",x:1,y:13,kind:"oracle"/);
  assert.match(src,/p\.x===1\|\|p\.x===2/);
  assert.match(src,/An enormous ancient stone-and-metal monument/);
@@ -139,7 +139,7 @@ test("Oracle has a two-tile speaking area around its 2x2 collision footprint",as
 });
 test("Oracle arrival invitation is optional, once per entry, and visible in the journal",()=>{
  const worker=read("../src/index.ts");
- const world=read("../../web/lib/world.ts");
+ const world=read("../../shared/world-model/world.ts");
  assert.match(world,/oracleNearbyLastDecision\?: boolean/);
  assert.match(worker,/oracleWithinReach&&!world\.state\.oracleNearbyLastDecision&&!pendingMessage/);
  assert.match(worker,/oracleNearbyLastDecision:pendingMessage\?state\.oracleNearbyLastDecision:oracleWithinReach/);
@@ -150,7 +150,7 @@ test("Oracle arrival invitation is optional, once per entry, and visible in the 
 });
 
 test("Oracle proximity glow matches the exact action area and can be switched off",async()=>{
- const mapJs=ts.transpileModule(read("../../web/lib/world-map.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+ const mapJs=ts.transpileModule(read("../../shared/world-model/world-map.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  const map=await import("data:text/javascript;base64,"+Buffer.from(mapJs).toString("base64"));
  for(let x=0;x<16;x++)for(let y=0;y<16;y++){
   const distance=Math.max(1-x,0,x-2)+Math.max(13-y,0,y-14);
@@ -169,7 +169,7 @@ test("Oracle proximity glow matches the exact action area and can be switched of
 
 test("Oracle presence dialogue coexists with voluntary visitor follow-through",()=>{
  const worker=read("../src/index.ts");
- const world=read("../../web/lib/world.ts");
+ const world=read("../../shared/world-model/world.ts");
  const menu=read("../src/action-menu.ts");
  // Entering Oracle grounds is a world event, not a compulsory visitor instruction.
  assert.match(worker,/oracleEncounter=\{withinReach:oracleWithinReach/);

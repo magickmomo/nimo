@@ -22,7 +22,8 @@ test("world export is owner authenticated and reads durable history, not snapsho
   assert.match(route,/Cache-Control":"private, no-store"/);
   assert.match(page,/Export complete log/);
   assert.match(worker,/path === "\/export"/);
+  const ledgerSource=read("../../world-worker/src/journal/export-ledger.ts");
   for(const ledger of ["events","action_trace","world_rewards","object_observations"]) {
-    assert.ok(worker.includes("FROM "+ledger),ledger);
+    assert.ok(ledgerSource.includes("FROM "+ledger),ledger);
   }
 });

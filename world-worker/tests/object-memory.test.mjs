@@ -6,10 +6,10 @@ import ts from "typescript";
 const compile = src => ts.transpileModule(src, {
   compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const mapSource=readFileSync(new URL("../../web/lib/world-map.ts",import.meta.url),"utf8");
+const mapSource=readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8");
 const mapUri="data:text/javascript;base64,"+Buffer.from(compile(mapSource)).toString("base64");
 const source=readFileSync(new URL("../src/object-memory.ts",import.meta.url),"utf8")
-  .replace('from "../../web/lib/world-map"',`from "${mapUri}"`);
+  .replace('from "../../shared/world-model/world-map"',`from "${mapUri}"`);
 const {compareObservations}=await import("data:text/javascript;base64,"+Buffer.from(compile(source)).toString("base64"));
 
 test("first inspection is explicitly first rather than changed",()=>{

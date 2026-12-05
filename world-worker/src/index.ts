@@ -1,17 +1,17 @@
 import {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,BudgetBlocked,type BudgetEnv} from "./api-budget";
-import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionProgress,type IntentionUpdate} from "./intention-progress";
+import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionUpdate} from "./intention-progress";
 import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
 import {searchHistoricalMemory} from "./historical-memory";
 import {navigationContext, travelDestination, objectTravelDestination, JourneyError} from "./navigation";
-import { INITIAL_STATE, fullnessFromHunger, updateEmotions, type WorldState as BaseWorldState } from "../../web/lib/world";
+import { INITIAL_STATE, fullnessFromHunger, updateEmotions } from "../../shared/world-model/world";
 import {cachedWorldSnapshot,saveWorldSnapshot} from "./world-snapshot-cache";
 import { hungerRate, setHungerRate, validHungerRate, refreshFood, foodView, inspectFruit, pickFruit, eatFruit, discardFruit } from "./food";
 import { REWARD_POINTS, inspectScore, applyRewards, recordReward, pendingRewards, totalRewards } from "./rewards";
 import { computePriorityPolicy, priorityBlockReason, type PriorityPolicy } from "./priority-policy";
 import { buildActionMenu, decisionResponseFormat, type ActionMenu } from "./action-menu";
 import { buildCapabilityCatalogue } from "./capability-catalogue";
-import {saleableCarriedItems,type ItemKind} from "../../web/lib/item-registry";
-import { buildExperienceContext, type ExperienceEvent } from "./experience-context";
+import {saleableCarriedItems,type ItemKind} from "../../shared/world-model/item-registry";
+import { buildExperienceContext } from "./experience-context";
 import { nextVisitorIntent } from "./visitor-intent";
 import { recordExperience, recentExperiences, type VerifiedOutcome } from "./experience-evaluator";
 import { vendingSnapshot, inspectVending, attemptPurchase, isAdjacentToVending } from "./vending";
@@ -33,9 +33,18 @@ import {CRITICAL_FULLNESS,selectRelevantMemories} from "./personal-memory-recall
 import { startTrace, finishTrace, recentTrace, traced } from "./action-trace";
 import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from "./decision-input-audit";
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
-import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, WORLD_OBJECTS, type Point, type Direction } from "../../web/lib/world-map";
+import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, WORLD_OBJECTS, type Point, type Direction } from "../../shared/world-model/world-map";
 
-type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress};
+import { events, publicEvents, journalPage, type EventRow } from "./journal/events";
+import { exportLedger } from "./journal/export-ledger";
+import { documents, writeDocument, type DocumentRow } from "./workspace/documents";
+import { AVAILABLE_TOOLS } from "./world/available-tools";
+import { environmentMemory, decisionEnvironmentMemory } from "./world/environment-memory";
+import { getPosition } from "./world/position";
+import { publicWorldSnapshot } from "./world/public-snapshot";
+import { getWorld, type WorldState } from "./world/read-world";
+import { autonomousEnabled, manualAutonomousEnabled, syncScheduledRest } from "./world/world-control";
+
 type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   AGENT_INBOX?: KVNamespace;
@@ -51,24 +60,14 @@ type Env = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   WORLD_INTERNAL_SECRET: string;
 };
-type EventRow = ExperienceEvent;
 type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type BudgetPause = {startedAt:string;retryAt:string;status:"exhausted"|"paced"|"stopped"};
 type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
 function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
-type WorldRow = { id: number; state: string; next_tick: string };
-// Capabilities belong to the Worker, independently of persisted AI state.
-const AVAILABLE_TOOLS = ["rest","ask_oracle","write_document", "travel_to", "inspect", "remember_object", "pick_fruit", "pick_flowers", "plant_wildflower_seed", "discard_wildflower", "eat_fruit", "discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","inspect_artwork","expand_world"];
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const DECISION_INTERVAL_MS = 30_000; // At most two decisions per minute while idle.
 const DECISION_CLAIM_LEASE_MS = 120_000; // Prevent overlapping model calls; recover if a Worker dies.
-type DocumentRow = { path: string; content: string; revision: number; updated_at: string };
-async function getPosition(db: D1Database): Promise<Point> {
-  const position = await db.prepare("SELECT x,y FROM world_position WHERE id=1").first<Point>();
-  if (!position) throw new Error("World position missing: run migration 004_world_position.sql");
-  return position;
-}
 async function move(db: D1Database, direction: Direction) {
   const from = await getPosition(db);
   const to = destination(from, direction);
@@ -83,27 +82,6 @@ async function move(db: D1Database, direction: Direction) {
   await recordVisit(db, to);
   return to;
 }
-type VisitedRow = Point & { visit_count: number; first_visited: string; last_visited: string };
-type InspectedRow = Point & { kind: string; description: string; inspection_count: number; last_inspected: string };
-async function environmentMemory(db: D1Database) {
-  const [visits, inspections, seen] = await Promise.all([
-    db.prepare("SELECT x,y,visit_count,first_visited,last_visited FROM world_visited ORDER BY first_visited ASC").all<VisitedRow>(),
-    db.prepare("SELECT x,y,kind,description,inspection_count,last_inspected FROM world_inspected ORDER BY last_inspected DESC").all<InspectedRow>(),
-    db.prepare("SELECT x,y FROM world_seen ORDER BY first_seen ASC").all<Point>(),
-  ]);
-  return { visited: visits.results, inspected: inspections.results, seen: seen.results };
-}
-// Compact decisions need sightings only at object coordinates for the action
-// menu; terrain, visibility and travel use the live map, not the visit log.
-async function decisionEnvironmentMemory(db:D1Database,compact:boolean){
-  if(!compact)return environmentMemory(db);
-  const coordinates=WORLD_OBJECTS.map(({x,y})=>({x,y}));
-  const seen=await db.prepare(`SELECT o.value ->> '$.x' AS x,o.value ->> '$.y' AS y
-    FROM json_each(?) o WHERE EXISTS(SELECT 1 FROM world_seen s
-      WHERE s.x=o.value ->> '$.x' AND s.y=o.value ->> '$.y')`)
-    .bind(JSON.stringify(coordinates)).all<Point>();
-  return {seen:seen.results,visited:[],inspected:[]};
-}
 async function recordVisit(db: D1Database, point: Point) {
   await db.prepare(`INSERT INTO world_visited(x,y,visit_count) VALUES(?,?,1)
     ON CONFLICT(x,y) DO UPDATE SET visit_count=world_visited.visit_count+1,
@@ -117,153 +95,6 @@ async function inspectObject(db: D1Database, direction: Direction) {
   return inspectAndRemember(db, object);
 }
 
-const MAX_DOCS = 100;
-const MAX_DOC_CHARS = 2000;
-async function documents(db: D1Database): Promise<DocumentRow[]> {
-  const r = await db.prepare("SELECT path,content,revision,updated_at FROM documents ORDER BY path LIMIT ?")
-    .bind(MAX_DOCS).all<DocumentRow>();
-  return r.results;
-}
-// A virtual directory: D1 rows, never host filesystem access.
-async function writeDocument(db: D1Database, input: { path: string; content: string }) {
-  if (typeof input.path !== "string" || !/^[a-z0-9][a-z0-9_-]{0,39}\.txt$/.test(input.path))
-    throw new Error("Path must be a simple lowercase .txt filename (no directories)");
-  if (typeof input.content !== "string" || input.content.length < 1 || input.content.length > MAX_DOC_CHARS)
-    throw new Error("Document must contain 1-2000 characters");
-  const existing = await db.prepare("SELECT path FROM documents WHERE path=?").bind(input.path).first();
-  if (!existing) {
-    const count = await db.prepare("SELECT count(*) AS n FROM documents").first<{n:number}>();
-    if ((count?.n ?? 0) >= MAX_DOCS) throw new Error("Workspace is full (100 documents)");
-  }
-  await db.prepare(`INSERT INTO documents(path,content,revision) VALUES(?,?,1)
-    ON CONFLICT(path) DO UPDATE SET content=excluded.content, revision=documents.revision+1,
-    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')`).bind(input.path,input.content).run();
-  const saved = await db.prepare("SELECT path,revision FROM documents WHERE path=?")
-    .bind(input.path).first<{path:string;revision:number}>();
-  if (!saved) throw new Error("Document could not be verified after saving");
-  return saved;
-}
-
-// Control lives outside the AI-editable personality state.
-async function manualAutonomousEnabled(db: D1Database): Promise<boolean> {
-  const row = await db.prepare("SELECT autonomous_enabled FROM world_control WHERE id=1")
-    .first<{ autonomous_enabled: number }>();
-  if (!row) throw new Error("World control missing. Run the sleep-toggle migration.");
-  return row.autonomous_enabled === 1;
-}
-async function autonomousEnabled(db: D1Database): Promise<boolean> {
-  return !scheduledAsleep(new Date()) && await manualAutonomousEnabled(db);
-}
-// Manual sleep is an independent owner override. The 22:00–06:00 UK schedule
-// pauses journeys without changing the stored owner setting.
-async function syncScheduledRest(db:D1Database,now:Date) {
-  const ownerEnabled=await manualAutonomousEnabled(db);
-  const rest=scheduledAsleep(now);
-  const journey=await journeyRow(db);
-  if((rest || !ownerEnabled) && journey.status==="travelling")await pauseJourney(db,now);
-  else if(!rest && ownerEnabled && journey.status==="paused")await resumeJourney(db,now);
-}
-
-
-async function events(db: D1Database, count = 60) {
-  const r = await db.prepare("SELECT id,created_at,kind,content,action FROM events ORDER BY id DESC LIMIT ?")
-    .bind(count).all<EventRow>();
-  return r.results;
-}
-/** Dashboard journal omits private conversations. The private Messages route
- * and model context keep the complete records in D1. */
-async function publicEvents(db:D1Database,count=60) {
-  const result=await db.prepare(`SELECT id,created_at,kind,content,action FROM events INDEXED BY events_latest
-    WHERE (kind IN ('thought','tool','belief','identity') OR (kind='world' AND action='ORACLE_WHISPER') OR (kind='system' AND action IN ('WAKE','SLEEP'))) AND (action IS NULL OR action <> 'REQUEST')
-    ORDER BY id DESC LIMIT ?`).bind(count).all<EventRow>();
-  return result.results;
-}
-/** On-demand journal pagination. Keep private conversation events in Messages.
- * Stable keyset cursor avoids slow OFFSET scans and prevents duplicate rows.
- * The cutoff is anchored to the first page so paging doesn't drift.
- */
-async function journalPage(db:D1Database,window:string,before:number|null,until:string) {
-  const seconds:Record<string,number>={"1h":3600,"6h":21600,"24h":86400,"all":0};
-  if(!(window in seconds))throw new Error("Invalid journal window");
-  const limit=60;
-  const since=seconds[window] ? new Date(Date.parse(until)-seconds[window]*1000).toISOString() : null;
-  const predicates=[
-    "(kind IN ('thought','tool','belief','identity') OR (kind='world' AND action='ORACLE_WHISPER') OR (kind='system' AND action IN ('WAKE','SLEEP'))) AND (action IS NULL OR action <> 'REQUEST')",
-    "created_at <= ?",
-  ];
-  const bindings:(string|number)[]=[until];
-  if(since){predicates.push("created_at >= ?");bindings.push(since);}
-  if(before!==null){predicates.push("id < ?");bindings.push(before);}
-  // A bounded window should seek by time first. Keep the ID index for the
-  // unbounded view, and preserve the existing ID ordering and cursor in both.
-  const journalIndex=since ? "events_public_created_at" : "events_latest";
-  const rows=await db.prepare(
-    `SELECT id,created_at,kind,content,action FROM events INDEXED BY ${journalIndex}
-      WHERE ${predicates.join(" AND ")} ORDER BY id DESC LIMIT ?`
-  ).bind(...bindings,limit+1).all<EventRow>();
-  const entries=rows.results.slice(0,limit);
-  return {events:entries,hasMore:rows.results.length>limit,
-    nextCursor:entries.length?entries[entries.length-1].id:null,until,window};
-}
-// Owner-only historical export. Snapshot polling stays small; this is a deliberate,
-// on-demand read of the complete retained ledgers (up to 10,000 rows per table).
-async function exportLedger(db:D1Database, model:string) {
-  const MAX_ROWS=10000;
-  const ledgers=[
-    ["events","SELECT id,created_at,kind,content,action FROM events ORDER BY id ASC LIMIT ?"],
-    ["actionTrace","SELECT id,started_at,finished_at,kind,status,detail,result,metadata FROM action_trace ORDER BY id ASC LIMIT ?"],
-    ["rewards","SELECT id,created_at,action,points,detail FROM world_rewards ORDER BY id ASC LIMIT ?"],
-    ["objectObservations","SELECT id,object_id,observed_at,properties_json,comparison,changed_properties FROM object_observations ORDER BY id ASC LIMIT ?"],
-    ["experienceEvaluations","SELECT id,source_key,event_id,created_at,action,subject,repetition,learning,surprise,progress,evidence FROM experience_evaluations ORDER BY id ASC LIMIT ?"],
-    ["vendingAttempts","SELECT id,source_key,created_at,item_id,price,coins_at_attempt,success,message FROM vending_attempts ORDER BY id ASC LIMIT ?"],
-    ["sketches","SELECT id,title,intention,status,strokes_json,stroke_count,created_at,updated_at,finished_at FROM nimo_sketches ORDER BY id ASC LIMIT ?"],
-  ] as const;
-  const tables=await Promise.all(ledgers.map(async ([name,sql])=>{
-    const result=await db.prepare(sql).bind(MAX_ROWS+1).all<Record<string,unknown>>();
-    const truncated=result.results.length>MAX_ROWS;
-    return {name,rows:result.results.slice(0,MAX_ROWS),truncated};
-  }));
-  const [world,position,journey,control,workspace,memory,objects]=await Promise.all([
-    getWorld(db),getPosition(db),journeySnapshot(db),autonomousEnabled(db),
-    documents(db),environmentMemory(db),objectMemory(db),
-  ]);
-  const result:Record<string,unknown>={
-    format:"nimo-world-001-export-v1",exportedAt:new Date().toISOString(),model,
-    world,position,journey,autonomousEnabled:control,
-    documents:workspace,environmentMemory:memory,objects,sketchbook:await sketchbookSnapshot(db,true),food:await foodView(db),hungerRate:await hungerRate(db),vending:await vendingSnapshot(db),wildflowers:await wildflowerSnapshot(db),
-    truncatedTables:tables.filter(t=>t.truncated).map(t=>t.name),
-  };
-  for(const table of tables) result[table.name]=table.rows.map(row=>{
-    if(table.name==="actionTrace" && typeof row.metadata==="string") {
-      try {return {...row,metadata:JSON.parse(row.metadata)}}catch{return row}
-    }
-    if(table.name==="objectObservations") {
-      const convert=(key:"properties_json"|"changed_properties")=>{
-        try {return JSON.parse(String(row[key]))}catch{return row[key]}
-      };
-      return {...row,properties:convert("properties_json"),changedProperties:convert("changed_properties")};
-    }
-    return row;
-  });
-  // Aggregate from already-exported action traces: no extra D1 queries or writes.
-  const traces=result.actionTrace as {kind?:string;metadata?:{model?:string;usage?:{input_tokens?:number;cached_input_tokens?:number;output_tokens?:number}}}[];
-  const calls=traces.filter(t=>t.kind==="decide"&&t.metadata?.usage);
-  const totals={calls:calls.length,input_tokens:0,cached_input_tokens:0,output_tokens:0,by_model:{} as Record<string,{calls:number;input_tokens:number;cached_input_tokens:number;output_tokens:number}>};
-  for(const t of calls){
-    const usage=t.metadata!.usage!;
-    const model=t.metadata!.model||"unknown";
-    const bucket=totals.by_model[model]??={calls:0,input_tokens:0,cached_input_tokens:0,output_tokens:0};
-    bucket.calls++;
-    totals.input_tokens+=usage.input_tokens??0;
-    totals.cached_input_tokens+=usage.cached_input_tokens??0;
-    totals.output_tokens+=usage.output_tokens??0;
-    bucket.input_tokens+=usage.input_tokens??0;
-    bucket.cached_input_tokens+=usage.cached_input_tokens??0;
-    bucket.output_tokens+=usage.output_tokens??0;
-  }
-  result.aiUsage={...totals,scope:"retained decision traces only",partial:tables.some(t=>t.name==="actionTrace"&&t.truncated)};
-  return result;
-}
 // A visitor message remains pending until a verified reply is journalled.
 async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMessage | null> {
   return db.prepare(`SELECT v.id,v.created_at,v.content FROM events v
@@ -275,15 +106,6 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-async function getWorld(db: D1Database): Promise<{ state: WorldState; next_tick: string }> {
-  const row = await db.prepare("SELECT id,state,next_tick FROM world WHERE id = 1").first<WorldRow>();
-  if (!row) throw new Error("World not initialised. Run migrations.");
-  const state = JSON.parse(row.state) as WorldState;
-  delete (state as WorldState & {beliefs?:unknown}).beliefs;
-  // Older D1 worlds lack hunger; preserve existing energy, happiness and boredom.
-  state.emotions = updateEmotions(state.emotions, 0, new Date().getUTCHours());
-  return { state, next_tick: row.next_tick };
-}
 async function log(db: D1Database, kind: string, content: string, action: string | null = null):Promise<number> {
   const row=await db.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?) RETURNING id")
     .bind(kind, content.slice(0, 3000), action).first<{id:number}>();
@@ -1146,20 +968,6 @@ async function agentGateway(request: Request, env: Env, path: string): Promise<R
 }
 
 /** Single public projection used by live responses and R2 offline copies. */
-async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown):Promise<Record<string,unknown>> {
-  const world=await getWorld(db);
-  world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
-  return {
-    world,events:await publicEvents(db),position:await getPosition(db),
-    journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),
-    objects:await objectMemory(db),food:await foodView(db),
-    vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
-    wildflowers:await wildflowerSnapshot(db),
-    autonomousEnabled:await autonomousEnabled(db),
-    manualAutonomousEnabled:await manualAutonomousEnabled(db),
-    scheduledAsleep:scheduledAsleep(new Date()),
-  };
-}
 async function offlineWorldSnapshot(env:Env):Promise<Response> {
   const cached=await cachedWorldSnapshot(env.ARCHIVES);
   if(!cached)return json({error:"World database unavailable and no saved snapshot exists yet"},503);

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 
-const source = readFileSync(new URL("../../web/lib/world.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../shared/world-model/world.ts", import.meta.url), "utf8");
 const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const { INITIAL_STATE, updateEmotions, fullnessFromHunger, rewardNovelty, eatFood } =
   await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));

@@ -1,6 +1,6 @@
 import type { ActionMenu } from "./action-menu";
 import type { GardenState } from "./garden";
-import {ITEM_REGISTRY,isSaleableItem} from "../../web/lib/item-registry";
+import {ITEM_REGISTRY,isSaleableItem} from "../../shared/world-model/item-registry";
 
 /** Stable world mechanics, separate from the location-specific executable menu.
  * These are prerequisites and observations, NOT a plan or permission to call tools.
