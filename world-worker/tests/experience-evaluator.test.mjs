@@ -30,13 +30,15 @@ test("experience telemetry is persisted idempotently without touching motivation
   assert.doesNotMatch(evalCode,/updateEmotions/);
 });
 test("experience telemetry remains accessible in the Worker, but not the simplified main dashboard",()=>{
-  const ui=read("../../web/app/world/page.tsx");
+  const dashboardSources=["page.tsx","use-world-snapshot.ts","world-stage.tsx","world-panel-controls.tsx","world-details-drawer.tsx","world-journal-panel.tsx"]
+  .map(name=>read("../../web/app/world/"+name)).join("\n");
+  const journal=read("../../web/app/world/world-journal-panel.tsx");
   assert.match(routerSource,/path === "\/experience"/);
-  assert.doesNotMatch(ui,/Observation-only: verified outcomes, not rewards/);
-  assert.doesNotMatch(ui,/\/api\/world\/experience/);
-  assert.match(ui,/Export log/);
-  assert.match(ui,/aria-label="Export journal"/);
-  assert.match(ui,/if\(action==="log"\) void exportWorld\(\)/);
+  assert.doesNotMatch(dashboardSources,/Observation-only: verified outcomes, not rewards/);
+  assert.doesNotMatch(dashboardSources,/\/api\/world\/experience/);
+  assert.match(journal,/Export log/);
+  assert.match(journal,/aria-label="Export journal"/);
+  assert.match(journal,/if\(action==="log"\) void exportWorld\(\)/);
 });
 
 const js=ts.transpileModule(evalCode,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;

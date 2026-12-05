@@ -2,15 +2,14 @@
 
 The world is the website's primary experience. The homepage `/` redirects to `/world`. This document contains historical implementation notes; early sections describe earlier versions and may no longer match the current UI. The independent legacy companion, poetry and art studio website pages have been removed. The ESP32 queue remains pending a hardware-dependency audit.
 
-## Architecture — no Supabase
-- `web/app/world/page.tsx`: read-only world dashboard and owner-token message form.
-- `web/app/api/world`: server-side proxy to the World Worker (read-only).
-- `web/app/api/world/message`: owner-authenticated proxy for messages.
-- `world-worker/src/index.ts`: independently scheduled autonomous decision loop + persistence.
-- `world-worker/schema.sql`: Cloudflare D1 (SQLite) schema.
-- `web/lib/world.ts`: initial seed prompt, state and mood calculations ported from firmware.
+## Current entry points
+- `web/app/world/page.tsx` composes the dashboard. Map and camera are in `world-stage.tsx` and `use-world-camera.ts`; polling and journal pagination have separate modules.
+- `web/app/api/world/` is the server-side Worker proxy; owner actions require a verified session.
+- `world-worker/src/index.ts` wires the Worker, `scheduled.ts` owns cron, and `http/world-router.ts` handles requests.
+- `world-worker/src/turn/tick.ts` coordinates a turn, while `decision/decide.ts` and `turn/execute-action.ts` own the model request and action execution.
+- `shared/world-model/` owns the reusable layout-driven map; the Worker keeps its hidden gameplay effects server-side.
 
-The Cloudflare Worker uses a cron trigger each minute. It uses the current world state and last 20 journal events to ask an LLM what to do. A bounded, timestamped public monologue, optional belief, goal and identity update are saved. No avatar or external tools. The tool registry starts empty.
+The sections below describe earlier iterations. For active deployments start with [the Worker deployment guide](../world-worker/DEPLOY_FROM_GITHUB.md).
 
 ## Setup
 1. Create a free [Cloudflare account](https://dash.cloudflare.com/) if needed. In a terminal, from the repo's `world-worker` directory, run `npm install`, then `npx wrangler login`.
