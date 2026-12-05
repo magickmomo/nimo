@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
-import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, visibleTiles, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
+import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 const HW = 29;
 const HH = 16;
@@ -10,6 +10,11 @@ const ORIGIN_X = SIZE * HW + 20;
 const ORIGIN_Y = 80;
 const BASE_WIDTH = SIZE * HW * 2 + 40;
 const BASE_HEIGHT = SIZE * HH * 2 + 120;
+const OVERVIEW_ZOOM = 1;
+const FOLLOW_FRAME_HEIGHT = 185;
+const OVERVIEW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95,2.45,3.1,4,5];
+const FOLLOW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95];
+const nook = objects.find(object=>object.id==="garden_nook_001");
 // Stable, coordinate-derived texture variation. No changing textures on refresh.
 const noise = (x: number, y: number, seed = 0) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
@@ -175,8 +180,21 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     return()=>{document.removeEventListener("keydown",close);document.removeEventListener("pointerdown",outside);};
   },[inventoryOpen]);
   const [clock, setClock] = useState(() => Date.now());
-  const [zoom, setZoom] = useState(1.3);
-  const [follow, setFollow] = useState(true);
+  const [zoom, setZoom] = useState(OVERVIEW_ZOOM);
+  const [follow, setFollow] = useState(false);
+  const [viewportSize,setViewportSize]=useState({width:BASE_WIDTH,height:BASE_HEIGHT});
+  useLayoutEffect(()=>{
+    const viewport=viewportRef.current;
+    if(!viewport)return;
+    const measure=()=>{
+      const {width,height}=viewport.getBoundingClientRect();
+      if(width>0&&height>0)setViewportSize(old=>old.width===width&&old.height===height?old:{width,height});
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(viewport);
+    return ()=>observer.disconnect();
+  },[]);
   const [showGrid, setShowGrid] = useState(false);
   const [reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
@@ -233,12 +251,17 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const current=frame.position;
   const route=journey?.path??[];
   const oracleActive = withinOracleInteractionArea(current);
-  const focalPoint = project(current);
-  const viewWidth = BASE_WIDTH / zoom;
-  const viewHeight = BASE_HEIGHT / zoom;
-  // Follow Nimo's displayed walking position, not just his last persisted tile.
-  const viewX = follow ? focalPoint.x - viewWidth / 2 : (BASE_WIDTH - viewWidth) / 2;
-  const viewY = follow ? focalPoint.y - viewHeight * .55 : (BASE_HEIGHT - viewHeight) / 2;
+  // Follow the drawn character, including the interpolated journey and bench pose.
+  const focalPoint=project(seated&&nook?nook:current);
+  const {width,height}=viewportSize;
+  const scale=(follow?Math.min(width,height)/FOLLOW_FRAME_HEIGHT:Math.min(width/BASE_WIDTH,height/BASE_HEIGHT))*zoom;
+  const viewWidth=width/scale,viewHeight=height/scale;
+  const viewX=(follow?focalPoint.x:BASE_WIDTH/2)-viewWidth/2;
+  const viewY=(follow?focalPoint.y-(seated?28:17):BASE_HEIGHT/2)-viewHeight/2;
+  const stops=follow?FOLLOW_STOPS:OVERVIEW_STOPS;
+  const zoomIndex=stops.indexOf(zoom);
+  const resetCamera=()=>{setFollow(false);setZoom(OVERVIEW_ZOOM);};
+  const toggleFollow=()=>{setFollow(!follow);setZoom(OVERVIEW_ZOOM);};
   useLayoutEffect(()=>{
     if(!inventoryOpen)return;
     const place=()=>{
@@ -262,10 +285,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     return()=>observer.disconnect();
   },[inventoryOpen,focalPoint.x,focalPoint.y,viewX,viewY,viewWidth,viewHeight]);
   const visitedKeys = new Set(visited.map(p => `${p.x}:${p.y}`));
-  const remembered = new Set(seenTiles.map(p => `${p.x}:${p.y}`));
-  const inSight = new Set(visibleTiles({x:Math.round(current.x),y:Math.round(current.y)}).map(p=>`${p.x}:${p.y}`));
-  // Owner view: show every world object. Nimo still receives only Worker perception
-  // and his own remembered discoveries; this display does not mutate either.
+  // Seeing a tile on the full grid does not mean it has been inspected.
   const flowerSprites=(flowers??[
     {id:"wildflowers_001",x:13,y:11,blooms:3},
     {id:"wildflowers_002",x:2,y:8,blooms:2},
@@ -292,32 +312,27 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const p = project(tile);
           const tileKey = `${tile.x}:${tile.y}`;
           const hasVisited = visitedKeys.has(tileKey);
-          const isVisible = inSight.has(tileKey);
-          const wasSeen = remembered.has(tileKey);
           const points = `0,-${HH} ${HW},0 0,${HH} -${HW},0`;
           const variation = noise(tile.x, tile.y);
           const detail = noise(tile.x, tile.y, 3);
-          const grass = isVisible
-            ? ["#a9c98a", "#adc98c", "#b6cd91", "#a5c587", "#b0ca8c"][Math.floor(variation * 5)]
-            : wasSeen ? ["#638675", "#668b78", "#6c8d79"][Math.floor(variation * 3)]
-              : ["#486d5e", "#4e7161", "#527464"][Math.floor(variation * 3)];
+          const grass = ["#a9c98a", "#adc98c", "#b6cd91", "#a5c587", "#b0ca8c"][Math.floor(variation * 5)];
           return (
             <g key={`tile-${tile.x}-${tile.y}`} transform={`translate(${p.x} ${p.y})`}>
               <polygon points={points}
                 fill={grass}
-                stroke={showGrid ? (isVisible ? "#e2d19c" : "#779485") : "none"} strokeWidth={showGrid ? 1 : 0} />
+                stroke={showGrid ? "#e2d19c" : "none"} strokeWidth={showGrid ? 1 : 0} />
               <path d={detail > .5 ? "M-17 0 l4 -3 m17 11 l3 -4 m7 -10 l4 -3" : "M-11 -5 l3 -4 m14 9 l3 -4 m-6 12 l2 -3"}
-                stroke={isVisible ? "#648f5d" : "#759884"} strokeWidth="1.15" strokeLinecap="round" fill="none" opacity={isVisible ? .52 : .24}/>
-              {variation > .66 && <g opacity={isVisible ? .42 : .18}>
+                stroke="#648f5d" strokeWidth="1.15" strokeLinecap="round" fill="none" opacity=".52"/>
+              {variation > .66 && <g opacity=".42">
                 <circle cx={-9 + detail * 12} cy={-2} r="1.5" fill="#d9d6a0"/>
                 <circle cx={8 - detail * 7} cy={5} r="1" fill="#e9d8b2"/>
               </g>}
-              {detail > .78 && <path d="M-3 -3 l-3 -4 m3 4 l3 -5 M12 3 l-2 -4 m2 4 l3 -4" fill="none" stroke={isVisible ? "#508957" : "#527962"} strokeWidth="1.1" opacity=".5"/>}
+              {detail > .78 && <path d="M-3 -3 l-3 -4 m3 4 l3 -5 M12 3 l-2 -4 m2 4 l3 -4" fill="none" stroke="#508957" strokeWidth="1.1" opacity=".5"/>}
               {oracleActive && withinOracleInteractionArea(tile) && (
                 <polygon points={points} className="nimo-oracle-ground-glow"
                   fill="#8de4d2" stroke="#a0f7e7" strokeWidth="1.3" aria-hidden="true"/>
               )}
-              <title>{`Column ${tile.x + 1}, row ${tile.y + 1} · ${isVisible ? "currently in Nimo’s field of view" : wasSeen ? "outside view; previously seen by Nimo" : "outside view; not yet seen by Nimo"}${hasVisited ? " · visited" : ""}`}</title>
+              <title>{`Column ${tile.x + 1}, row ${tile.y + 1}${hasVisited ? " · visited" : ""}`}</title>
             </g>
           );
         })}
@@ -331,14 +346,14 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         {sprites.map(sprite => {
           const p = project(sprite);
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
-          const selectable=sprite.kind!=="wildflowers"&&(remembered.has(`${sprite.x}:${sprite.y}`)||inSight.has(`${sprite.x}:${sprite.y}`));
+          const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View Nimo’s memory of":"Undiscovered"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
             onClick={inventoryTrigger||selectable?activate:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
@@ -346,7 +361,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
-              <title>{remembered.has(`${sprite.x}:${sprite.y}`) || inSight.has(`${sprite.x}:${sprite.y}`) ? `Inspect Nimo’s saved memory for ${sprite.id}` : `${sprite.id} · visible to you, not yet discovered by Nimo`}</title>
+              <title>{`View details for ${sprite.id}`}</title>
             </>}
           </g>;
         })}
@@ -370,23 +385,21 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             <div className="nimo-action-toast-description">{sleeping?"Sleeping":"Idle / between actions"}</div>
           </div>}
         </div>}
-      <div className="nimo-map-bottom-bar">
-        <div className="nimo-map-controls" aria-label="World camera controls">
-        <button type="button" onClick={() => setZoom(value => Math.max(1, Math.round((value - .1) * 10) / 10))} disabled={zoom <= 1} aria-label="Zoom out">−</button>
-        <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <button type="button" onClick={() => setZoom(value => Math.min(1.8, Math.round((value + .1) * 10) / 10))} disabled={zoom >= 1.8} aria-label="Zoom in">+</button>
-        <button type="button" aria-pressed={follow} onClick={() => setFollow(value => !value)}>{follow ? "Following Nimo" : "Follow Nimo"}</button>
-        <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>
-        <button type="button" onClick={() => { setZoom(1.3); setFollow(true); }}>Reset view</button>
-        </div>
-      </div>
-      </div>
-      <div className="nimo-map-legend" aria-label="Map visibility legend"><span><i className="nimo-map-key nimo-map-key-sight" /> Bright tiles: Nimo’s current 9×9 vision</span><span><i className="nimo-map-key nimo-map-key-outside" /> Muted tiles: outside his vision (objects visible to you)</span></div>
-      <div className="nimo-map-footer">
+      <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
+         <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
+         <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>
+         <button type="button" onClick={resetCamera}>Reset view</button>
+       </div>
+       <div className="nimo-map-controls nimo-map-zoom" role="group" aria-label="Map zoom">
+         <button type="button" onClick={() => setZoom(stops[zoomIndex+1])} disabled={zoomIndex>=stops.length-1} aria-label="Zoom in">+</button>
+         <button type="button" onClick={() => setZoom(stops[zoomIndex-1])} disabled={zoomIndex<=0} aria-label="Zoom out">−</button>
+       </div>
+       </div>
+       <div className="nimo-map-footer">
         <span><strong>Nimo</strong> · {moving ?
           `${journey?.status === "paused" ? "Paused" : "Walking"} toward tile (${route[route.length-1].x+1}, ${route[route.length-1].y+1})` :
           `tile (${authoritative.x+1}, ${authoritative.y+1})`}</span>
-        <span className="nimo-map-preview">{visited.length} visited · {seenTiles.length} remembered as seen · {inspected.length} inspected</span>
+        <span className="nimo-map-preview">{visited.length} visited · {seenTiles.length} recorded sightings · {inspected.length} inspected</span>
       </div>
       {inspected.length > 0 && (
         <details className="nimo-map-discoveries">
