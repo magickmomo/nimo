@@ -10,7 +10,7 @@ const moduleSource=load("../src/vending.ts").replace('from "../../shared/world-m
 const executable=ts.transpileModule(moduleSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 // The vending catalogue now shares the item registry runtime values.
 const vending=await import("data:text/javascript;base64,"+Buffer.from(executable).toString("base64"));
-const worldMap=load("../../shared/world-model/world-map.ts");
+const worldMap=load("../../shared/world-model/live-garden-layout.ts");
 const index=load("../src/index.ts");
 const schema=load("../schema.sql");
 const actionMenu=load("../src/action-menu.ts");

@@ -1,8 +1,10 @@
 import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
 import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
-export const GARDEN_GROW_MS = 5 * 60 * 1000;
-export const INVENTORY_CAPACITY = 9;
+import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
+
+export const GARDEN_GROW_MS = LIVE_GARDEN_RULES.cropGrowthMs;
+export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
 export type GardenKind = "seed_packet" | "watering_can" | "crop";
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null};

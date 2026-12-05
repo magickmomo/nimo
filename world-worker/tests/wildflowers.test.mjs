@@ -1,3 +1,4 @@
+import { importTypeScript } from "./import-typescript.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
@@ -24,9 +25,7 @@ test("five seeded patches are well-spaced and avoid solid world objects",async()
  assert.equal(matches.length,5,"D1 migration should create five patches");
  const positions=matches.map(m=>({x:Number(m[1]),y:Number(m[2]),blooms:Number(m[3])}));
  assert.deepEqual(positions[0],{x:13,y:11,blooms:3});
- const mapSource=readFileSync(new URL("../../shared/world-model/world-map.ts",import.meta.url),"utf8");
- const worldJs=ts.transpileModule(mapSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- const map=await import("data:text/javascript;base64,"+Buffer.from(worldJs).toString("base64"));
+ const map=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
  for(const p of positions)assert.equal(map.isWalkable(p),true,"Patch must not occupy an existing obstacle");
  for(let a=0;a<positions.length;a++)for(let b=a+1;b<positions.length;b++)
   assert.ok(Math.abs(positions[a].x-positions[b].x)+Math.abs(positions[a].y-positions[b].y)>=4,"Patches need breathing room");

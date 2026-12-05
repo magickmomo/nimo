@@ -1,3 +1,4 @@
+import { importTypeScript } from "./import-typescript.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -27,11 +28,13 @@ test("Oracle source record has no deduplication gate and keeps research out of p
  assert.match(src,/url_citation/);
  assert.match(src,/sources_json/);
 });
-test("Oracle 2 by 2 footprint is blocked and can be inspected",()=>{
- const src=read("../../shared/world-model/world-map.ts");
- assert.match(src,/id:"oracle_001",x:1,y:13,kind:"oracle"/);
- assert.match(src,/p\.x===1\|\|p\.x===2/);
- assert.match(src,/An enormous ancient stone-and-metal monument/);
+test("Oracle 2 by 2 footprint is blocked and can be inspected",async()=>{
+ const map=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
+ for(const x of [1,2])for(const y of [13,14]){
+  assert.equal(map.objectAt({x,y})?.id,"oracle_001");
+  assert.equal(map.isWalkable({x,y}),false);
+ }
+ assert.match(map.inspectedDescription("oracle"),/An enormous ancient stone-and-metal monument/);
 });
 test("Oracle DB migration and revision archiving are valid in SQLite",()=>{
  const py=`
@@ -153,8 +156,7 @@ test("Oracle arrival invitation is optional, once per entry, and visible in the 
 });
 
 test("Oracle proximity glow matches the exact action area and can be switched off",async()=>{
- const mapJs=ts.transpileModule(read("../../shared/world-model/world-map.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- const map=await import("data:text/javascript;base64,"+Buffer.from(mapJs).toString("base64"));
+ const map=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
  for(let x=0;x<16;x++)for(let y=0;y<16;y++){
   const distance=Math.max(1-x,0,x-2)+Math.max(13-y,0,y-14);
   assert.equal(map.withinOracleInteractionArea({x,y}),distance>0&&distance<=2,`range mismatch at ${x},${y}`);

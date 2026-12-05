@@ -5,23 +5,21 @@
 import { clamp } from "../../shared/world-model/world";
 import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
 
-export type Fruit = "amber"|"blue"|"red";
+import { LIVE_GARDEN_RULES, type Fruit } from "./world/live-garden-rules";
+export type { Fruit } from "./world/live-garden-rules";
 export type FoodTree = { id:string; fruit:Fruit; stock:number; capacity:number; regrow_at:number|null; seen_fruit:Fruit|null; last_seen_stock:number|null; last_inspected_at:string|null };
 export type FoodInventoryItem = { id:number; fruit:Fruit; picked_at:string };
-const EFFECTS:Record<Fruit,number> = {amber:-35,blue:0,red:18};
-export const MAX_INVENTORY=9;
-export const DEFAULT_HUNGER_RATE=1/60; // 1 percentage point of fullness per minute
-// This run uses lab 008 seed 48162, whose hidden mapping is amber -35, blue 0, red +18.
-// All five trees retain fixed identities; 2/3 starting fruit and 75–120s regeneration.
-export const FOOD_TREES:Readonly<Record<string,Fruit>>={
-  tree_001:"amber",tree_002:"blue",tree_003:"red",tree_004:"amber",tree_005:"blue",
-};
+const EFFECTS = LIVE_GARDEN_RULES.fruit.hungerDelta;
+export const MAX_INVENTORY = LIVE_GARDEN_RULES.inventoryCapacity;
+export const DEFAULT_HUNGER_RATE = LIVE_GARDEN_RULES.hungerPointsPerSecond;
+// Existing D1 rows remain authoritative for a tree’s actual fruit and current stock.
+export const FOOD_TREES: Readonly<Record<string,Fruit>> = LIVE_GARDEN_RULES.fruit.trees;
 function jitter(id:string,at:number) {
-  let n=(at|0) ^ [...id].reduce((acc,c)=>Math.imul(acc,31)+c.charCodeAt(0)|0,48162);
+  let n=(at|0) ^ [...id].reduce<number>((acc,c)=>Math.imul(acc,31)+c.charCodeAt(0)|0,LIVE_GARDEN_RULES.fruit.regrowth.seed);
   n^=n>>>16;n=Math.imul(n,2246822507);n^=n>>>13;
-  return (n>>>0)%46;
+  return (n>>>0)%LIVE_GARDEN_RULES.fruit.regrowth.spreadSeconds;
 }
-const nextRegrow=(id:string,now:number)=>now+75000+jitter(id,now)*1000;
+const nextRegrow=(id:string,now:number)=>now+LIVE_GARDEN_RULES.fruit.regrowth.minSeconds*1000+jitter(id,now)*1000;
 const round=(n:number)=>Math.round(n*100)/100;
 export function validHungerRate(rate:unknown):rate is number {
   return typeof rate==="number" && Number.isFinite(rate) && rate>=0 && rate<=2.5 &&
