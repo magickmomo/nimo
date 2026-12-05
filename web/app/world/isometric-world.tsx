@@ -257,7 +257,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const scale=(follow?Math.min(width,height)/FOLLOW_FRAME_HEIGHT:Math.min(width/BASE_WIDTH,height/BASE_HEIGHT))*zoom;
   const viewWidth=width/scale,viewHeight=height/scale;
   const viewX=(follow?focalPoint.x:BASE_WIDTH/2)-viewWidth/2;
-  const viewY=(follow?focalPoint.y-(seated?28:17):BASE_HEIGHT/2)-viewHeight/2;
+  const viewY=(follow?focalPoint.y-(seated?25:11):BASE_HEIGHT/2)-viewHeight/2;
   const stops=follow?FOLLOW_STOPS:OVERVIEW_STOPS;
   const zoomIndex=stops.indexOf(zoom);
   const resetCamera=()=>{setFollow(false);setZoom(OVERVIEW_ZOOM);};
