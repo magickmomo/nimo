@@ -19,8 +19,12 @@ bucket_name = "nimo-daily-archives"
 
 [vars]
 OPENAI_MODEL = "gpt-6-luna"
-# Run persisted hourly memory reviews automatically; the cursor prevents replays.
+# Review pending evidence on the independent cron; the cursor prevents replays.
 MEMORY_CONSOLIDATION_ENABLED = "true"
+# With the budget gate enabled, reviews fail closed unless both limits are set.
+# Units are integer micro-pounds. 20p daily; £6.20 is the 31-day equivalent.
+MEMORY_DAILY_LIMIT_MICROPOUNDS = "200000"
+MEMORY_MONTHLY_LIMIT_MICROPOUNDS = "6200000"
 
 # Conservative budget policy; required for production.
 API_BUDGET_ENABLED = "true"

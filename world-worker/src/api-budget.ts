@@ -1,7 +1,19 @@
 import {londonHour} from "./sleep-schedule";
 // Integer micro-pounds; conservative 1.25 GBP per USD including tax/FX buffer.
 // Price snapshot: https://developers.openai.com/api/docs/pricing (2026-12-03).
-export type BudgetEnv={DB:D1Database;API_BUDGET_ENABLED?:string};
+export type BudgetEnv={
+ DB:D1Database;
+ API_BUDGET_ENABLED?:string;
+ MEMORY_DAILY_LIMIT_MICROPOUNDS?:string;
+ MEMORY_MONTHLY_LIMIT_MICROPOUNDS?:string;
+};
+type BudgetPurpose="cognition"|"memory";
+type Limits={daily:number;monthly:number};
+function memoryLimits(env:BudgetEnv):Limits|null{
+ const parse=(value?:string)=>value&&/^\d+$/.test(value)?Number(value):NaN;
+ const daily=parse(env.MEMORY_DAILY_LIMIT_MICROPOUNDS),monthly=parse(env.MEMORY_MONTHLY_LIMIT_MICROPOUNDS);
+ return Number.isSafeInteger(daily)&&daily>0&&Number.isSafeInteger(monthly)&&monthly>=daily?{daily,monthly}:null;
+}
 export const DAILY_LIMIT=250_000, MONTHLY_LIMIT=8_000_000;
 const prices:Record<string,[number,number]>={"gpt-6-luna":[0.05,0.25],"gpt-4.1-mini":[0.4,1.6]};
 export class BudgetBlocked extends Error {
@@ -38,24 +50,45 @@ export function quote(body:string){
  const reserve=micros(bytes+4096,max,price);
  return {model:payload.model,price,reserve};
 }
-export async function budgetSnapshot(db:D1Database,now=new Date()){
+export async function budgetSnapshot(db:D1Database,now=new Date(),purpose:BudgetPurpose="cognition",limits:Limits={daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT}){
  const day=now.toISOString().slice(0,10),month=day.slice(0,7);
- const row=await db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=?").bind(day,month).first<{daily:number;monthly:number}>();
+ const row=await db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=? AND purpose=?").bind(day,month,purpose).first<{daily:number;monthly:number}>();
  const stop=await db.prepare("SELECT reason FROM api_budget_stop WHERE id=1").first<{reason:string}>();
- return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:DAILY_LIMIT,monthlyLimit:MONTHLY_LIMIT,pacedLimit:pacedLimit(now),stopped:stop?.reason??null};
+ return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="memory"?limits.daily:pacedLimit(now),stopped:stop?.reason??null};
 }
-export async function budgetFetch(env:BudgetEnv,purpose:"cognition"|"memory",url:string,init:RequestInit,now=new Date()):Promise<Response>{
+export async function memoryBudgetSnapshot(env:BudgetEnv,now=new Date()){
+ const limits=memoryLimits(env);
+ return {...await budgetSnapshot(env.DB,now,"memory",limits??{daily:0,monthly:0}),enabled:env.API_BUDGET_ENABLED==="true"&&limits!==null};
+}
+function memoryRetry(now:Date,monthly:number,reserve:number,limits:Limits,stopped:string|null){
+ if(stopped)return new BudgetBlocked("API safety stop",new Date(now.getTime()+3600000).toISOString(),"stopped");
+ if(reserve>limits.daily)return new BudgetBlocked("Memory review reservation exceeds daily cap");
+ if(monthly+reserve>limits.monthly){
+  const nextMonth=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1));
+  return new BudgetBlocked("Monthly memory allowance exhausted",nextMonth.toISOString(),"exhausted");
+ }
+ const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
+ return new BudgetBlocked("Daily memory allowance exhausted",nextDay.toISOString(),"exhausted");
+}
+export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string,init:RequestInit,now=new Date()):Promise<Response>{
  if(env.API_BUDGET_ENABLED!=="true")return fetch(url,init);
+ const limits=purpose==="memory"?memoryLimits(env):{daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT};
+ if(!limits)throw new BudgetBlocked("Separate memory allowance not configured");
  if(typeof init.body!=="string")throw new BudgetBlocked("Request must have a bounded text body");
  const {model,price,reserve}=quote(init.body);
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
- // Single conditional write serializes concurrent claims in D1.
+ // Single conditional write serializes concurrent claims in D1, within each purpose.
  const claimed=await env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
  SELECT ?,?,?,?,?,?,?,'reserved' WHERE NOT EXISTS(SELECT 1 FROM api_budget_stop)
- AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=?)+?<=?
- AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=?)+?<=?`)
- .bind(id,day,month,purpose,model,reserve,reserve,day,reserve,pacedLimit(now),month,reserve,MONTHLY_LIMIT).run();
- if(claimed.meta.changes!==1){const snapshot=await budgetSnapshot(env.DB,now);throw budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped);}
+ AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=? AND purpose=?)+?<=?
+ AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=? AND purpose=?)+?<=?`)
+ .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now),month,purpose,reserve,limits.monthly).run();
+ if(claimed.meta.changes!==1){
+  const snapshot=await budgetSnapshot(env.DB,now,purpose,limits);
+  throw purpose==="memory"
+    ?memoryRetry(now,snapshot.monthlyMicropounds,reserve,limits,snapshot.stopped)
+    :budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped);
+ }
  // Unknown charges, transport failures and crashes retain the full reservation.
  const response=await fetch(url,init);
  if(response.ok){

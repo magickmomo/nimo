@@ -1,4 +1,4 @@
-import {budgetFetch,budgetSnapshot,BudgetBlocked} from "./api-budget";
+import {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,BudgetBlocked,type BudgetEnv} from "./api-budget";
 import {intentionFields,validateIntention,progressAt,progressView,recordProgress,type IntentionProgress,type IntentionUpdate} from "./intention-progress";
 import {thoughtFields,validateThought,type StructuredThought} from "./structured-thinking";
 import {searchHistoricalMemory} from "./historical-memory";
@@ -36,12 +36,10 @@ import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight,
 import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, type Point, type Direction } from "../../web/lib/world-map";
 
 type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress};
-type Env = {
-  DB: D1Database;
+type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
-  API_BUDGET_ENABLED?: string;
   OPENAI_MODEL?: string;
   ORACLE_MODEL?: string;
   EXPERIMENT_ACCESS?: string;
@@ -1011,7 +1009,9 @@ export async function tick(env: Env, experiment = false) {
     }
   }
   if (identity !== state.identity) await log(env.DB, "identity", `Self-description revised: ${identity}. Evidence: ${i?.evidence}`, "REMEMBER");
-  if(env.MEMORY_CONSOLIDATION_ENABLED==="true"){
+  // Keep isolated experiment behaviour. Live reviews run on their own cron,
+  // not inside a decision or while holding its lock.
+  if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
   await releaseDecisionSlot();
@@ -1187,7 +1187,9 @@ export default {
     }
     // Retry pending evidence when no decision occurs, including while asleep.
     if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && new Date().getUTCMinutes()%5===0) {
-      ctx.waitUntil(consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error)));
+      ctx.waitUntil(consolidatePersonalExperiences(env).catch(error=>{
+        if(!(error instanceof BudgetBlocked))console.error("Personal memory consolidation unavailable",error);
+      }));
     }
     // Research queued questions independently of the awake decision loop.
     ctx.waitUntil(researchOracleQuestion(env).catch(error=>console.error("Oracle research failed",error)));
@@ -1228,7 +1230,7 @@ export default {
           return json({error:"Invalid journal anchor"},400);
         return json(await journalPage(env.DB,window,before,until));
       }
-      if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true"});
+      if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true",memory:await memoryBudgetSnapshot(env)});
       if (path === "/experience" && request.method === "GET") {
         return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
       }

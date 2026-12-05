@@ -77,7 +77,7 @@ export default function World() {
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
   const [detailsOpen,setDetailsOpen]=useState(false);
-  const [budget,setBudget]=useState<{enabled:boolean;dailyMicropounds:number;monthlyMicropounds:number;dailyLimit:number;monthlyLimit:number;pacedLimit:number;stopped:string|null}|null>(null);
+  const [budget,setBudget]=useState<{enabled:boolean;dailyMicropounds:number;monthlyMicropounds:number;dailyLimit:number;monthlyLimit:number;pacedLimit:number;stopped:string|null;memory?:{enabled:boolean;dailyMicropounds:number;monthlyMicropounds:number;dailyLimit:number;monthlyLimit:number}}|null>(null);
   useEffect(()=>{if(!isOwner||!detailsOpen)return;let active=true;const load=async()=>{try{const r=await fetch("/api/world/budget",{cache:"no-store"});if(!r.ok)throw Error();const b=await r.json();if(active)setBudget(b);}catch{if(active)setBudget(null);}};void load();const timer=window.setInterval(()=>{void load();},60000);return()=>{active=false;window.clearInterval(timer);};},[isOwner,detailsOpen]);
   const [pendingRequests,setPendingRequests]=useState(0);
   // Stable across the once-per-second clock renders: the dialog must not refocus.
@@ -488,13 +488,20 @@ export default function World() {
           </select>
         </div>
 
-        <h3>API allowance</h3>
+        <h3>Action allowance</h3>
         {budget?.enabled ? <div className="world-budget-summary">
           <p>Daily: £{(budget.dailyMicropounds/1e6).toFixed(3)} / £{(budget.dailyLimit/1e6).toFixed(2)} · £{(Math.max(0,budget.dailyLimit-budget.dailyMicropounds)/1e6).toFixed(3)} remaining</p>
           <p>Monthly: £{(budget.monthlyMicropounds/1e6).toFixed(3)} / £{(budget.monthlyLimit/1e6).toFixed(2)}</p>
           <p>Released today: £{((budget.pacedLimit??budget.dailyLimit)/1e6).toFixed(3)}</p>
           {budget.stopped&&<p role="alert">Safety stop: {budget.stopped}</p>}
         </div>:<p className="meta">{budget?"Budget gate disabled":"Budget unavailable"}</p>}
+        {budget?.memory && <>
+          <h3>Memory review allowance</h3>
+          {budget.memory.enabled ? <div className="world-budget-summary">
+            <p>Daily: £{(budget.memory.dailyMicropounds/1e6).toFixed(3)} / £{(budget.memory.dailyLimit/1e6).toFixed(2)}</p>
+            <p>Monthly: £{(budget.memory.monthlyMicropounds/1e6).toFixed(3)} / £{(budget.memory.monthlyLimit/1e6).toFixed(2)}</p>
+          </div> : <p className="meta">No separate memory allowance configured.</p>}
+        </>}
         {pause&&<p className="meta">{pauseLabel} · Next budget check {new Date(pause.retryAt).toLocaleString()} · Hunger paused</p>}
         <p className="meta">Available tools: {data?.availableTools?.join(", ") || "Checking…"}</p>
         <p className="meta">Decision #{state?.tickCount ?? "—"} · {data?.offline ? "Next decision unavailable while offline" : `Next decision in ${seconds}s`}</p>

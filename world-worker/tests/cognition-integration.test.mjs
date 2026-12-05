@@ -116,3 +116,29 @@ test("journey distinguishes invalid and blocked coordinates and resumes to an ac
   t.mock.method(globalThis,"fetch",async()=>decision("inspect",{direction:"north"}));
   assert.match((await worker.tick(envFor(DB),true)).toolOutcome,/INSPECT OK: tree_001/);
 });
+
+test("scheduled memory review stores verified learning while decisions are asleep",async t=>{
+ const {DB,sqlite}=isolatedWorld();
+ t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-05T00:05:00Z")});
+ for(let i=0;i<6;i++)sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','SELL_ITEM_OK',?)").run("Verified sale "+i);
+ const provider=t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.match(String(url),/chat\/completions$/);
+  const {experiences}=JSON.parse(JSON.parse(init.body).messages[1].content);
+  const result=review([{operation:"create",kind:"semantic",subject:"store:sale",category:"experience",
+   statement:"I sold produce at the shop.",confidence:0.65,evidenceIds:[experiences[0].id],contradicts:[]}]);
+  return Response.json({...await result.json(),usage:{prompt_tokens:1000,completion_tokens:100}});
+ });
+ const env={...envFor(DB),API_BUDGET_ENABLED:"true",MEMORY_DAILY_LIMIT_MICROPOUNDS:"50000",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"1500000",WORLD_INTERNAL_SECRET:"test-owner"};
+ const tasks=[];
+ await worker.default.scheduled({scheduledTime:Date.now()},env,{waitUntil(p){tasks.push(p);}});
+ await Promise.all(tasks);
+ assert.equal(provider.mock.callCount(),1);
+ assert.equal(sqlite.prepare("SELECT subject FROM consolidated_memories_v2").get().subject,"store:sale");
+ assert.ok(sqlite.prepare("SELECT last_event_id AS id FROM personal_memory_cursor").get().id>0);
+ assert.deepEqual({...sqlite.prepare("SELECT purpose,status FROM api_budget_calls").get()},{purpose:"memory",status:"settled"});
+ const response=await worker.default.fetch(new Request("https://local.test/budget",{headers:{Authorization:"Bearer test-owner"}}),env,{});
+ const budget=await response.json();
+ assert.equal(budget.dailyMicropounds,0);
+ assert.equal(budget.memory.dailyMicropounds,700);
+ assert.equal(budget.memory.dailyLimit,50000);
+});
