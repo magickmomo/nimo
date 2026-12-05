@@ -16,11 +16,16 @@ test("live world routes newer reasoning models through structured Responses",()=
 
 test("world export is owner authenticated and reads durable history, not snapshot only",()=>{
   const route=read("../app/api/world/export/route.ts");
-  const page=read("../app/world/page.tsx");
+  const page=read("../app/world/world-journal-panel.tsx");
   const worker=read("../../world-worker/src/index.ts");
-  assert.match(route,/x-world-owner-token/);
+  const session=read("../lib/world-owner-session.ts");
+  assert.match(route,/if\(!\(await hasOwnerSession\(req\)\)\)/);
+  assert.match(session,/return await hasLegacyOwnerSession\(req\) \|\| await hasBetterAuthOwnerSession\(req\)/);
+  assert.match(route,/headers:\{Authorization:"Bearer "\+secret\}/);
+  assert.doesNotMatch(route,/x-world-owner-token/);
   assert.match(route,/Cache-Control":"private, no-store"/);
-  assert.match(page,/Export complete log/);
+  assert.match(page,/isOwner && <select className="world-journal-export"/);
+  assert.match(page,/Export log/);
   assert.match(worker,/path === "\/export"/);
   const ledgerSource=read("../../world-worker/src/journal/export-ledger.ts");
   for(const ledger of ["events","action_trace","world_rewards","object_observations"]) {
