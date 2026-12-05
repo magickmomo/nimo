@@ -27,13 +27,13 @@ import { requestInbox, requestContext, recordCreatorRequest, changeRequestStatus
 import { projectList, createProject, updateProject } from "./projects";
 import { sketchbookSnapshot, sketchbookPage, buySketchbook, beginSketch, drawStrokes, closeSketch, type SketchFilter } from "./sketchbook";
 import { inspectArtwork, ARTWORK_INSPECTION_COST } from "./artwork-inspection";
-import { consolidatedMemories, memoryEvidence } from "./consolidated-memory";
+import { consolidatedMemories, memoryEvidence, recallMemories, recallEvidenceIds } from "./consolidated-memory";
 import {consolidatePersonalExperiences, eligibleEvent} from "./personal-memory-consolidation";
 import {CRITICAL_FULLNESS,selectRelevantMemories} from "./personal-memory-recall";
 import { startTrace, finishTrace, recentTrace, traced } from "./action-trace";
 import {saveDecisionInputAudit,decisionAuditExport,type DecisionInputAudit} from "./decision-input-audit";
 import { beginJourney, advanceJourney, journeyRow, journeySnapshot, recordSight, pauseJourney, resumeJourney } from "./journeys";
-import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, type Point, type Direction } from "../../web/lib/world-map";
+import { destination, isWalkable, objectAt, modelPerception, displayPoint, inspectedDescription, WORLD_SIZE, WORLD_OBJECTS, type Point, type Direction } from "../../web/lib/world-map";
 
 type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress};
 type Env = BudgetEnv & {
@@ -92,6 +92,17 @@ async function environmentMemory(db: D1Database) {
     db.prepare("SELECT x,y FROM world_seen ORDER BY first_seen ASC").all<Point>(),
   ]);
   return { visited: visits.results, inspected: inspections.results, seen: seen.results };
+}
+// Compact decisions need sightings only at object coordinates for the action
+// menu; terrain, visibility and travel use the live map, not the visit log.
+async function decisionEnvironmentMemory(db:D1Database,compact:boolean){
+  if(!compact)return environmentMemory(db);
+  const coordinates=WORLD_OBJECTS.map(({x,y})=>({x,y}));
+  const seen=await db.prepare(`SELECT o.value ->> '$.x' AS x,o.value ->> '$.y' AS y
+    FROM json_each(?) o WHERE EXISTS(SELECT 1 FROM world_seen s
+      WHERE s.x=o.value ->> '$.x' AND s.y=o.value ->> '$.y')`)
+    .bind(JSON.stringify(coordinates)).all<Point>();
+  return {seen:seen.results,visited:[],inspected:[]};
 }
 async function recordVisit(db: D1Database, point: Point) {
   await db.prepare(`INSERT INTO world_visited(x,y,visit_count) VALUES(?,?,1)
@@ -351,7 +362,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
     recentExperiences:experience.recentEvents,
-    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:(await memoryEvidence(env.DB,m.id)).slice(0,4).map(e=>e.id)}))),
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:await recallEvidenceIds(env.DB,m.id)}))),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
@@ -529,7 +540,7 @@ export async function tick(env: Env, experiment = false) {
   const [history,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory] = await Promise.all([
     events(env.DB,120),env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
       .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results),
-    environmentMemory(env.DB),objectMemory(env.DB),pendingVisitorMessage(env.DB),consolidatedMemories(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),
+    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),recallMemories(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),
   ]);
   const position = await getPosition(env.DB);
   await recordSight(env.DB,position);
@@ -1135,12 +1146,12 @@ async function agentGateway(request: Request, env: Env, path: string): Promise<R
 }
 
 /** Single public projection used by live responses and R2 offline copies. */
-async function publicWorldSnapshot(db:D1Database):Promise<Record<string,unknown>> {
+async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown):Promise<Record<string,unknown>> {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
   return {
     world,events:await publicEvents(db),position:await getPosition(db),
-    journey:await journeySnapshot(db),environmentMemory:await environmentMemory(db),
+    journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),
     objects:await objectMemory(db),food:await foodView(db),
     vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
     wildflowers:await wildflowerSnapshot(db),
@@ -1360,9 +1371,13 @@ export default {
       if ((path === "/snapshot" || path === "/snapshot/owner") && request.method === "GET") {
         const owner=path==="/snapshot/owner";
         try {
-          const publicSnapshot=await publicWorldSnapshot(env.DB);
-          // R2 contains only public fields, never owner documents or traces.
-          ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
+          const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
+          const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
+          const terrain=age>=0&&age<11*60_000?recent?.snapshot.environmentMemory:undefined;
+          const publicSnapshot=await publicWorldSnapshot(env.DB,terrain);
+          // Only actual map reads may refresh the cache timestamp. The cron
+          // refreshes slow map history every 10 min; position/events stay live.
+          if(!terrain)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
           if(!owner)return json({...publicSnapshot,offline:false});
           const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
           return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});

@@ -23,6 +23,23 @@ export async function consolidatedMemories(db:D1Database):Promise<MemoryRow[]> {
     .bind(MAX_ACTIVE_MEMORIES).all<MemoryRow>();
   return result.results;
 }
+/** Decisions only rank by evidence count when breaking ties for established food.
+ * Leave full diagnostic evidence statistics on the explicit history endpoint. */
+export async function recallMemories(db:D1Database):Promise<MemoryRow[]>{
+  const result=await db.prepare(`SELECT m.id,m.subject,m.statement,m.category,m.confidence,m.status,m.memory_kind,
+    m.created_at,m.updated_at,m.reviewed_at,
+    CASE WHEN m.category='food' AND m.status='established'
+      THEN (SELECT COUNT(*) FROM memory_evidence_v2 WHERE memory_id=m.id) ELSE 0 END AS evidence_count,
+    0 AS reinforcement_hours
+    FROM consolidated_memories_v2 m WHERE m.status NOT IN ('retired','contradicted') AND m.category!='knowledge'
+    ORDER BY m.updated_at DESC,m.id DESC LIMIT ?`).bind(MAX_ACTIVE_MEMORIES).all<MemoryRow>();
+  return result.results;
+}
+export async function recallEvidenceIds(db:D1Database,id:number){
+  const r=await db.prepare("SELECT event_id AS id FROM memory_evidence_v2 WHERE memory_id=? ORDER BY event_id DESC LIMIT 4").bind(id).all<{id:number}>();
+  return r.results.map(row=>row.id);
+}
+
 export async function memoryEvidence(db:D1Database,id:number) {
   const r=await db.prepare(`SELECT e.id,e.created_at,e.kind,e.action,e.content,me.relationship
     FROM memory_evidence_v2 me JOIN events e ON e.id=me.event_id

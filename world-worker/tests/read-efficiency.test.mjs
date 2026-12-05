@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
+
+async function load(file){
+ const {outputFiles}=await build({entryPoints:[new URL(file,import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
+ return import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+}
+test("recall preserves ranking inputs and bounds evidence IDs without joining the event ledger",async()=>{
+ const {sqlite,DB}=isolatedWorld();
+ const {consolidatedMemories,recallMemories,recallEvidenceIds,memoryEvidence}=await load("../src/consolidated-memory.ts");
+ sqlite.exec(`INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status) VALUES
+  (601,'food:amber','Amber fruit restores fullness.','food',0.8,'established'),
+  (602,'place:bench','The bench is pleasant.','place',0.8,'established');`);
+ for(let i=0;i<40;i++){
+  const {lastInsertRowid}=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','EAT_OK',?)").run("verified "+i);
+  sqlite.prepare("INSERT INTO memory_evidence_v2(memory_id,event_id) VALUES(601,?),(602,?)").run(lastInsertRowid,lastInsertRowid);
+ }
+ const before=await consolidatedMemories(DB);const after=await recallMemories(DB);
+ assert.deepEqual(after.map(x=>x.id),before.map(x=>x.id));
+ assert.equal(after.find(x=>x.id===601).evidence_count,40);
+ const recall=await load("../src/personal-memory-recall.ts");
+ const ctx={goal:"Visit the bench",activity:"eat fruit",availableActions:[],visibleObjectIds:[],carriedFruits:["amber"],fullness:0};
+ assert.deepEqual(recall.selectRelevantMemories(after,ctx).map(x=>x.id),recall.selectRelevantMemories(before,ctx).map(x=>x.id));
+ assert.deepEqual(await recallEvidenceIds(DB,601),(await memoryEvidence(DB,601)).slice(0,4).map(x=>x.id));
+});
+test("ordered sketchbook query uses the new index and keeps the same public ordering",async()=>{
+ const {sqlite,DB}=isolatedWorld();
+ const {sketchbookSnapshot}=await load("../src/sketchbook.ts");
+ sqlite.exec("INSERT INTO nimo_sketchbook(id,purchase_key,owned_at) VALUES(1,'test','2026-12-05')");
+ for(let i=0;i<100;i++)sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,updated_at) VALUES('Sketch','Intent','finished',?)").run("y"+String(i%20).padStart(2,"0"));
+ assert.match(sqlite.prepare("EXPLAIN QUERY PLAN SELECT id,title FROM nimo_sketches ORDER BY updated_at DESC,id ASC LIMIT 60").all().map(r=>r.detail).join(" "),/nimo_sketches_updated/);
+ const result=await sketchbookSnapshot(DB,true);
+ assert.deepEqual(result.drawings.map(x=>x.id),sqlite.prepare("SELECT id FROM nimo_sketches ORDER BY updated_at DESC,id LIMIT 60").all().map(x=>x.id));
+});
+test("public snapshot reuses recent terrain but still fetches live world state",async()=>{
+ const {DB}=isolatedWorld();
+ const worker=await loadWorldWorker();
+ const queries=[];
+ const watched={prepare(sql){queries.push(sql);return DB.prepare(sql);},batch:DB.batch};
+ const terrain={seen:[{x:4,y:6}],visited:[],inspected:[]};
+ const read=()=>worker.default.fetch(new Request("https://world.local/snapshot",{headers:{Authorization:"Bearer internal"}}),env,{waitUntil(){}});
+ const make=(age)=>({json:async()=>({capturedAt:new Date(Date.now()-age).toISOString(),snapshot:{world:{},position:{x:99,y:99},environmentMemory:terrain}})});
+ const env={DB:watched,WORLD_INTERNAL_SECRET:"internal",ARCHIVES:{get:async()=>make(500)}};
+ let r=await read();let v=await r.json();
+ assert.equal(r.status,200);assert.equal(v.offline,false);
+ assert.deepEqual(v.environmentMemory,terrain);assert.notEqual(v.position.x,99);
+ assert.ok(!queries.some(sql=>/FROM world_(seen|visited|inspected) ORDER BY/.test(sql)));
+ env.ARCHIVES.get=async()=>make(12*60000);env.ARCHIVES.head=async()=>({uploaded:new Date()});
+ r=await read();v=await r.json();assert.equal(v.offline,false);
+ assert.ok(queries.some(sql=>/FROM world_visited ORDER BY/.test(sql)));
+});

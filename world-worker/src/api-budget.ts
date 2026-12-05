@@ -50,9 +50,18 @@ export function quote(body:string){
  const reserve=micros(bytes+4096,max,price);
  return {model:payload.model,price,reserve};
 }
+// Deploy the Worker before enabling ledger triggers, so every production
+// reservation already verifies RETURNING rather than trigger-inflated metadata.
+async function withBudgetRollup<T>(fast:()=>Promise<T>,legacy:()=>Promise<T>){
+ try{return await fast();}
+ catch(error){if(!/no such table:\s*api_budget_totals\b/i.test(String(error)))throw error;return legacy();}
+}
 export async function budgetSnapshot(db:D1Database,now=new Date(),purpose:BudgetPurpose="cognition",limits:Limits={daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT}){
  const day=now.toISOString().slice(0,10),month=day.slice(0,7);
- const row=await db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=? AND purpose=?").bind(day,month,purpose).first<{daily:number;monthly:number}>();
+ const row=await withBudgetRollup(
+  ()=>db.prepare("SELECT COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0) AS daily, COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0) AS monthly").bind(day,purpose,month,purpose).first<{daily:number;monthly:number}>(),
+  ()=>db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=? AND purpose=?").bind(day,month,purpose).first<{daily:number;monthly:number}>()
+ );
  const stop=await db.prepare("SELECT reason FROM api_budget_stop WHERE id=1").first<{reason:string}>();
  return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="memory"?limits.daily:pacedLimit(now),stopped:stop?.reason??null};
 }
@@ -78,12 +87,16 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
  const {model,price,reserve}=quote(init.body);
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
  // Single conditional write serializes concurrent claims in D1, within each purpose.
- const claimed=await env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
+ const reserveClaim=(dailyExpr:string,monthlyExpr:string)=>env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
  SELECT ?,?,?,?,?,?,?,'reserved' WHERE NOT EXISTS(SELECT 1 FROM api_budget_stop)
- AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=? AND purpose=?)+?<=?
- AND (SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=? AND purpose=?)+?<=?`)
- .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now),month,purpose,reserve,limits.monthly).run();
- if(claimed.meta.changes!==1){
+ AND ${dailyExpr}+?<=?
+ AND ${monthlyExpr}+?<=? RETURNING id`)
+ .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now),month,purpose,reserve,limits.monthly).first<{id:string}>();
+ const claimed=await withBudgetRollup(
+  ()=>reserveClaim("COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)","COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)"),
+  ()=>reserveClaim("(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=? AND purpose=?)","(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=? AND purpose=?)")
+ );
+ if(claimed?.id!==id){
   const snapshot=await budgetSnapshot(env.DB,now,purpose,limits);
   throw purpose==="memory"
     ?memoryRetry(now,snapshot.monthlyMicropounds,reserve,limits,snapshot.stopped)
