@@ -1,6 +1,6 @@
 import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
-const names=["bench","oak","chest","turnip","seedling","growing","strawberry"] as const;
+const names=["shop","bench","oak","chest","turnip","seedling","growing","strawberry"] as const;
 type ModelName=typeof names[number];
 
 export function gardenModels(onReady:()=>void){

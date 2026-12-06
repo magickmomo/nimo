@@ -87,7 +87,7 @@ export function mountGarden(host:HTMLDivElement) {
       if(o.id==="shop"&&o.footprint){
         const {width,height}=o.footprint;
         const cx=x+(width-1)/2,cz=z+(height-1)/2;
-        gardenShop(terrain,box,mesh,cx,cz,width,height);
+        if(!models.place("shop",terrain,cx,cz,Math.min(width,height)*.96,1.85,settings.flatShading))gardenShop(terrain,box,mesh,cx,cz,width,height);
         continue;
       }
       if(o.id==="bench"){
