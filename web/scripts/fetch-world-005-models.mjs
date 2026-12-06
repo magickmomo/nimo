@@ -53,3 +53,8 @@ await Promise.all(entries.map(async ({name,path,sha})=>{
   console.log("Garden model ready:",name);
  }catch(error){console.warn("Garden model unavailable; using local fallback:",name,error.message);}
 }));
+
+// The custom shop is committed, not downloaded. Fail the build if it is missing or incorrect.
+const shop=await readFile(new URL("shop.glb",dir));
+if(!valid(shop,"df28fff22f285c6322b7135acf65999f0a4f2e64"))throw Error("Custom garden shop GLB missing or invalid");
+console.log("Custom garden shop verified:",shop.length,"bytes");

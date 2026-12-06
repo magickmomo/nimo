@@ -11,7 +11,7 @@ export type {GardenSnapshot};
 type Point=GardenSnapshot["position"];
 
 
-export function mountGarden(host:HTMLDivElement) {
+export function mountGarden(host:HTMLDivElement,onShopStatus:(status:string)=>void=()=>{}) {
   let settings={...defaultRenderSettings};
   let renderer=new T.WebGLRenderer({antialias:settings.antialias,alpha:true});
   renderer.setPixelRatio(Math.min(2,devicePixelRatio));
@@ -56,7 +56,7 @@ export function mountGarden(host:HTMLDivElement) {
     }
   }
   let latestSnapshot:GardenSnapshot|undefined;
-  const models=gardenModels(()=>{if(latestSnapshot)draw(latestSnapshot);});
+  const models=gardenModels(()=>{if(latestSnapshot)draw(latestSnapshot);},onShopStatus);
   globe(nimo,"#f5e8c7",0,.25,0,.22).scale.y=1.16;
   box(nimo,"#38354e",0,.29,.182,.25,.13,.10);
   globe(nimo,"#f6e5a6",.055,.29,.235,.018);
@@ -84,8 +84,8 @@ export function mountGarden(host:HTMLDivElement) {
     for(const o of s.objects){
       const {x,y:z}=o;
       if(o.id==="fruit-tree"){tree(x,z,false);continue;}
-      if(o.id==="shop"&&o.footprint){
-        const {width,height}=o.footprint;
+      if(o.id==="shop"){
+        const {width,height}=o.footprint??{width:2,height:2};
         const cx=x+(width-1)/2,cz=z+(height-1)/2;
         if(!models.place("shop",terrain,cx,cz,Math.min(width,height)*.96,1.85,settings.flatShading))gardenShop(terrain,box,mesh,cx,cz,width,height);
         continue;

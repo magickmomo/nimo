@@ -10,6 +10,7 @@ export default function WorldViewer(){
   const scene=useRef<ReturnType<typeof mountGarden>|null>(null);
   const [data,setData]=useState<GardenSnapshot|null>(null);
   const [offline,setOffline]=useState(false);
+  const [shopStatus,setShopStatus]=useState("Loading custom shop…");
   const [graphicsError,setGraphicsError]=useState(false);
   useEffect(()=>{
     let stopped=false;
@@ -31,7 +32,7 @@ export default function WorldViewer(){
   useEffect(()=>{
     let stopped=false;
     void import("./garden-scene").then(({mountGarden})=>{
-      if(!stopped&&host.current){scene.current=mountGarden(host.current);scene.current.setRenderSettings(loadRenderSettings());if(latest.current)scene.current.update(latest.current);}
+      if(!stopped&&host.current){scene.current=mountGarden(host.current,setShopStatus);scene.current.setRenderSettings(loadRenderSettings());if(latest.current)scene.current.update(latest.current);}
     }).catch(()=>{if(!stopped)setGraphicsError(true);});
     return ()=>{stopped=true;scene.current?.close();scene.current=null;};
   },[]);
@@ -45,6 +46,7 @@ export default function WorldViewer(){
     <div ref={host} role="img" aria-label="Three.js view of Nimo’s test garden" className="world-005-scene"/>
     <div className="world-005-overlay">
       <Link className="world-005-settings-link" href="/world/preview/005/settings">Settings</Link>
+      <p role="status">{shopStatus}</p>
       {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
       {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Waiting to connect."}</p>}
       {data&&<p>Turn {data.version} · {data.coins} coins · {data.fullness}% full · {data.energy}% energy · {data.expansion.owned?"Expansion unlocked":"Expansion locked"}</p>}
