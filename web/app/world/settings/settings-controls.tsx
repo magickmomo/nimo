@@ -101,6 +101,11 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         </div>
         {notice && <p role="status">{notice}</p>}
       </div>
+      <div className="world-card">
+        <h2>Social drafts</h2>
+        <p>Review drafts Nimo writes. Nothing is sent to Bluesky.</p>
+        <p><a href="/world/settings/social">Open social drafts</a></p>
+      </div>
       <p><a href="/world">Return to Nimo’s Garden</a></p>
     </div>
   );

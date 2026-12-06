@@ -24,12 +24,14 @@ jobs:
       - run: npm install --prefix world-worker --no-audit --no-fund
       - run: npm run typecheck --prefix world-worker
       - run: npm test --prefix world-worker
-      - name: Add the journal time index before deploying the Worker
+      - name: Prepare the journal index and private draft table
         working-directory: world-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 execute nimo-world --remote --file=migrations/037_journal_time_index.sql
+        run: |
+          npx wrangler d1 execute nimo-world --remote --file=migrations/037_journal_time_index.sql
+          npx wrangler d1 execute nimo-world --remote --file=migrations/039_social_drafts.sql
       - name: Check production schema and deploy
         working-directory: world-worker
         env:

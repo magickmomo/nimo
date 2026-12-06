@@ -1,5 +1,7 @@
 import type { PriorityPolicy } from "./priority-policy";
 
+export const DRAFT_ACTION = "draft_social_post" as const;
+
 type Direction = "north" | "south" | "east" | "west";
 type PerceivedDirection = {direction:Direction;canInspect:boolean;objectId:string|null};
 type MemObject = {id:string};
@@ -20,6 +22,7 @@ export type ActionMenu = {
   flowerPlantDirections: Direction[];
   heldFlowerKinds: ("wildflower"|"flower_seed")[];
   restAtNook:boolean;
+  socialDraftSketchIds?:readonly number[];
   travelObjectIds?:string[];
 };
 const dir = (d:string):d is Direction => ["north","south","east","west"].includes(d);
@@ -76,6 +79,10 @@ export function buildActionMenu(
   return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,gardenTools:garden.tools,saleItems:garden.saleItems,projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds};
 }
 
+export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):ActionMenu {
+  return sketchIds&&menu.tools.length ? {...menu,tools:[...menu.tools,DRAFT_ACTION],socialDraftSketchIds:sketchIds}:menu;
+}
+
 const string = (_maxLength:number) => ({type:"string"});
 const nullableString = (_maxLength:number) => ({type:["string","null"]});
 const obj=(properties:Record<string,unknown>)=>({
@@ -115,6 +122,11 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     }
     if(menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
     if(menu.inspectArtworkIds.length)variants.push(obj({name:{type:"string",enum:["inspect_artwork"]},sketchId:{type:"integer",enum:menu.inspectArtworkIds}}));
+    if(menu.tools.includes(DRAFT_ACTION)){
+      const ids=menu.socialDraftSketchIds??[];
+      variants.push(obj({name:{type:"string",enum:[DRAFT_ACTION]},caption:string(300),
+        sketchId:ids.length?{anyOf:[{type:"null"},{type:"integer",enum:ids}]}:{type:"null"}}));
+    }
     if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300)}));
     if(menu.sketchIds.length){
       variants.push(obj({name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:{type:"array",items:obj({points:{type:"array",items:{type:"array",items:{type:"integer"}}},color:{type:"string"},width:{type:"integer"}})}}));

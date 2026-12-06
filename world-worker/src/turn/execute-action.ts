@@ -19,7 +19,8 @@ import { destination, objectAt, displayPoint, type modelPerception, type Point, 
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
-import type { ActionMenu } from "../action-menu";
+import { DRAFT_ACTION, type ActionMenu } from "../action-menu";
+import {saveSocialDraft} from "../social-drafts";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
 
@@ -213,6 +214,11 @@ export async function executeAction(env: Env, {
         toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
         await recordToolEvent(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:"item" in call?call.item:undefined,completed:true});
+      } else if (call.name === DRAFT_ACTION) {
+        if(!menu.tools.includes(DRAFT_ACTION)||(call.sketchId!==null&&!menu.socialDraftSketchIds?.includes(call.sketchId)))
+          throw Error("Private draft unavailable");
+        await saveSocialDraft(env.DB,now,call);
+        toolOutcome="Private draft saved for review. Nothing was posted.";
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
         toolOutcome=await beginSketch(env.DB,call.title,call.intention);
@@ -275,6 +281,8 @@ export async function executeAction(env: Env, {
       }
     } catch (err) {
       toolFailed=true;
+      if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
+        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined};
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
       if(call.name==="travel_to") {
         const reason=err instanceof JourneyError ? err.code : "execution_error";
