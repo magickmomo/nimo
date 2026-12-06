@@ -9,6 +9,14 @@ export default function WorldViewer(){
   const [data,setData]=useState<GardenSnapshot|null>(null);
   const [offline,setOffline]=useState(false);
   const [graphicsError,setGraphicsError]=useState(false);
+  const [pixelated,setPixelated]=useState(false);
+  const pixelatedRef=useRef(false);
+  function togglePixelation(){
+    const next=!pixelatedRef.current;
+    pixelatedRef.current=next;
+    setPixelated(next);
+    scene.current?.setPixelated(next);
+  }
   useEffect(()=>{
     let stopped=false;
     let timer:ReturnType<typeof setTimeout>;
@@ -29,7 +37,7 @@ export default function WorldViewer(){
   useEffect(()=>{
     let stopped=false;
     void import("./garden-scene").then(({mountGarden})=>{
-      if(!stopped&&host.current){scene.current=mountGarden(host.current);if(latest.current)scene.current.update(latest.current);}
+      if(!stopped&&host.current){scene.current=mountGarden(host.current);scene.current.setPixelated(pixelatedRef.current);if(latest.current)scene.current.update(latest.current);}
     }).catch(()=>{if(!stopped)setGraphicsError(true);});
     return ()=>{stopped=true;scene.current?.close();scene.current=null;};
   },[]);
@@ -42,6 +50,7 @@ export default function WorldViewer(){
   return <>
     <div ref={host} role="img" aria-label="Three.js view of Nimo’s test garden" className="world-005-scene"/>
     <div className="world-005-overlay">
+      {!graphicsError&&<button type="button" aria-pressed={pixelated} onClick={togglePixelation} style={{pointerEvents:"auto",cursor:"pointer",color:"#e4e6df",background:pixelated?"#465a3d":"#202321",border:"1px solid #59615b",borderRadius:8,padding:"6px 12px",font:"inherit"}}>Pixelated: {pixelated?"On":"Off"}</button>}
       {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
       {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Waiting to connect."}</p>}
       {data&&<p>Turn {data.version} · {data.coins} coins · {data.fullness}% full · {data.energy}% energy · {data.expansion.owned?"Expansion unlocked":"Expansion locked"}</p>}

@@ -12,6 +12,7 @@ const grassTiles=["#a9c98a","#adc98c","#b6cd91","#a5c587","#b0ca8c"];
 
 export function mountGarden(host:HTMLDivElement) {
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+  let pixelated=false;
   renderer.setPixelRatio(Math.min(2,devicePixelRatio));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -119,7 +120,13 @@ export function mountGarden(host:HTMLDivElement) {
       camera.position.sub(controls.target).multiplyScalar(Math.min(2.65,Math.max(1,.92/camera.aspect))).add(controls.target);
       initialFit=false;
     }
-    camera.updateProjectionMatrix();renderer.setSize(width,height);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelated?1:Math.min(2,window.devicePixelRatio));
+    const scale=pixelated?3:1;
+    renderer.setSize(Math.max(1,Math.floor(width/scale)),Math.max(1,Math.floor(height/scale)),false);
+    renderer.domElement.style.width=`${width}px`;
+    renderer.domElement.style.height=`${height}px`;
+    renderer.domElement.style.imageRendering=pixelated?"pixelated":"auto";
   };
   const resizeObserver=new ResizeObserver(resize);
   resizeObserver.observe(host);resize();
@@ -138,6 +145,7 @@ export function mountGarden(host:HTMLDivElement) {
     controls.update();renderer.render(scene,camera);
   });
   return {
+    setPixelated(enabled:boolean){if(pixelated!==enabled){pixelated=enabled;resize();}},
     update(s:GardenSnapshot) {
       const nextKey=JSON.stringify([s.expansion.owned,s.objects,s.plots]);
       if(terrainKey!==nextKey){draw(s);terrainKey=nextKey;}
