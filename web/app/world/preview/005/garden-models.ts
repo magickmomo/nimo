@@ -1,6 +1,6 @@
 import * as T from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
-const names=["shop","bench","oak","chest","turnip","seedling","growing","strawberry"] as const;
+const names=["shop","bench","tree","oak","chest","turnip","seedling","growing","strawberry"] as const;
 type ModelName=typeof names[number];
 
 export function gardenModels(onReady:()=>void,onShopStatus:(status:string)=>void){
@@ -12,9 +12,9 @@ export function gardenModels(onReady:()=>void,onShopStatus:(status:string)=>void
   object.traverse(child=>{if(child instanceof T.Mesh){geometries.add(child.geometry);for(const mat of (Array.isArray(child.material)?child.material:[child.material])){materials.add(mat);for(const value of Object.values(mat))if(value instanceof T.Texture)textures.add(value);}}});
   geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
  }
- for(const name of names)loader.load("/models/world-005/"+name+".glb"+(name==="shop"?"?v=df28fff2":""),gltf=>{
+ for(const name of names)loader.load("/models/world-005/"+name+".glb"+(name==="shop"?"?v=df28fff2":name==="tree"?"?v=5077d81c":""),gltf=>{
   if(closed){dispose(gltf.scene);return;}
-  if(name==="shop")gltf.scene.traverse(child=>{if(child instanceof T.Mesh){if(!child.geometry.getAttribute("normal"))child.geometry.computeVertexNormals();for(const mat of (Array.isArray(child.material)?child.material:[child.material]))if(mat instanceof T.MeshStandardMaterial){mat.metalness=0;mat.roughness=1;}}});
+  if(name==="shop"||name==="tree")gltf.scene.traverse(child=>{if(child instanceof T.Mesh){if(!child.geometry.getAttribute("normal"))child.geometry.computeVertexNormals();for(const mat of (Array.isArray(child.material)?child.material:[child.material]))if(mat instanceof T.MeshStandardMaterial){mat.metalness=0;mat.roughness=1;}}});
   models.set(name,gltf.scene);onReady();
  },undefined,error=>{console.error("Garden model failed:",name,error);if(name==="shop"&&!closed)onShopStatus("Shop model failed to load — showing placeholder.");});
  return {

@@ -47,6 +47,7 @@ export default function WorldViewer(){
     <div className="world-005-overlay">
       <Link className="world-005-settings-link" href="/world/preview/005/settings">Settings</Link>
       <p role="status">{shopStatus}</p>
+      <details><summary>Asset credits</summary><small>Tree: <a href="https://sketchfab.com/3d-models/low-poly-stylized-tree-free-3d-model-game-asset-0adf522a14634f4fab0252233ab5f48a" target="_blank" rel="noreferrer">Kostas3D — Low-Poly Stylized Tree</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>); scaled and material settings adjusted.</small></details>
       {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
       {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Waiting to connect."}</p>}
       {data&&<p>Turn {data.version} · {data.coins} coins · {data.fullness}% full · {data.energy}% energy · {data.expansion.owned?"Expansion unlocked":"Expansion locked"}</p>}

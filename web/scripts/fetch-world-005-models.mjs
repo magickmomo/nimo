@@ -58,3 +58,7 @@ await Promise.all(entries.map(async ({name,path,sha})=>{
 const shop=await readFile(new URL("shop.glb",dir));
 if(!valid(shop,"df28fff22f285c6322b7135acf65999f0a4f2e64"))throw Error("Custom garden shop GLB missing or invalid");
 console.log("Custom garden shop verified:",shop.length,"bytes");
+
+const tree=await readFile(new URL("tree.glb",dir));
+if(!valid(tree,"5077d81ca518302e0d73df8a4f311229aa1e782d"))throw Error("Custom garden tree GLB missing or invalid");
+console.log("Custom garden tree verified:",tree.length,"bytes");
