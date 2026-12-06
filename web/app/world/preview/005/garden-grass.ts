@@ -9,7 +9,7 @@ const hash=(x:number,y:number,seed:number)=>fraction(Math.sin(x*127.1+y*311.7+se
 export const grassPalette = ["#568b47", "#729f4d", "#91b768", "#aacb65", "#bed77a"] as const;
 
 export function gardenGrass(size: number) {
-  // The plane is used only for sampling. The existing tiles provide the visible ground.
+  // The plane is used only for sampling. A continuous lawn provides the visible ground.
   const span = size + 2;
   const center = (size - 1) / 2;
   const geometry = new T.PlaneGeometry(span, span, span, span)
@@ -58,7 +58,6 @@ export function gardenGrass(size: number) {
         sample: ({position}) => {
           const x = Math.round(position.x), z = Math.round(position.z);
           if (!grassyTiles.has(x + ":" + z)) return 0;
-          if (Math.abs(position.x - x) > .45 || Math.abs(position.z - z) > .45) return 0;
           const patch = Math.sin(position.x * 7 + position.z * 3)
             * Math.cos(position.z * 6 - position.x * 2);
           return .45 + patch * .38;

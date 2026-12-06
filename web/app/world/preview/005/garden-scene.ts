@@ -1,6 +1,6 @@
 import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
-import {gardenBorder,type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
+import {type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
 import {gardenGrass,grassPalette} from "./garden-grass";
 import {gardenModels} from "./garden-models";
@@ -70,17 +70,9 @@ export function mountGarden(host:HTMLDivElement,onShopStatus:(status:string)=>vo
   function draw(s:GardenSnapshot) {
     clear(terrain);
     grass.update(s);
-    for(let y=0;y<s.size;y++)for(let x=0;x<s.size;x++)
-      box(terrain,grassPalette[(x*13+y*7+x*y)%grassPalette.length],x,-.13,y,.98,.24,.98);
-    for(const tile of gardenBorder(s.size)) {
-      const {x,y:z}=tile;
-      const expansion=x===s.expansion.x&&z===s.expansion.y;
-      box(terrain,expansion&&s.expansion.owned?grassPalette[0]:"#dadbd4",x,-.147,z,.95,.23,.95);
-      if((x+z)%2!==0||(expansion&&s.expansion.owned)) continue;
-      const ink=expansion?"#788575":"#a8aba2";
-      box(terrain,ink,x,.012,z+.05,.245,.05,.18);
-      mesh(terrain,new T.TorusGeometry(.082,.02,8,16),ink,x,.021,z-.06).rotation.x=Math.PI/2;
-    }
+    // One continuous lawn; coordinates and locked land remain simulation-only.
+    box(terrain,grassPalette[1],(s.size-1)/2,-.13,(s.size-1)/2,s.size,.24,s.size);
+    if(s.expansion.owned)box(terrain,grassPalette[1],s.expansion.x,-.13,s.expansion.y,1,.24,1);
     for(const o of s.objects){
       const {x,y:z}=o;
       if(o.id==="fruit-tree"){tree(x,z,false);continue;}

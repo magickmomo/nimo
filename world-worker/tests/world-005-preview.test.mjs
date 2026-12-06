@@ -36,7 +36,7 @@ test("blank local world has no active memory, visitor or live landmarks",()=>{
  assert.equal(snapshot(state,0).size,6);
  assert.equal(snapshot(state,0).expansion.owned,false);
  assert.deepEqual(state.position,p(2,3));
- assert.deepEqual(observe(state,0).actions,["walk","wait","plant","sapling"]);
+ assert.deepEqual(observe(state,0).actions,["walk","wait"]);
  assert.ok(!observe(state,0).objects.some(o=>o.kind==="oracle"));
 });
 
@@ -45,25 +45,25 @@ test("seed identity stays private until maturity and watering and harvesting are
  state=run(state,"buy",{item:"mystery"});
  assert.deepEqual(state.seedPackets,["turnip","blue-strawberry"]);
  assert.ok(!JSON.stringify(snapshot(state,0)).includes('"crop":"blue-strawberry"'));
- state=walk(state,3,2);
- state=run(state,"plant",{target:p(3,3)});
- state=run(state,"water",{target:p(3,3)},500);
- state=run(state,"harvest",{target:p(3,3)},500+cropMs-1,false);
+ state=walk(state,3,3);
+ state=run(state,"plant",{target:p(4,3)});
+ state=run(state,"water",{target:p(4,3)},500);
+ state=run(state,"harvest",{target:p(4,3)},500+cropMs-1,false);
  assert.equal(state.produce.turnip,0);
- assert.equal(snapshot(state,500+cropMs).plots.find(t=>t.x===3&&t.y===3).stage,"mature");
- state=run(JSON.parse(JSON.stringify(state)),"harvest",{target:p(3,3)},500+cropMs);
+ assert.equal(snapshot(state,500+cropMs).plots.find(t=>t.x===4&&t.y===3).stage,"mature");
+ state=run(JSON.parse(JSON.stringify(state)),"harvest",{target:p(4,3)},500+cropMs);
  assert.equal(state.produce.turnip,1);
- state=run(state,"harvest",{target:p(3,3)},500+cropMs,false);
+ state=run(state,"harvest",{target:p(4,3)},500+cropMs,false);
  assert.equal(state.produce.turnip,1);
- state=run(state,"plant",{target:p(3,3)});
- state=run(state,"water",{target:p(3,3)},1000);
- assert.equal(snapshot(state,1000+cropMs).plots.find(t=>t.x===3&&t.y===3).crop,null);
- assert.equal(snapshot(state,1000+2*cropMs).plots.find(t=>t.x===3&&t.y===3).crop,"blue-strawberry");
+ state=run(state,"plant",{target:p(4,3)});
+ state=run(state,"water",{target:p(4,3)},1000);
+ assert.equal(snapshot(state,1000+cropMs).plots.find(t=>t.x===4&&t.y===3).crop,null);
+ assert.equal(snapshot(state,1000+2*cropMs).plots.find(t=>t.x===4&&t.y===3).crop,"blue-strawberry");
 });
 
 test("sapling site chosen by caller survives a reloaded save and changes routing",()=>{
- for(const site of [p(2,2),p(1,4)]){
-  let state=walk(blankSave(),site.x,site.y-1);
+ for(const site of [p(0,3),p(3,0)]){
+  let state=walk(blankSave(),site.x,site.y+1);
   state=run(state,"sapling",{target:site});
   const reloaded=JSON.parse(JSON.stringify(state));
   assert.ok(!positioned(reloaded).isWalkable(site));
@@ -73,10 +73,10 @@ test("sapling site chosen by caller survives a reloaded save and changes routing
 });
 
 test("one sale funds expansion; replay and stale/failed charges cannot duplicate it",()=>{
- let state=walk(blankSave(),3,2);
- state=run(state,"plant",{target:p(3,3)});
- state=run(state,"water",{target:p(3,3)},500);
- state=run(state,"harvest",{target:p(3,3)},500+cropMs);
+ let state=walk(blankSave(),3,3);
+ state=run(state,"plant",{target:p(4,3)});
+ state=run(state,"water",{target:p(4,3)},500);
+ state=run(state,"harvest",{target:p(4,3)},500+cropMs);
  state=walk(state,2,1);
  state=run(state,"sell",{item:"turnip"});
  assert.equal(state.coins,23);
@@ -159,7 +159,7 @@ test("entry isolates writes and audit from the read-only port; save resumes thro
 test("reference has a six-by-six garden with locked rim and a real shop footprint",()=>{
  const state=blankSave();
  const view=snapshot(state,0);
- assert.deepEqual(view.plots.map(({x,y})=>[x,y]),[[3,3],[4,3],[3,4],[4,4]]);
+ assert.deepEqual(view.plots.map(({x,y})=>[x,y]),[[4,3],[5,3],[4,4],[5,4]]);
  assert.deepEqual(view.objects.filter(o=>["shop","bench","fruit-tree"].includes(o.id)).map(o=>[o.id,o.x,o.y]),[
    ["shop",0,0],["bench",5,0],["fruit-tree",0,5],
  ]);
@@ -182,8 +182,8 @@ test("existing preview saves keep their crops, sapling, unlocked land and histor
  old.turns=[{id:"old-turn",appliedVersion:17,route:[p(1,0),p(0,0)]}];
  const resumed=loadGardenSave(old);
  assert.deepEqual(resumed.position,p(2,3));
- assert.deepEqual(resumed.tiles["3,3"].plant,crop);
- assert.deepEqual(resumed.tiles["1,4"].plant,tree);
+ assert.deepEqual(resumed.tiles["4,3"].plant,crop);
+ assert.deepEqual(resumed.tiles["0,3"].plant,tree);
  assert.equal(resumed.expanded,true);
  assert.equal(resumed.coins,12);
  assert.equal(resumed.cognitive.intention,"Grow something");
@@ -191,3 +191,11 @@ test("existing preview saves keep their crops, sapling, unlocked land and histor
  assert.deepEqual(snapshot(resumed,0).lastRoute,[]);
  assert.equal(loadGardenSave(resumed),resumed);
 });
+
+ test("revision 3 separates fixtures by at least one tile and preserves revision 2 crops",()=>{
+ const view=snapshot(blankSave(),0);
+ const cells=o=>Array.from({length:(o.footprint?.width??1)*(o.footprint?.height??1)},(_,i)=>p(o.x+i%(o.footprint?.width??1),o.y+Math.floor(i/(o.footprint?.width??1))));
+ for(let i=0;i<view.objects.length;i++)for(let j=i+1;j<view.objects.length;j++)for(const a of cells(view.objects[i]))for(const b of cells(view.objects[j]))assert.ok(Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))>=2);
+ const old={...blankSave(),layoutRevision:2,tiles:{"3,3":{plant:{crop:"turnip",plantedAt:0,readyAt:500}},"4,3":{plant:null},"3,4":{plant:null},"4,4":{plant:null}}};
+ assert.equal(loadGardenSave(old).tiles["4,3"].plant.crop,"turnip");
+ });
