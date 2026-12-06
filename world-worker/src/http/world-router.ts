@@ -12,6 +12,7 @@ import { requestInbox, changeRequestStatus, respondToCreatorRequest } from "../c
 import { projectList } from "../projects";
 import { sketchbookSnapshot, sketchbookPage, type SketchFilter } from "../sketchbook";
 import { recentTrace } from "../action-trace";
+import {listSocialDrafts} from "../social-drafts";
 import { decisionAuditExport } from "../decision-input-audit";
 import { advanceJourney, journeySnapshot, pauseJourney, resumeJourney } from "../journeys";
 import { publicEvents, journalPage, type EventRow } from "../journal/events";
@@ -66,6 +67,12 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         parsed>Date.now()+60000 || parsed<Date.now()-90*86400000)
         return json({error:"Invalid journal anchor"},400);
       return json(await journalPage(env.DB,window,before,until));
+    }
+    if (path === "/social/drafts" && request.method === "GET") {
+      const enabled=env.SOCIAL_DRAFTS_ENABLED==="true";
+      return new Response(JSON.stringify({enabled,drafts:enabled?await listSocialDrafts(env.DB):[]}),{
+        headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store"}
+      });
     }
     if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true",memory:await memoryBudgetSnapshot(env)});
     if (path === "/experience" && request.method === "GET") {

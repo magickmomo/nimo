@@ -6,7 +6,7 @@ import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/
 import { hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
-import { buildActionMenu } from "../action-menu";
+import { buildActionMenu, DRAFT_ACTION, withSocialDraft } from "../action-menu";
 import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
 import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
@@ -175,7 +175,7 @@ export async function tick(env: Env, experiment = false) {
     invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage
       ?oracleInvitation(true,oracleHistory[0]?.status??null):null,
     status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday,...(freeOracle?{cost:0,remainingRun:oracleRemainingToday}:{})};
-  const menu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
@@ -188,6 +188,8 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  const menu=withSocialDraft(baseMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
+    ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
   // Reserve quota *before* the model call, including failures.
   await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
     .bind(day(now), now.toISOString()).run();
@@ -237,7 +239,9 @@ export async function tick(env: Env, experiment = false) {
         .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
       return {status:"budget_wait"};
     }
-    const message=error instanceof Error ? error.message : String(error);
+    const message=menu.tools.includes(DRAFT_ACTION)
+      ? "Model decision failed (private draft option was offered)"
+      : error instanceof Error ? error.message : String(error);
     const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
     try {
       await finishTrace(env.DB,modelTrace,"failed",message,
@@ -251,7 +255,9 @@ export async function tick(env: Env, experiment = false) {
   }
   // Model selection is now final. Archive it once; a failed D1 trace update
   // cannot change the archived outcome or prevent the chosen action running.
-  const auditKey=await archiveDecision({status:"selected",decision:d});
+  const draftSelected=d.toolCall?.name===DRAFT_ACTION;
+  const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
+  const auditKey=await archiveDecision({status:"selected",decision:draftSelected?{...d,toolCall:loggedTool}:d});
   try {
     await finishTrace(env.DB,modelTrace,"completed",
       `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -295,7 +301,7 @@ export async function tick(env: Env, experiment = false) {
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:d.toolCall??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -329,6 +335,7 @@ export async function tick(env: Env, experiment = false) {
       {novelty:novelty.novelty});
   const next: WorldState = {
     ...state, identity,
+    ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,

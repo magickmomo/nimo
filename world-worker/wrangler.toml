@@ -31,3 +31,6 @@ API_BUDGET_ENABLED = "true"
 STRUCTURED_THINKING = "true"
 INTENTION_PROGRESS = "true"
 COMPACT_CONTEXT = "true"
+
+# Private outbox only. No external publishing connection.
+SOCIAL_DRAFTS_ENABLED = "true"

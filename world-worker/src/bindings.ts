@@ -12,6 +12,7 @@ export type Env = BudgetEnv & {
   MEMORY_MODEL?: string;
   MEMORY_CONSOLIDATION_ENABLED?: string;
   STRUCTURED_THINKING?: string;
+  SOCIAL_DRAFTS_ENABLED?: string;
   INTENTION_PROGRESS?: string;
   WORLD_INTERNAL_SECRET: string;
 };
