@@ -23,7 +23,7 @@ export function gardenModels(onReady:()=>void,onShopStatus:(status:string)=>void
    const model=source.clone(true);
    const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
    const scale=Math.min(width/Math.max(size.x,size.z,.001),height/Math.max(size.y,.001));
-   const wrapper=new T.Group();wrapper.position.set(x,y,z);wrapper.scale.setScalar(scale);model.position.sub(new T.Vector3(center.x,bounds.min.y,center.z));wrapper.add(model);
+   const wrapper=new T.Group();wrapper.position.set(x,y,z);wrapper.scale.setScalar(scale);model.position.sub(new T.Vector3(center.x,bounds.min.y,center.z));wrapper.add(model);if(name==="shop")wrapper.rotation.y=-Math.PI/2;
    model.traverse(child=>{if(child instanceof T.Mesh){child.castShadow=true;child.receiveShadow=true;child.geometry=child.geometry.clone();const copy=(m:T.Material)=>{const cloned=m.clone();if(cloned instanceof T.MeshStandardMaterial){cloned.flatShading=flatShading;if(name==="strawberry")cloned.color.set("#729bc6");}return cloned;};child.material=Array.isArray(child.material)?child.material.map(copy):copy(child.material);}});
    parent.add(wrapper);if(name==="shop")onShopStatus("Custom shop loaded");return true;
   },
