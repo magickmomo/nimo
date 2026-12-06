@@ -5,6 +5,7 @@ export type MemoryRow = {
   memory_kind?:string|null; status:string; created_at:string; updated_at:string; reviewed_at:string|null;
   evidence_count:number;
   reinforcement_hours:number;
+  need_evidence_json?:string|null;
 };
 export const MAX_ACTIVE_MEMORIES=24;
 
@@ -23,16 +24,25 @@ export async function consolidatedMemories(db:D1Database):Promise<MemoryRow[]> {
     .bind(MAX_ACTIVE_MEMORIES).all<MemoryRow>();
   return result.results;
 }
-/** Decisions only rank by evidence count when breaking ties for established food.
- * Leave full diagnostic evidence statistics on the explicit history endpoint. */
-export async function recallMemories(db:D1Database):Promise<MemoryRow[]>{
-  const result=await db.prepare(`SELECT m.id,m.subject,m.statement,m.category,m.confidence,m.status,m.memory_kind,
-    m.created_at,m.updated_at,m.reviewed_at,
-    CASE WHEN m.category='food' AND m.status='established'
-      THEN (SELECT COUNT(*) FROM memory_evidence_v2 WHERE memory_id=m.id) ELSE 0 END AS evidence_count,
-    0 AS reinforcement_hours
-    FROM consolidated_memories_v2 m WHERE m.status NOT IN ('retired','contradicted') AND m.category!='knowledge'
-    ORDER BY m.updated_at DESC,m.id DESC LIMIT ?`).bind(MAX_ACTIVE_MEMORIES).all<MemoryRow>();
+/** Only critical decisions inspect evidence, with four indexed links per
+ * established memory and no scan of the journal or older links. */
+export async function recallMemories(db:D1Database, includeNeedEvidence=false):Promise<MemoryRow[]>{
+  const result=await db.prepare(`WITH active AS (
+    SELECT id,subject,statement,category,confidence,status,memory_kind,created_at,updated_at,reviewed_at
+    FROM consolidated_memories_v2 WHERE status NOT IN ('retired','contradicted') AND category!='knowledge'
+    ORDER BY updated_at DESC,id DESC LIMIT ?
+  )
+  SELECT m.*,0 AS evidence_count,0 AS reinforcement_hours,
+    CASE WHEN ? AND m.status='established' AND coalesce(m.memory_kind,'semantic')='semantic'
+      THEN (
+        SELECT json_group_array(json_object('eventId',e.id,'action',e.action,'outcome',json(ep.outcome_json)))
+        FROM (SELECT event_id,relationship FROM memory_evidence_v2 WHERE memory_id=m.id
+              ORDER BY event_id DESC LIMIT 4) links
+        JOIN episodic_memory ep ON ep.event_id=links.event_id
+        JOIN events e ON e.id=links.event_id
+        WHERE e.kind='tool' AND links.relationship='supports'
+      ) END AS need_evidence_json
+    FROM active m ORDER BY m.updated_at DESC,m.id DESC`).bind(MAX_ACTIVE_MEMORIES,Number(includeNeedEvidence)).all<MemoryRow>();
   return result.results;
 }
 export async function recallEvidenceIds(db:D1Database,id:number){

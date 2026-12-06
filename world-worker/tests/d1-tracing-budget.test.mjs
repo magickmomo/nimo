@@ -9,7 +9,7 @@ const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8")
 test("preparation reads don't create expensive D1 action traces",()=>{
   assert.doesNotMatch(worker,/traced\(env\.DB,"recall"/);
   assert.doesNotMatch(worker,/traced\(env\.DB,"perceive"/);
-  assert.match(worker,/const \[history,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory\] = await Promise\.all/);
+  assert.match(worker,/const longTermMemories=await recallMemories\(env\.DB,Boolean\(urgentNeed\)\)/);
   assert.match(worker,/await recordSight\(env\.DB,position\)/);
   assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
 });

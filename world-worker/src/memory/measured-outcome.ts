@@ -15,17 +15,6 @@ export function describeMeal({fruit,beforeFullness,afterFullness,censored}: Meal
   });
 }
 
-// Decision-time recall reads existing consolidated records without another evidence query.
-export function measuredFullnessGains(statement: string): Set<string>|null {
-  const meals = /(?:^|(?<=\.\s))Ate ([a-z][a-z0-9_-]{0,31}) fruit\. Fullness (\d+(?:\.\d+)?)% → (\d+(?:\.\d+)?)% \(([+-]?\d+(?:\.\d+)?) percentage points\)\./gi;
-  let gained: Set<string>|null = null;
-  for(const [,fruit,before,after,delta] of statement.matchAll(meals)){
-    gained ??= new Set();
-    if(+after>+before && +after<=100 && +delta>0)gained.add(fruit.toLowerCase());
-  }
-  return gained;
-}
-
 export function readMealObservation(raw?: string|null): MealObservation|undefined {
   if(!raw)return;
   try {

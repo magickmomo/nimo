@@ -5,6 +5,7 @@ export { consolidatedMemories, memoryEvidence, recallMemories, recallEvidenceIds
 export { inspectAndRemember, objectMemory, saveObjectNote } from "./object-memory";
 export { searchHistoricalMemory } from "./historical-memory";
 export { consolidatePersonalExperiences } from "./personal-memory-consolidation";
-export { CRITICAL_FULLNESS, selectRelevantMemories } from "./personal-memory-recall";
+export { selectRelevantMemories } from "./personal-memory-recall";
+export { isCriticalFullness, type NeedEffect, type UrgentNeed } from "./need-evidence";
 export { eligibleEvent } from "./validate-memory-proposals";
 export { describeMeal } from "./measured-outcome";

@@ -171,77 +171,49 @@ test("thoughts support reflections and cannot by themselves verify a physical ou
  assert.throws(()=>validatedProposals({memories:[{...proposal,kind:"semantic"}]},events,[]),/requires verified evidence/);
 });
 
-test("replay the stuck live prompt: a learned food effect earns one of three recall slots at 0% fullness",async()=>{
- const {selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
- const record=(id,subject,statement,category="experience",status="tentative",evidence_count=2)=>
-  ({id,subject,statement,category,status,evidence_count,confidence:.8});
- const memories=[
-  record(207,"navigation:travel_to_various_natural_objects_confirmed","Travel beside tree_005, rock_001, and shrub_001 was successful."),
-  record(204,"object:tree_003_characteristics_and_location","Travel beside tree_003 is reliably achievable.","object"),
-  record(205,"strategy:avoid_redundant_travel_after_complete_inspection_and_picking_unavailable","Repeating travel is unproductive. Set a fresh nearby nature walk or creative activity."),
-  record(169,"food:amber_fruit_effectiveness_for_fullness_restoration","Eating amber fruit reliably restores fullness significantly, as observed when fullness increased from about 66.21% to 100% after consumption.","food","established"),
- ];
- const ctx={goal:"Take a gentle walk and notice a new nearby natural feature.",activity:"travel_to_object",
-  visibleObjectIds:["tree_005","tree_003","rock_001","shrub_001"],availableActions:["travel_to_object","inspect","eat_fruit"],
-  carriedFruits:["amber"],needs:["fullness","hunger"],recent:["TRAVEL OK beside tree_005 and tree_003","Arrived beside shrub_001"],
-  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
- const normal=selectRelevantMemories(memories,{...ctx,fullness:.6});
- const critical=selectRelevantMemories(memories,{...ctx,fullness:0});
- assert.deepEqual(critical.map(m=>m.id),[169,...normal.filter(m=>m.id!==169).slice(0,2).map(m=>m.id)]);
- assert.equal(critical.length,3);
- assert.notEqual(normal[0].id,169);
- assert.equal(selectRelevantMemories(memories,{...ctx,fullness:.15})[0].id,169);
- assert.deepEqual(selectRelevantMemories(memories,{...ctx,fullness:0},0),[]);
- assert.equal(ctx.goal,"Take a gentle walk and notice a new nearby natural feature.");
+test("a critical need reserves one existing slot using observations, not memory prose",async()=>{
+ const {recallNeedEvidence,selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
+ const {isCriticalFullness}=await loadTs("../src/memory/need-evidence.ts");
+ const observation=(subjectId,before=0,after=35,metric="fullness")=>({subjectId,before,after,metric,censored:false});
+ const record=(id,subject,statement,observations,status="established")=>({
+  id,subject,statement,status,category:"experience",confidence:.8,
+  need_evidence_json:observations&&JSON.stringify([{eventId:id+100,action:"CONSUMED",outcome:{needEffects:observations}}]),
+ });
+ const art=[1,2,3].map(id=>record(id,"sketch","Draw strokes for the open-grass sketch."));
+ const soup=record(4,"meal:soup","This prose does not mention the effect.",[
+  observation("item:soup"),observation("item:soup",70,25,"thirst"),
+ ]);
+ const red=record(5,"meal:red","Red restores fullness!",[observation("fruit:red",14,0)]);
+ const blue=record(6,"meal:blue","Blue restores fullness!",[observation("fruit:blue",0,0)]);
+ const bread=record(7,"meal:bread","Tried bread.",[observation("item:bread",2,30)]);
+ const tentative=record(8,"meal:pie","Pie restores fullness.",[observation("item:pie")],"tentative");
+ const memories=[...art,soup,red,blue,bread,tentative];
+ const urgentNeed={metric:"fullness",improve:"increase",carried:["fruit:red","fruit:blue","item:pie"],known:["item:soup"]};
+ const ctx={goal:"Draw the open-grass sketch",activity:"draw_strokes",visibleObjectIds:[],availableActions:["draw_strokes"]};
+ assert.equal(isCriticalFullness(.15),true);
+ assert.equal(isCriticalFullness(.16),false);
+ const recalled=selectRelevantMemories(memories,{...ctx,urgentNeed});
+ assert.deepEqual(recalled.map(m=>m.id),[4,1,2]);
+ assert.match(recalled[0].statement,/soup.*Fullness 0% → 35%/);
+ assert.equal(recalled[0].priorityEvidenceId,104);
+ assert.deepEqual(selectRelevantMemories(memories,ctx).map(m=>m.id),[1,2,3]);
+ assert.deepEqual(selectRelevantMemories(memories,{...ctx,urgentNeed},0),[]);
+ assert.equal(recallNeedEvidence(memories,{...urgentNeed,known:[]}),null);
+ assert.equal(recallNeedEvidence(memories,{...urgentNeed,carried:["item:bread"]})?.id,7);
+ assert.match(recallNeedEvidence(memories,{...urgentNeed,metric:"thirst",improve:"decrease"}).statement,/Thirst 70% → 25%/);
 });
 
-test("food recall uses learned effects, prefers carried food, and falls back to a last-seen source",async()=>{
- const {criticalFoodRecall}=await loadTs("../src/memory/personal-memory-recall.ts");
- const m=(id,fruit,statement,status="established",evidence_count=4,confidence=.8)=>
-  ({id,subject:"food:"+fruit,category:"food",statement,status,evidence_count,confidence});
- const memories=[
-  m(1,"red","Red fruit does not restore fullness."),
-  m(2,"blue","Eating blue fruit raised fullness.","tentative"),
-  m(3,"green","Green fruit restores fullness.","established",0),
-  m(4,"purple","Purple fruit restores fullness."),
-  m(5,"amber","Amber fruit restores fullness.","established",10,.9),
-  m(6,"red","Red fruit lowers fullness."),
- ];
- const base={goal:null,activity:null,visibleObjectIds:[],availableActions:[],fullness:0,
-  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
- assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:["red","blue","green","purple"]})?.id,4);
- assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:[]})?.id,5);
- assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:["red","blue","green"],lastSeenFoodSources:[]}),null);
- assert.equal(criticalFoodRecall(memories,{...base,fullness:.16,carriedFruits:["purple"]}),null);
-});
-
-test("critical recall recognizes the measured meals that consolidation saves",async()=>{
- const {criticalFoodRecall,selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
- const {describeMeal}=await loadTs("../src/memory/measured-outcome.ts");
- const measured=(fruit,beforeFullness,afterFullness,censored=false)=>describeMeal({fruit,beforeFullness,afterFullness,censored});
- const food=(id,statement,overrides={})=>({id,subject:"food:fruit",category:"food",status:"established",
-  evidence_count:8,confidence:.8,statement,...overrides});
- const amber=food(169,measured("amber",16.79,51.79));
- const context={goal:"Complete the open-grass sketch",activity:"draw_strokes",fullness:0,visibleObjectIds:[],
-  availableActions:["draw_strokes","travel_to_object"],carriedFruits:[],
-  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
- const sketch=[1,2,3].map(id=>food(id,"Draw strokes to complete the open-grass sketch.",{category:"experience"}));
- assert.equal(amber.statement,"Ate amber fruit. Fullness 16.79% → 51.79% (+35 percentage points).");
- assert.deepEqual(selectRelevantMemories([...sketch,amber],context).map(m=>m.id),[169,1,2]);
- assert.deepEqual(selectRelevantMemories([...sketch,amber],{...context,fullness:.16}).map(m=>m.id),[1,2,3]);
-
- const loss=food(4,measured("red",14.25,0,true));
- const flat=food(5,measured("blue",14.25,14.25));
- const boundary=food(6,measured("red",0,0,true));
- const mismatched=food(7,"Ate red fruit. Fullness 22% → 4% (+18 percentage points).");
- const tentative=food(8,amber.statement,{status:"tentative"});
- const unsupported=food(9,amber.statement,{evidence_count:0});
- const withoutSource={...context,carriedFruits:["red","blue"],lastSeenFoodSources:[]};
- assert.equal(criticalFoodRecall([loss,flat,boundary,mismatched,amber],withoutSource),null);
- assert.equal(criticalFoodRecall([tentative,unsupported],context),null);
- const mixed=food(10,loss.statement+" "+amber.statement);
- assert.equal(criticalFoodRecall([mixed],withoutSource),null);
- assert.equal(criticalFoodRecall([mixed],context)?.id,10);
+test("a non-food remedy uses the same recall rule and needs a verified measurement",async()=>{
+ const {recallNeedEvidence}=await loadTs("../src/memory/personal-memory-recall.ts");
+ const row=(outcome,eventId=88)=>({id:9,status:"established",confidence:.85,category:"experience",
+  need_evidence_json:JSON.stringify([{eventId,action:"RESTED",outcome}])});
+ const rest={subjectId:"activity:rest",metric:"fatigue",before:90,after:40,censored:false};
+ const need={metric:"fatigue",improve:"decrease",carried:[],known:["activity:rest"]};
+ const hit=recallNeedEvidence([row({needEffects:[rest]})],need);
+ assert.equal(hit.priorityEvidenceId,88);
+ assert.match(hit.statement,/rest.*Fatigue 90% → 40%/);
+ assert.equal(recallNeedEvidence([row({needEffects:[rest],failed:true}),row({needEffects:[{...rest,after:-1}]}),
+  row({predictedNeedEffects:[rest]}),row({needEffects:[rest]},0)],need),null);
 });
 
 test("a completed meal is rendered and saved as measured, not as an LLM success claim",async()=>{

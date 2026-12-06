@@ -1,4 +1,4 @@
-import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience } from "../memory";
+import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import { BudgetBlocked } from "../api-budget";
 import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
@@ -101,11 +101,12 @@ export async function tick(env: Env, experiment = false) {
   // Recall and perception are read-side preparation, not meaningful autonomous
   // actions. Keep them out of D1 action_trace: each start/finish touches indexed
   // rows and runs for every decision, consuming the daily rows-written quota.
-  const [history,workspace,memory,objects,pendingMessage,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory] = await Promise.all([
+  const [history,workspace,memory,objects,pendingMessage,projects,creatorRequests,sketchbook,oracleHistory,rate] = await Promise.all([
     events(env.DB,120),env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
       .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results),
-    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),recallMemories(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),
+    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
   ]);
+  let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
   const position = await getPosition(env.DB);
   await recordSight(env.DB,position);
   await refreshWildflowers(env.DB,now.getTime());
@@ -115,12 +116,16 @@ export async function tick(env: Env, experiment = false) {
     wildflowers:wildflowers.patches
       .map(p=>({id:p.id,x:p.x+1,y:p.y+1,blooms:p.blooms,
         directlyAdjacent:adjacent(position,p),description:"Low wildflowers in a sparse patch of grass"}))};
-  const rate=await hungerRate(env.DB);
   await refreshFood(env.DB,now.getTime());
   const food=await foodView(env.DB);
   const vending=await vendingSnapshot(env.DB);
   const garden=await gardenSnapshot(env.DB,now.getTime());
-  let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
+  const urgentNeed:UrgentNeed|undefined=isCriticalFullness(fullnessFromHunger(emotions.hunger))?{
+    metric:"fullness",improve:"increase",carried:food.inventory.map(item=>"fruit:"+item.fruit),
+    known:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
+      ? ["fruit:"+tree.seen_fruit]:[]),
+  }:undefined;
+  const longTermMemories=await recallMemories(env.DB,Boolean(urgentNeed));
   const actionHistory=recentChoices(world.state.curiosityActionHistory);
   const earlierRewards = await pendingRewards(env.DB, world.state.rewardCursor ?? 0);
   const lastRewardId = earlierRewards.at(-1)?.id ?? (world.state.rewardCursor ?? 0);
@@ -213,7 +218,7 @@ export async function tick(env: Env, experiment = false) {
   try {
     d=await decide(env,{
       state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
-      food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,projects,creatorRequests,
+      food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
       sketchbook,oracleHistory,oracleEncounter,
     },{
       onUsage:value=>{usage=value;},
@@ -281,7 +286,10 @@ export async function tick(env: Env, experiment = false) {
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
       ? {fruit:verifiedExperience.subject,beforeFullness:100-verifiedExperience.before,
-        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,...(effect?{effect}:{})}
+        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,
+        needEffects:[{subjectId:"fruit:"+verifiedExperience.subject,metric:"fullness",
+          before:100-verifiedExperience.before,after:100-verifiedExperience.after,
+          censored:verifiedExperience.censored}] satisfies NeedEffect[],...(effect?{effect}:{})}
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
