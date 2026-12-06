@@ -3,7 +3,7 @@ import {decisionResponseFormat,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
-import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,CRITICAL_FULLNESS,type consolidatedMemories,type objectMemory} from "../memory";
+import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,isCriticalFullness,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
 import {fullnessFromHunger} from "../../../shared/world-model/world";
@@ -46,6 +46,7 @@ type DecisionContext = {
   garden: GardenState;
   knownObjectIds: readonly string[];
   longTermMemories: Awaited<ReturnType<typeof consolidatedMemories>>;
+  urgentNeed?: UrgentNeed;
   projects: Awaited<ReturnType<typeof projectList>>;
   creatorRequests: Awaited<ReturnType<typeof requestContext>>;
   sketchbook: Awaited<ReturnType<typeof sketchbookSnapshot>>;
@@ -56,7 +57,7 @@ export type ModelDecision = Decision & {structuredThought?:StructuredThought;int
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
-  knownObjectIds,longTermMemories,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,
+  knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,
 }: DecisionContext, {
   onUsage,onRequest,
 }: {
@@ -99,16 +100,14 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   // Expose a single unambiguous fullness meter to the model; stored D1 hunger remains inverse.
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
-  const criticalNeedsContext=!pendingMessage&&modelEmotions.fullness<=CRITICAL_FULLNESS
+  const criticalNeedsContext=!pendingMessage&&isCriticalFullness(modelEmotions.fullness)
     ? "\nWhen fullness is critically low, consider your carried food and what you learned about it, or a known food source if needed. Stock from an earlier visit is not a guarantee. You can address a need and return to your current intention afterward; the choice remains yours." : "";
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
-    fullness:modelEmotions.fullness,
-    lastSeenFoodSources:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
-      ? [{id:tree.id,fruit:tree.seen_fruit}]:[]),
+    urgentNeed,
     needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
     recent:experience.recentEvents.filter(e=>e.action!=="RETRIEVAL_OK").slice(0,2).map(e=>e.content),
   });
@@ -134,7 +133,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
     recentExperiences:experience.recentEvents,
-    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:await recallEvidenceIds(env.DB,m.id)}))),
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,

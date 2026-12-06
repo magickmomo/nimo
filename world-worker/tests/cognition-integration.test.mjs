@@ -31,7 +31,7 @@ test("verified eating travels through the shared experience, consolidation and r
     assert.match(eaten.text,/Ate amber fruit\. Fullness .*\(\+35 percentage points\)/);
     assert.doesNotMatch(eaten.text,/success|EAT OK/i);
     return review([{operation:"create",kind:"semantic",subject:"fruit:amber",category:"food",
-      statement:"Amber fruit made fullness fall by 18 points.",confidence:0.65,
+      statement:"Amber fruit made fullness fall by 18 points.",confidence:0.8,
       evidenceIds:[eaten.id],contradicts:[]}]);
   });
   const env=envFor(DB);
@@ -42,6 +42,8 @@ test("verified eating travels through the shared experience, consolidation and r
   assert.equal(outcome.fruit,"amber");
   assert.ok(Math.abs(outcome.afterFullness-outcome.beforeFullness-35)<0.01);
   assert.equal(outcome.censored,false);
+  assert.deepEqual(outcome.needEffects,[{subjectId:"fruit:amber",metric:"fullness",
+    before:outcome.beforeFullness,after:outcome.afterFullness,censored:false}]);
   assert.equal(sqlite.prepare("SELECT event_id FROM memory_evidence_v2").get().event_id,episode.event_id);
   assert.equal(sqlite.prepare("SELECT count FROM world_food_memory").get().count,10);
   const memory=sqlite.prepare("SELECT memory_kind,statement FROM consolidated_memories_v2").get();
@@ -59,6 +61,20 @@ test("verified eating travels through the shared experience, consolidation and r
   assert.match(requests.at(-1).input,/"retrieved":/);
   await worker.tick(env,true);
   assert.doesNotMatch(requests.at(-1).input,/"retrieved":/);
+  sqlite.exec(`UPDATE world SET state=json_set(state,'$.emotions.hunger',1,'$.currentGoal','Draw the open-grass sketch') WHERE id=1;
+    INSERT INTO world_food_inventory(fruit) VALUES('amber');
+    UPDATE consolidated_memories_v2 SET statement='Text can change without losing the measured outcome.' WHERE id=1;
+    INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence) VALUES
+     ('sketch:1','Draw the open-grass sketch.','experience','established',0.9),
+     ('sketch:2','Draw the open-grass sketch.','experience','established',0.9),
+     ('sketch:3','Draw the open-grass sketch.','experience','established',0.9);`);
+  await worker.tick(env,true);
+  const prompt=JSON.parse(requests.at(-1).input.split("\n\n")[1]);
+  assert.equal(prompt.needsPercent.fullness,0);
+  assert.equal(prompt.recentMemories.length,3);
+  assert.equal(prompt.recentMemories[0].id,1);
+  assert.match(prompt.recentMemories[0].statement,/Ate amber fruit.*\+35 percentage points/);
+  assert.deepEqual(prompt.recentMemories[0].evidenceIds,[episode.event_id]);
   assert.equal(reviews,1);
 });
 

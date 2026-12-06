@@ -7,7 +7,7 @@ async function load(file){
  const {outputFiles}=await build({entryPoints:[new URL(file,import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
  return import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 }
-test("recall preserves ranking inputs and bounds evidence IDs without joining the event ledger",async()=>{
+test("recall only reads up to four indexed evidence links for a critical need",async()=>{
  const {sqlite,DB}=isolatedWorld();
  const {consolidatedMemories,recallMemories,recallEvidenceIds,memoryEvidence}=await load("../src/memory/consolidated-memory.ts");
  sqlite.exec(`INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status) VALUES
@@ -16,13 +16,24 @@ test("recall preserves ranking inputs and bounds evidence IDs without joining th
  for(let i=0;i<40;i++){
   const {lastInsertRowid}=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','EAT_OK',?)").run("verified "+i);
   sqlite.prepare("INSERT INTO memory_evidence_v2(memory_id,event_id) VALUES(601,?),(602,?)").run(lastInsertRowid,lastInsertRowid);
+  sqlite.prepare("INSERT INTO episodic_memory(event_id,subject,context_json,outcome_json) VALUES(?,'amber','{}',?)")
+    .run(lastInsertRowid,JSON.stringify({fruit:"amber",beforeFullness:20,afterFullness:55,censored:false}));
  }
- const before=await consolidatedMemories(DB);const after=await recallMemories(DB);
- assert.deepEqual(after.map(x=>x.id),before.map(x=>x.id));
- assert.equal(after.find(x=>x.id===601).evidence_count,40);
- const recall=await load("../src/memory/personal-memory-recall.ts");
- const ctx={goal:"Visit the bench",activity:"eat fruit",availableActions:[],visibleObjectIds:[],carriedFruits:["amber"],fullness:0};
- assert.deepEqual(recall.selectRelevantMemories(after,ctx).map(x=>x.id),recall.selectRelevantMemories(before,ctx).map(x=>x.id));
+ const before=await consolidatedMemories(DB);
+ const normal=await recallMemories(DB);
+ const queries=[];
+ const watched={prepare(sql){queries.push(sql);return DB.prepare(sql);}};
+ const critical=await recallMemories(watched,true);
+ assert.deepEqual(normal.map(x=>x.id),before.map(x=>x.id));
+ assert.ok(normal.every(x=>x.need_evidence_json===null));
+ const evidence=JSON.parse(critical.find(x=>x.id===601).need_evidence_json);
+ assert.deepEqual(evidence.map(e=>e.eventId),await recallEvidenceIds(DB,601));
+ const queryPlan=sqlite.prepare("EXPLAIN QUERY PLAN "+queries[0]).all(24,1).map(row=>row.detail).join(" ");
+ assert.match(queryPlan,/SEARCH memory_evidence_v2 USING INDEX .*memory_id=\?/);
+ assert.match(queryPlan,/SEARCH ep USING INTEGER PRIMARY KEY/);
+ const {recallNeedEvidence}=await load("../src/memory/personal-memory-recall.ts");
+ assert.match(recallNeedEvidence(critical,{metric:"fullness",improve:"increase",carried:["fruit:amber"],known:[]}).statement,
+   /Ate amber fruit.*\+35 percentage points/);
  assert.deepEqual(await recallEvidenceIds(DB,601),(await memoryEvidence(DB,601)).slice(0,4).map(x=>x.id));
 });
 test("ordered sketchbook query uses the new index and keeps the same public ordering",async()=>{
