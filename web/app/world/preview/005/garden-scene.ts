@@ -3,6 +3,7 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gardenBorder,type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
 import {gardenGrass} from "./garden-grass";
+import {defaultRenderSettings,type RenderSettings} from "./render-settings";
 
 export type {GardenSnapshot};
 type Point=GardenSnapshot["position"];
@@ -11,8 +12,8 @@ type Point=GardenSnapshot["position"];
 const grassTiles=["#a9c98a","#adc98c","#b6cd91","#a5c587","#b0ca8c"];
 
 export function mountGarden(host:HTMLDivElement) {
-  const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
-  let pixelated=false;
+  let settings={...defaultRenderSettings};
+  let renderer=new T.WebGLRenderer({antialias:settings.antialias,alpha:true});
   renderer.setPixelRatio(Math.min(2,devicePixelRatio));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -20,7 +21,7 @@ export function mountGarden(host:HTMLDivElement) {
   const scene=new T.Scene();
   const camera=new T.PerspectiveCamera(38,1,0.1,100);
   camera.position.set(2.5,12,8.4);
-  const controls=new OrbitControls(camera,renderer.domElement);
+  let controls=new OrbitControls(camera,renderer.domElement);
   controls.target.set(2.5,0,2.5);
   controls.enableDamping=true;
   controls.minDistance=4;
@@ -37,7 +38,7 @@ export function mountGarden(host:HTMLDivElement) {
   const grass=gardenGrass(6);
   scene.add(terrain,grass.mesh,nimo);
   function mesh(group:T.Group,geometry:T.BufferGeometry,color:string,x:number,y:number,z:number) {
-    const m=new T.Mesh(geometry,new T.MeshStandardMaterial({color}));
+    const m=new T.Mesh(geometry,new T.MeshStandardMaterial({color,flatShading:settings.flatShading}));
     m.position.set(x,y,z);
     m.castShadow=true;
     m.receiveShadow=true;
@@ -121,17 +122,17 @@ export function mountGarden(host:HTMLDivElement) {
       initialFit=false;
     }
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(pixelated?1:Math.min(2,window.devicePixelRatio));
-    const scale=pixelated?3:1;
+    renderer.setPixelRatio(settings.pixelSize>1?1:Math.min(2,window.devicePixelRatio));
+    const scale=settings.pixelSize;
     renderer.setSize(Math.max(1,Math.floor(width/scale)),Math.max(1,Math.floor(height/scale)),false);
     renderer.domElement.style.width=`${width}px`;
     renderer.domElement.style.height=`${height}px`;
-    renderer.domElement.style.imageRendering=pixelated?"pixelated":"auto";
+    renderer.domElement.style.imageRendering=settings.pixelSize>1?"pixelated":"auto";
   };
   const resizeObserver=new ResizeObserver(resize);
   resizeObserver.observe(host);resize();
   let terrainKey="",version=-1,last:Point|undefined,route:Point[]=[],started=0;
-  renderer.setAnimationLoop((time)=>{
+  const animate=(time:number)=>{
     if(route.length>1){
       const phase=Math.max(0,(time-started)/140);
       const i=Math.min(route.length-2,Math.floor(phase)),t=Math.min(1,phase-i);
@@ -143,9 +144,34 @@ export function mountGarden(host:HTMLDivElement) {
     grass.time.value=time/1000;
     grass.walker.value.copy(nimo.position);
     controls.update();renderer.render(scene,camera);
-  });
+  };
+  renderer.setAnimationLoop(animate);
   return {
-    setPixelated(enabled:boolean){if(pixelated!==enabled){pixelated=enabled;resize();}},
+    setRenderSettings(next:RenderSettings){
+      const previous=settings;
+      settings={...next};
+      if(previous.antialias!==next.antialias){
+        // MSAA is a context creation option: recreate only the renderer and its controls.
+        const target=controls.target.clone();
+        const position=camera.position.clone();
+        const replacement=new T.WebGLRenderer({antialias:next.antialias,alpha:true});
+        renderer.setAnimationLoop(null);
+        controls.dispose();
+        renderer.domElement.replaceWith(replacement.domElement);
+        renderer.dispose();renderer.forceContextLoss();
+        renderer=replacement;
+        controls=new OrbitControls(camera,renderer.domElement);
+        controls.target.copy(target);camera.position.copy(position);
+        controls.enableDamping=true;controls.minDistance=4;controls.maxDistance=40;controls.maxPolarAngle=Math.PI/2.2;
+        controls.update();renderer.shadowMap.enabled=true;
+        renderer.setAnimationLoop(animate);
+      }
+      renderer.shadowMap.type=next.hardShadows?T.BasicShadowMap:T.PCFSoftShadowMap;
+      if(previous.hardShadows!==next.hardShadows||previous.antialias!==next.antialias||previous.flatShading!==next.flatShading){
+        scene.traverse(object=>{if(object instanceof T.Mesh){const materials=Array.isArray(object.material)?object.material:[object.material];for(const material of materials){if(material instanceof T.MeshStandardMaterial)material.flatShading=next.flatShading;material.needsUpdate=true;}}});
+      }
+      resize();
+    },
     update(s:GardenSnapshot) {
       const nextKey=JSON.stringify([s.expansion.owned,s.objects,s.plots]);
       if(terrainKey!==nextKey){draw(s);terrainKey=nextKey;}
