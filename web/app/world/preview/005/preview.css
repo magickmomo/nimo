@@ -54,3 +54,9 @@ main:has(> .world-005-preview) {
 .world-005-presets {display:flex;flex-wrap:wrap;gap:5px;justify-content:center;}
 .world-005-render-settings button,.world-005-render-settings select {background:#303630;color:inherit;border:1px solid #59615b;border-radius:5px;padding:5px 8px;font:inherit;cursor:pointer;}
 .world-005-render-settings label {display:flex;align-items:center;gap:4px;white-space:nowrap;}
+
+body:has(.world-005-settings-page){background:#171a18;color:#e4e6df;}
+.world-005-settings-page{max-width:640px;margin:32px auto;padding:20px;}
+.world-005-settings-page a{color:#e4e6df;}
+.world-005-settings-page .world-005-render-settings{display:grid;justify-content:stretch;justify-items:start;gap:16px;margin:20px 0;padding:20px;}
+.world-005-settings-link{display:inline-block;pointer-events:auto;color:#e4e6df;background:#202321;border:1px solid #59615b;border-radius:6px;padding:6px 12px;font-size:.875rem;text-decoration:none;}
