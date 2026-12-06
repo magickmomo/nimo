@@ -1,4 +1,5 @@
 import type {MemoryRow} from "./consolidated-memory";
+import {measuredFullnessGains} from "./measured-outcome";
 
 export type RecallContext={
   goal:string|null;
@@ -26,8 +27,9 @@ export function criticalFoodRecall(memories:MemoryRow[],context:RecallContext):M
   const known=new Set((context.lastSeenFoodSources??[]).map(s=>s.fruit));
   const candidates=memories.flatMap(memory=>{
     if(memory.category!=="food"||memory.status!=="established"||memory.evidence_count<1)return [];
+    const measuredGains=measuredFullnessGains(memory.statement);
     const fruit=[...new Set([...carried,...known])].find(name=>
-      memory.statement.split(/(?<=[.!?])\s+/).some(sentence=>{
+      measuredGains ? measuredGains.has(name) : memory.statement.split(/(?<=[.!?])\s+/).some(sentence=>{
         if(!terms(sentence).has(name))return false;
         return /\b(?:restor\w*|increas\w*|rais\w*|improv\w*|boost\w*|replenish\w*)\b[^.!?]{0,35}\bfullness\b|\b(?:reduc\w*|reliev\w*|eas\w*)\b[^.!?]{0,25}\bhunger\b/i.test(sentence)
           && !/\b(?:not|never|no|cannot|can't|didn't|doesn't|harm\w*|decreas\w*|lower\w+)\b/i.test(sentence);

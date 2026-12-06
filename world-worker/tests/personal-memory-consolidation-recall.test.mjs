@@ -215,6 +215,35 @@ test("food recall uses learned effects, prefers carried food, and falls back to 
  assert.equal(criticalFoodRecall(memories,{...base,fullness:.16,carriedFruits:["purple"]}),null);
 });
 
+test("critical recall recognizes the measured meals that consolidation saves",async()=>{
+ const {criticalFoodRecall,selectRelevantMemories}=await loadTs("../src/memory/personal-memory-recall.ts");
+ const {describeMeal}=await loadTs("../src/memory/measured-outcome.ts");
+ const measured=(fruit,beforeFullness,afterFullness,censored=false)=>describeMeal({fruit,beforeFullness,afterFullness,censored});
+ const food=(id,statement,overrides={})=>({id,subject:"food:fruit",category:"food",status:"established",
+  evidence_count:8,confidence:.8,statement,...overrides});
+ const amber=food(169,measured("amber",16.79,51.79));
+ const context={goal:"Complete the open-grass sketch",activity:"draw_strokes",fullness:0,visibleObjectIds:[],
+  availableActions:["draw_strokes","travel_to_object"],carriedFruits:[],
+  lastSeenFoodSources:[{id:"tree_004",fruit:"amber"}]};
+ const sketch=[1,2,3].map(id=>food(id,"Draw strokes to complete the open-grass sketch.",{category:"experience"}));
+ assert.equal(amber.statement,"Ate amber fruit. Fullness 16.79% → 51.79% (+35 percentage points).");
+ assert.deepEqual(selectRelevantMemories([...sketch,amber],context).map(m=>m.id),[169,1,2]);
+ assert.deepEqual(selectRelevantMemories([...sketch,amber],{...context,fullness:.16}).map(m=>m.id),[1,2,3]);
+
+ const loss=food(4,measured("red",14.25,0,true));
+ const flat=food(5,measured("blue",14.25,14.25));
+ const boundary=food(6,measured("red",0,0,true));
+ const mismatched=food(7,"Ate red fruit. Fullness 22% → 4% (+18 percentage points).");
+ const tentative=food(8,amber.statement,{status:"tentative"});
+ const unsupported=food(9,amber.statement,{evidence_count:0});
+ const withoutSource={...context,carriedFruits:["red","blue"],lastSeenFoodSources:[]};
+ assert.equal(criticalFoodRecall([loss,flat,boundary,mismatched,amber],withoutSource),null);
+ assert.equal(criticalFoodRecall([tentative,unsupported],context),null);
+ const mixed=food(10,loss.statement+" "+amber.statement);
+ assert.equal(criticalFoodRecall([mixed],withoutSource),null);
+ assert.equal(criticalFoodRecall([mixed],context)?.id,10);
+});
+
 test("a completed meal is rendered and saved as measured, not as an LLM success claim",async()=>{
  const {reviewExperience,validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[
