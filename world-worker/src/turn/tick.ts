@@ -23,7 +23,7 @@ import { startTrace, finishTrace } from "../action-trace";
 import { saveDecisionInputAudit, type DecisionInputAudit } from "../decision-input-audit";
 import { advanceJourney, recordSight } from "../journeys";
 import { destination, objectAt, modelPerception, displayPoint, WORLD_SIZE } from "../../../shared/world-model/world-map";
-import { events } from "../journal/events";
+import { events, INTENTION_RATIONALE } from "../journal/events";
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
 import { decisionEnvironmentMemory } from "../world/environment-memory";
@@ -374,7 +374,8 @@ export async function tick(env: Env, experiment = false) {
     const event=await env.DB.prepare("SELECT event_id AS id FROM structured_thoughts WHERE trace_id=?").bind(modelTrace).first<{id:number}>();
     console.log("NIMO_STRUCTURED_THOUGHT",JSON.stringify({decisionKey,eventId:event?.id,...d.structuredThought}));
   } else if (d.action!=="ACT") {
-    const eventId=await log(env.DB, d.action==="REQUEST"?"request":"thought", d.monologue, d.action);
+    const eventId=await log(env.DB, d.action==="REQUEST"?"request":"thought", d.monologue,
+      d.intentionUpdate ? INTENTION_RATIONALE : d.action);
     if(d.action==="REQUEST"){
       try{await recordCreatorRequest(env.DB,eventId,d.monologue);}
       catch(e){console.error("Request inbox indexing failed",e);}

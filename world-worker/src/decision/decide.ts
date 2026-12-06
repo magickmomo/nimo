@@ -11,7 +11,7 @@ import type {modelPerception} from "../../../shared/world-model/world-map";
 import type {requestContext} from "../creator-requests";
 import type {foodView} from "../food";
 import type {GardenState} from "../garden";
-import type {EventRow} from "../journal/events";
+import {INTENTION_RATIONALE,type EventRow} from "../journal/events";
 import type {recentOracle} from "../oracle";
 import type {PriorityPolicy} from "../priority-policy";
 import type {projectList} from "../projects";
@@ -86,6 +86,11 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="plant_seed"||name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
   const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"));
+  // Preserve the same recent-event window without backfilling omitted prose.
+  // The legacy comparison suppresses the latest duplicate in existing saves.
+  const priorReason=state.intentionProgress?.lastTransition?.reason;
+  const recentExperiences=experience.recentEvents.filter(e=>e.action!==INTENTION_RATIONALE &&
+    !(priorReason && e.kind==="thought" && e.action==="OBSERVE" && e.content===priorReason));
   const visitorInstructions = pendingMessage
     ? `A visitor is speaking to you now. Use top-level action REPLY with toolCall:null and make monologue the actual answer to the question below, not a promise to answer later. Your normal movement tools are temporarily unavailable during a REPLY, but they return on your next autonomous turn. If you choose to accept an actionable request, store what you intend to do in replyIntent; do not claim you already did it. Question: ${JSON.stringify(pendingMessage.content)}`
     : "";
@@ -93,7 +98,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
-  const offeredExperienceIds=new Set(experience.recentEvents.map(e=>e.id));
+  const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
     ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
     : []);
@@ -109,7 +114,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     carriedFruits:food.inventory.map(item=>item.fruit),
     urgentNeed,
     needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
-    recent:experience.recentEvents.filter(e=>e.action!=="RETRIEVAL_OK").slice(0,2).map(e=>e.content),
+    recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
   const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
@@ -132,7 +137,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     latestThinking:latestThought
       ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
-    recentExperiences:experience.recentEvents,
+    recentExperiences,
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},

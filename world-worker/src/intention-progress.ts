@@ -59,7 +59,11 @@ export function progressView(goal:string|null, progress:IntentionProgress) {
     if(attempt.forCurrentIntention)progressSignals[attempt.status]=(progressSignals[attempt.status]??0)+1;
   }
   const familiarExplorationAttempts=progress.familiarExplorationAttempts??0;
-  return {goal,since:progress.since,lastTransition:progress.lastTransition,attempts,progressSignals,
+  const transition=progress.lastTransition;
+  // The operation and citations are useful; the model's reason is not a verified fact.
+  const lastTransition=transition?{tick:transition.tick,operation:transition.operation,goal:transition.goal,
+    evidenceEventIds:transition.evidenceEventIds}:null;
+  return {goal,since:progress.since,lastTransition,attempts,progressSignals,
     familiarExplorationAttempts,...(familiarExplorationAttempts>=6?{reviewSuggested:true}:{})};
 }
 

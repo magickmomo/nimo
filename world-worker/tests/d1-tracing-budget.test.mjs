@@ -16,7 +16,7 @@ test("preparation reads don't create expensive D1 action traces",()=>{
 
 test("passive monologue is persisted in journal but not action_trace",()=>{
   assert.doesNotMatch(worker,/traced\(env\.DB,kind,/);
-  assert.match(worker,/await log\(env\.DB, d\.action==="REQUEST"\?"request":"thought", d\.monologue, d\.action\)/);
+  assert.match(worker,/await log\(env\.DB, d\.action==="REQUEST"\?"request":"thought", d\.monologue,\s*d\.intentionUpdate \? INTENTION_RATIONALE : d\.action\)/);
   assert.match(worker,/await log\(env\.DB, "reply", d\.monologue, `REPLY_TO:/);
 });
 
