@@ -1,3 +1,4 @@
+import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
@@ -53,6 +54,7 @@ export async function executeAction(env: Env, {
   let noveltyEvidence:NoveltyEvidence=null;
   // Unsuccessful attempts remain in the journal, but do not satisfy curiosity.
   let toolFailed=false;
+  let movementEffect:ObservableEffect|undefined;
   let outcomeEventId:number|null=null;
   let toolEventId:number|null=null;
   const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
@@ -92,8 +94,17 @@ export async function executeAction(env: Env, {
         if(!menu.travelObjectIds?.includes(call.objectId))throw Error("Object is not visible");
         const from=await getPosition(env.DB);
         const to=objectTravelDestination(from,call.objectId,perception);
-        if(from.x!==to.x||from.y!==to.y){await beginJourney(env.DB,from,to);await advanceJourney(env.DB,new Date(),true);}
-        toolOutcome=`TRAVEL OK: beside ${call.objectId} at (${to.x+1}, ${to.y+1})`;
+        const moved=from.x!==to.x||from.y!==to.y;
+        if(moved){
+          await beginJourney(env.DB,from,to);
+          const arrival=await advanceJourney(env.DB,new Date(),true);
+          if(arrival.status!=="completed")throw Error("Object journey did not complete during this turn");
+        }
+        const effect=await observedPosition(env.DB,from,to,call.objectId);
+        movementEffect=effect;
+        const label=`${call.objectId} at (${effect.to.x}, ${effect.to.y})`;
+        toolOutcome=effect.destination==="already_there" ? `TRAVEL OK: already beside ${label}; no movement.`
+          : `TRAVEL OK: beside ${label}; ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_OK");
       } else if (call.name === "travel_to") {
         const from = await getPosition(env.DB);
@@ -103,7 +114,13 @@ export async function executeAction(env: Env, {
         catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
         toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
         await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
-         await advanceJourney(env.DB,new Date(),true);
+        const arrival=await advanceJourney(env.DB,new Date(),true);
+        if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
+          const effect=await observedPosition(env.DB,from,arrival.position);
+          movementEffect=effect;
+          outcomeEventId=toolEventId=arrival.arrivalEventId;
+          toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+        }
         // Each verified waypoint will receive its own reward in advanceJourney.
         // Starting a journey does not earn points.
       } else if (call.name === "inspect") {
@@ -268,5 +285,6 @@ export async function executeAction(env: Env, {
       verifiedExperience={type:"failure",subject:call.name,reason:err instanceof Error?err.message:String(err)};
     }
   }
-  return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId};
+  return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
+    effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }
