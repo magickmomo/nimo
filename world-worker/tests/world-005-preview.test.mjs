@@ -5,6 +5,8 @@ import {importTypeScript} from "./import-typescript.mjs";
 const {blankSave,cropMs,cap}=await importTypeScript(new URL("../src/world-005/state.ts",import.meta.url));
 const {runTurn,parseCommand,prepareBrainTurn}=await importTypeScript(new URL("../src/world-005/turn.ts",import.meta.url));
 const {snapshot,observe,positioned}=await importTypeScript(new URL("../src/world-005/observation.ts",import.meta.url));
+const {loadGardenSave}=await importTypeScript(new URL("../src/world-005/layout-save.ts",import.meta.url));
+const {gardenBorder}=await importTypeScript(new URL("../../shared/world-model/world-005-view.ts",import.meta.url));
 const {default:worker,World005Preview}=await importTypeScript(new URL("../src/world-005/entry.ts",import.meta.url));
 
 const p=(x,y)=>({x,y});
@@ -33,34 +35,34 @@ test("blank local world has no active memory, visitor or live landmarks",()=>{
  assert.ok(Object.values(state.cognitive).every(v=>v===null||v.length===0));
  assert.equal(snapshot(state,0).size,6);
  assert.equal(snapshot(state,0).expansion.owned,false);
- assert.deepEqual(state.position,p(0,0));
- assert.deepEqual(observe(state,0).actions,["walk","wait","inspect","buy"]);
+ assert.deepEqual(state.position,p(2,3));
+ assert.deepEqual(observe(state,0).actions,["walk","wait","plant","sapling"]);
  assert.ok(!observe(state,0).objects.some(o=>o.kind==="oracle"));
 });
 
 test("seed identity stays private until maturity and watering and harvesting are authoritative",()=>{
- let state=blankSave();
+ let state=walk(blankSave(),2,1);
  state=run(state,"buy",{item:"mystery"});
  assert.deepEqual(state.seedPackets,["turnip","blue-strawberry"]);
  assert.ok(!JSON.stringify(snapshot(state,0)).includes('"crop":"blue-strawberry"'));
- state=walk(state,1,1);
- state=run(state,"plant",{target:p(1,2)});
- state=run(state,"water",{target:p(1,2)},500);
- state=run(state,"harvest",{target:p(1,2)},500+cropMs-1,false);
+ state=walk(state,3,2);
+ state=run(state,"plant",{target:p(3,3)});
+ state=run(state,"water",{target:p(3,3)},500);
+ state=run(state,"harvest",{target:p(3,3)},500+cropMs-1,false);
  assert.equal(state.produce.turnip,0);
- assert.equal(snapshot(state,500+cropMs).plots.find(t=>t.x===1&&t.y===2).stage,"mature");
- state=run(JSON.parse(JSON.stringify(state)),"harvest",{target:p(1,2)},500+cropMs);
+ assert.equal(snapshot(state,500+cropMs).plots.find(t=>t.x===3&&t.y===3).stage,"mature");
+ state=run(JSON.parse(JSON.stringify(state)),"harvest",{target:p(3,3)},500+cropMs);
  assert.equal(state.produce.turnip,1);
- state=run(state,"harvest",{target:p(1,2)},500+cropMs,false);
+ state=run(state,"harvest",{target:p(3,3)},500+cropMs,false);
  assert.equal(state.produce.turnip,1);
- state=run(state,"plant",{target:p(1,2)});
- state=run(state,"water",{target:p(1,2)},1000);
- assert.equal(snapshot(state,1000+cropMs).plots.find(t=>t.x===1&&t.y===2).crop,null);
- assert.equal(snapshot(state,1000+2*cropMs).plots.find(t=>t.x===1&&t.y===2).crop,"blue-strawberry");
+ state=run(state,"plant",{target:p(3,3)});
+ state=run(state,"water",{target:p(3,3)},1000);
+ assert.equal(snapshot(state,1000+cropMs).plots.find(t=>t.x===3&&t.y===3).crop,null);
+ assert.equal(snapshot(state,1000+2*cropMs).plots.find(t=>t.x===3&&t.y===3).crop,"blue-strawberry");
 });
 
 test("sapling site chosen by caller survives a reloaded save and changes routing",()=>{
- for(const site of [p(2,2),p(4,4)]){
+ for(const site of [p(2,2),p(1,4)]){
   let state=walk(blankSave(),site.x,site.y-1);
   state=run(state,"sapling",{target:site});
   const reloaded=JSON.parse(JSON.stringify(state));
@@ -71,10 +73,11 @@ test("sapling site chosen by caller survives a reloaded save and changes routing
 });
 
 test("one sale funds expansion; replay and stale/failed charges cannot duplicate it",()=>{
- let state=walk(blankSave(),1,1);
- state=run(state,"plant",{target:p(1,2)});
- state=run(state,"water",{target:p(1,2)},500);
- state=run(state,"harvest",{target:p(1,2)},500+cropMs);
+ let state=walk(blankSave(),3,2);
+ state=run(state,"plant",{target:p(3,3)});
+ state=run(state,"water",{target:p(3,3)},500);
+ state=run(state,"harvest",{target:p(3,3)},500+cropMs);
+ state=walk(state,2,1);
  state=run(state,"sell",{item:"turnip"});
  assert.equal(state.coins,23);
  state=walk(state,5,2);
@@ -95,20 +98,20 @@ test("one sale funds expansion; replay and stale/failed charges cannot duplicate
 });
 
 test("recovery cannot mint duplicate free seeds; soil requires tools",()=>{
- let state=blankSave();
+ let state=walk(blankSave(),2,1);
  state.coins=0;
  state.seedPackets=[];
  state=run(state,"recover",{});
  state=run(state,"recover",{},100,false);
  assert.equal(state.seedPackets.length,1);
- state=run(state,"prepare",{target:p(0,1)},100,false);
- assert.equal(state.tiles["0,1"],undefined);
+ state=run(state,"prepare",{target:p(3,1)},100,false);
+ assert.equal(state.tiles["3,1"],undefined);
  state.coins=30;
  state=run(state,"buy",{item:"shovel"});
- state=run(state,"prepare",{target:p(0,1)});
- state=run(state,"plant",{target:p(0,1)},100,false);
+ state=run(state,"prepare",{target:p(3,1)});
+ state=run(state,"plant",{target:p(3,1)},100,false);
  state=run(state,"buy",{item:"dibber"});
- assert.equal(run(state,"plant",{target:p(0,1)}).seedPackets.length,0);
+ assert.equal(run(state,"plant",{target:p(3,1)}).seedPackets.length,0);
 });
 
 test("brain port receives a redacted observation and has no write access",async()=>{
@@ -120,7 +123,7 @@ test("brain port receives a redacted observation and has no write access",async(
    input.position.x=99;
    return {name:"wait"};
  });
- assert.deepEqual(state.position,p(0,0));
+ assert.deepEqual(state.position,p(2,3));
  assert.equal(next.observationVersion,0);
  assert.equal(runTurn(state,next,100,()=>0).trace.applied,true);
 });
@@ -142,13 +145,49 @@ test("entry isolates writes and audit from the read-only port; save resumes thro
  assert.equal((await read("/audit")).status,404);
  assert.equal((await worker.fetch(new Request("https://nimos.garden/snapshot"),env)).status,404);
  assert.equal((await read("/snapshot")).status,200);
- const body=JSON.stringify(command(blankSave(),"walk",{target:p(0,1)}));
+ const body=JSON.stringify(command(blankSave(),"walk",{target:p(2,4)}));
  assert.equal((await read("/turn",{method:"POST",body})).status,404);
  assert.equal((await read("/turn",{method:"POST",body,headers:auth})).status,200);
  instance=new World005Preview({storage});
- assert.deepEqual((await (await read("/snapshot")).json()).position,p(0,1));
+ assert.deepEqual((await (await read("/snapshot")).json()).position,p(2,4));
  const audit=await (await read("/audit",{headers:auth})).json();
  assert.equal(audit.turns[0].outcome,"Walked to destination");
  assert.ok(Object.values(audit.cognitiveEntries).every(x=>x===0));
  assert.equal((await (await read("/turn",{method:"POST",body,headers:auth})).json()).replayed,true);
+});
+
+test("reference has a six-by-six garden with locked rim and a real shop footprint",()=>{
+ const state=blankSave();
+ const view=snapshot(state,0);
+ assert.deepEqual(view.plots.map(({x,y})=>[x,y]),[[3,3],[4,3],[3,4],[4,4]]);
+ assert.deepEqual(view.objects.filter(o=>["shop","bench","fruit-tree"].includes(o.id)).map(o=>[o.id,o.x,o.y]),[
+   ["shop",0,0],["bench",5,0],["fruit-tree",0,5],
+ ]);
+ const rim=gardenBorder(view.size);
+ assert.equal(rim.length,28);
+ assert.equal(new Set(rim.map(t=>t.x+","+t.y)).size,28);
+ for(const t of rim) assert.equal(positioned(state).isWalkable(t),false);
+ assert.equal(positioned(state).objectAt(p(1,1))?.id,"shop");
+ const adjacent=walk(state,2,1);
+ assert.ok(observe(adjacent,100).actions.includes("buy"));
+ assert.equal(run(adjacent,"buy",{item:"seed"}).coins,18);
+});
+
+test("existing preview saves keep their crops, sapling, unlocked land and history",()=>{
+ const old={...blankSave(),layoutRevision:undefined,version:17,coins:12,position:p(0,0),expanded:true};
+ const crop={crop:"turnip",plantedAt:500,readyAt:500+cropMs};
+ const tree={crop:"sapling",plantedAt:900,readyAt:600_000};
+ old.tiles={"1,2":{plant:crop},"4,4":{plant:tree},"5,5":{plant:null}};
+ old.cognitive.intention="Grow something";
+ old.turns=[{id:"old-turn",appliedVersion:17,route:[p(1,0),p(0,0)]}];
+ const resumed=loadGardenSave(old);
+ assert.deepEqual(resumed.position,p(2,3));
+ assert.deepEqual(resumed.tiles["3,3"].plant,crop);
+ assert.deepEqual(resumed.tiles["1,4"].plant,tree);
+ assert.equal(resumed.expanded,true);
+ assert.equal(resumed.coins,12);
+ assert.equal(resumed.cognitive.intention,"Grow something");
+ assert.equal(resumed.turns[0].id,"old-turn");
+ assert.deepEqual(snapshot(resumed,0).lastRoute,[]);
+ assert.equal(loadGardenSave(resumed),resumed);
 });

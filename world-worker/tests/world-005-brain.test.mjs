@@ -6,6 +6,7 @@ import {sqliteAdapter} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
 
 const {World005Preview}=await importTypeScript(new URL("../src/world-005/entry.ts",import.meta.url));
+const {blankSave}=await importTypeScript(new URL("../src/world-005/state.ts",import.meta.url));
 const schema=readFileSync(new URL("../migrations-world-005/0001_blank_cognition.sql",import.meta.url),"utf8");
 
 test("the isolated Worker chooses actions, consolidates evidence and recalls it after restart",async t=>{
@@ -15,7 +16,8 @@ test("the isolated Worker chooses actions, consolidates evidence and recalls it 
   for (const database of [sqlite,otherWorld]) database.exec(schema);
   otherWorld.exec("INSERT INTO events(kind,action,content) VALUES('tool','INSPECT_OK','PREVIOUS_WORLD_SENTINEL')");
   sqlite.exec("UPDATE personal_memory_cursor SET updated_at='2026-12-06T12:00:00.000Z'");
-  const data=new Map();
+  // Start beside the new shop footprint while keeping cognition blank.
+  const data=new Map([["world-005-preview:v1",{...blankSave(),position:{x:2,y:1}}]]);
   const storage={
     get:async key=>structuredClone(data.get(key)),
     put:async (key,value)=>{data.set(key,structuredClone(value));},

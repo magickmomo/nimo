@@ -1,6 +1,6 @@
 import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
-import type {GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
+import {gardenBorder,type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
 import {gardenGrass} from "./garden-grass";
 
@@ -18,12 +18,12 @@ export function mountGarden(host:HTMLDivElement) {
   host.append(renderer.domElement);
   const scene=new T.Scene();
   const camera=new T.PerspectiveCamera(38,1,0.1,100);
-  camera.position.set(10,9,11);
+  camera.position.set(2.5,12,8.4);
   const controls=new OrbitControls(camera,renderer.domElement);
   controls.target.set(2.5,0,2.5);
   controls.enableDamping=true;
   controls.minDistance=4;
-  controls.maxDistance=22;
+  controls.maxDistance=40;
   controls.maxPolarAngle=Math.PI/2.2;
   scene.add(new T.HemisphereLight("#fff9ef","#719b63",1.8));
   const sun=new T.DirectionalLight("#fff1db",1.2);
@@ -67,10 +67,35 @@ export function mountGarden(host:HTMLDivElement) {
     grass.update(s);
     for(let y=0;y<s.size;y++)for(let x=0;x<s.size;x++)
       box(terrain,grassTiles[(x*13+y*7+x*y)%grassTiles.length],x,-.13,y,.98,.24,.98);
-    box(terrain,s.expansion.owned?"#a9c98a":"#879894",s.expansion.x,-.13,s.expansion.y,.98,.24,.98);
+    for(const tile of gardenBorder(s.size)) {
+      const {x,y:z}=tile;
+      const expansion=x===s.expansion.x&&z===s.expansion.y;
+      box(terrain,expansion&&s.expansion.owned?grassTiles[0]:"#dadbd4",x,-.147,z,.95,.23,.95);
+      if((x+z)%2!==0||(expansion&&s.expansion.owned)) continue;
+      const ink=expansion?"#788575":"#a8aba2";
+      box(terrain,ink,x,.012,z+.05,.245,.05,.18);
+      mesh(terrain,new T.TorusGeometry(.082,.02,8,16),ink,x,.021,z-.06).rotation.x=Math.PI/2;
+    }
     for(const o of s.objects){
       const {x,y:z}=o;
       if(o.id==="fruit-tree"){tree(x,z,false);continue;}
+      if(o.id==="shop"&&o.footprint){
+        const {width,height}=o.footprint;
+        const cx=x+(width-1)/2,cz=z+(height-1)/2;
+        box(terrain,"#d7b78c",cx,.4,cz,width-.22,.8,height-.22);
+        const roof=new T.ConeGeometry((width+.14)/Math.SQRT2,.57,4);
+        roof.rotateY(Math.PI/4);
+        mesh(terrain,roof,"#a9684f",cx,1.02,cz);
+        box(terrain,"#76553e",cx+.39,.275,cz+(height-.22)/2+.014,.36,.55,.035);
+        box(terrain,"#efdfb2",cx-.4,.455,cz+(height-.22)/2+.014,.39,.29,.035);
+        continue;
+      }
+      if(o.id==="bench"){
+        box(terrain,"#bb905e",x,.19,z,.75,.095,.37);
+        box(terrain,"#987554",x,.41,z-.15,.75,.20,.066);
+        for(const dx of [-.27,.27]) box(terrain,"#5f6048",x+dx,.14,z,.063,.29,.29);
+        continue;
+      }
       if(o.id==="well"){
         mesh(terrain,new T.CylinderGeometry(.33,.35,.34,12),"#8c938d",x,.17,z);
         mesh(terrain,new T.CylinderGeometry(.25,.25,.02,12),"#70b7bc",x,.35,z);
@@ -82,12 +107,19 @@ export function mountGarden(host:HTMLDivElement) {
     for(const p of s.plots){
       box(terrain,"#61422d",p.x,.02,p.y,.84,.08,.76);
       if(p.crop==="sapling"){tree(p.x,p.y,p.stage!=="mature");continue;}
+      for(const offset of [-.23,0,.23]) box(terrain,"#87634a",p.x+offset,.075,p.y,.072,.032,.56);
       if(p.stage) globe(terrain,p.crop==="blue-strawberry"?"#729bc6":"#8ab477",p.x,.12,p.y,p.stage==="mature"?.23:p.stage==="growing"?.15:.08);
     }
   }
+  let initialFit=true;
   const resize=()=>{
     const width=Math.max(1,host.clientWidth),height=Math.max(1,host.clientHeight);
-    camera.aspect=width/height;camera.updateProjectionMatrix();renderer.setSize(width,height);
+    camera.aspect=width/height;
+    if(initialFit&&width>1&&height>1){
+      camera.position.sub(controls.target).multiplyScalar(Math.min(2.65,Math.max(1,.92/camera.aspect))).add(controls.target);
+      initialFit=false;
+    }
+    camera.updateProjectionMatrix();renderer.setSize(width,height);
   };
   const resizeObserver=new ResizeObserver(resize);
   resizeObserver.observe(host);resize();
@@ -107,7 +139,7 @@ export function mountGarden(host:HTMLDivElement) {
   });
   return {
     update(s:GardenSnapshot) {
-      const nextKey=JSON.stringify([s.expansion.owned,s.plots]);
+      const nextKey=JSON.stringify([s.expansion.owned,s.objects,s.plots]);
       if(terrainKey!==nextKey){draw(s);terrainKey=nextKey;}
       if(version===s.version) return;
       if(s.version===version+1&&last&&s.lastRoute[0]?.x===last.x&&s.lastRoute[0]?.y===last.y){

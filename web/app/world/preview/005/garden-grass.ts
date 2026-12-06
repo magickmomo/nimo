@@ -40,7 +40,11 @@ export function gardenGrass(size:number) {
   function update(snapshot:GardenSnapshot) {
     const tiles=Array.from({length:size*size},(_,index)=>({x:index%size,y:Math.floor(index/size)}));
     if (snapshot.expansion.owned) tiles.push(snapshot.expansion);
-    const occupied=new Set([...snapshot.plots,...snapshot.objects].map(tile=>tile.x+":"+tile.y));
+    const occupied=new Set(snapshot.plots.map(tile=>tile.x+":"+tile.y));
+    for(const object of snapshot.objects){
+      const {width,height}=object.footprint??{width:1,height:1};
+      for(let y=0;y<height;y++)for(let x=0;x<width;x++) occupied.add((object.x+x)+":"+(object.y+y));
+    }
     let index=0;
     for (const tile of tiles) {
       if (occupied.has(tile.x+":"+tile.y)) continue;

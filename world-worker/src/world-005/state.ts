@@ -1,6 +1,6 @@
 import type {IntentionProgress} from "../intention-progress";
 import type {Point} from "../../../shared/world-model/map-layout";
-import {key,preparedPlots,start} from "./layout";
+import {key,mapRevision,preparedPlots,start} from "./layout";
 
 export type Crop = "turnip" | "blue-strawberry";
 export type Plant = {crop:Crop|"sapling"; plantedAt:number; readyAt:number|null};
@@ -21,7 +21,7 @@ export type Save = ReturnType<typeof blankSave>;
 
 export function blankSave() {
   return {
-    world:"005", version:0, position:{...start}, coins:20, expanded:false,
+    world:"005", layoutRevision:mapRevision, layoutChangedAtVersion:-1, version:0, position:{...start}, coins:20, expanded:false,
     seedPackets:["turnip" as Crop], saplings:1, water:2, produce:{turnip:0,"blue-strawberry":0,fruit:0},
     fullnessAt:null as number|null,
     tools:{shovel:false,dibber:false,can:true}, energy:100, fullness:100, fruitAvailableAt:0,

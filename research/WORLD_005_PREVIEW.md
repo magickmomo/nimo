@@ -59,3 +59,13 @@ feature branch when its workflow is available for dispatch. With a dedicated
 `WORLD_005_PREVIEW_TOKEN` configured, the same operations are available directly
 against the preview Worker. Regular public polling reads the Durable Object
 snapshot and does not query the memory database.
+
+## Reference layout
+
+The viewer frames a 6×6 owned garden inside a one-tile grey rim. The shop
+occupies the northwest 2×2, the bench is northeast, the fruit tree is southwest,
+Nimo starts near the centre, and the four prepared plots form a 2×2 east of him.
+The well and chest remain available. The rim shows future expansion space;
+the marked east square remains the only purchase in this build. Loading an old
+preview save remaps its starter plots and overlapping plants without resetting
+inventory, ownership or cognitive history.

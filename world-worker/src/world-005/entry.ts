@@ -1,5 +1,6 @@
 import {observe,snapshot} from "./observation";
-import {blankSave,type Save} from "./state";
+import {loadGardenSave} from "./layout-save";
+import type {Save} from "./state";
 import {parseCommand,runTurn} from "./turn";
 
 import {brainEnv,brainTurn,brainStatus,consolidatePersonalExperiences,syncExperiences,type BrainEnv} from "./brain-turn";
@@ -32,7 +33,7 @@ export class World005Preview {
     const now=Date.now();
     const storage=this.state.storage;
     if(path==="/snapshot"||path==="/observe"||path==="/audit"){
-      const saved=await storage.get<Save>(saveKey)??blankSave();
+      const saved=loadGardenSave(await storage.get<Save>(saveKey));
       if(path==="/snapshot") return json(snapshot(saved,now));
       if(path==="/observe") return json(observe(saved,now));
       const id=url.searchParams.get("id");
@@ -48,7 +49,7 @@ export class World005Preview {
     if(this.busy) return json({error:"Another World 005 operation is running"},409);
     this.busy=true;
     try {
-      const saved=await storage.get<Save>(saveKey)??blankSave();
+      const saved=loadGardenSave(await storage.get<Save>(saveKey));
       const configured=brainEnv(this.env??{});
       if(path==="/brain-turn"||path==="/consolidate"){
         if(!configured) return json({error:"World 005 cognition is not configured"},503);
@@ -66,7 +67,7 @@ export class World005Preview {
       // Pick the random draw once, not once per transaction attempt.
       const roll=Math.random();
       return await this.state.storage.transaction(async storage=>{
-        const saved=await storage.get<Save>(saveKey)??blankSave();
+        const saved=loadGardenSave(await storage.get<Save>(saveKey));
         const {state,trace,replayed}=runTurn(saved,command,now,()=>roll);
         if(!replayed) await storage.put(saveKey,state);
         return json({trace,replayed,version:state.version},trace.applied?200:422);

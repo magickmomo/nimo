@@ -1,5 +1,5 @@
 import type {Point} from "../../../shared/world-model/map-layout";
-import {distance,expansion,objects,owned,same,start} from "./layout";
+import {distance,distanceToObject,expansion,objects,owned,same,start} from "./layout";
 import {observe,positioned} from "./observation";
 import {garden} from "./gardening";
 import {cap,currentFullness,type Save,type Turn} from "./state";
@@ -58,7 +58,7 @@ export function runTurn(saved:Save,command:Command,now:number,random:()=>number)
 
 function execute(state:Save,{name,target,item}:Choice,now:number,random:()=>number,route:Point[]) {
   const here=state.position;
-  const near=(id:string)=>requireThat(objects.some(o=>o.id===id&&distance(o,here)===1),`Stand beside ${id} first`);
+  const near=(id:string)=>requireThat(objects.some(o=>o.id===id&&distanceToObject(here,o)===1),`Stand beside ${id} first`);
   if(name==="walk"){
     requireThat(target&&owned(target,state.expanded),"Target is outside owned land");
     const path=positioned(state).shortestPath(here,target);
@@ -70,7 +70,7 @@ function execute(state:Save,{name,target,item}:Choice,now:number,random:()=>numb
   }
   if(name==="wait") return "Waited";
   if(name==="inspect"){
-    const object=objects.find(o=>o.id===item&&distance(o,here)===1);
+    const object=objects.find(o=>o.id===item&&distanceToObject(here,o)===1);
     requireThat(object,"Stand beside the object first");
     if(object.id==="shop") return `Shop prices: ${JSON.stringify(prices)}; produce sale: ${JSON.stringify(salePrice)}. Adjacent land: ${landPrice} coins.`;
     if(object.id==="fruit-tree") return now>=state.fruitAvailableAt?"Fruit is ready to pick":"The fruit is still regrowing";

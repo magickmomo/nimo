@@ -1,5 +1,5 @@
 import type {Point} from "../../../shared/world-model/map-layout";
-import {distance,key,objects,owned,preparedPlots,same,saplingSites} from "./layout";
+import {distance,key,owned,preparedPlots,same,saplingSites,start,staticOccupied} from "./layout";
 import {growthTime,requireThat} from "./economy";
 import {plantStage,treeMs,type Save} from "./state";
 
@@ -8,7 +8,7 @@ export const starterHole = (p:Point) => preparedPlots.some(plot=>same(plot,p));
 export function garden(state:Save,name:string,p:Point,now:number) {
   requireThat(owned(p,state.expanded), "That tile isn't owned");
   requireThat(distance(state.position,p)===1,"Stand beside the target first");
-  requireThat(!objects.some(o=>same(o,p))&&!same(p,{x:0,y:0}),"This tile is occupied or reserved");
+  requireThat(!staticOccupied(p)&&!same(p,start),"This tile is occupied or reserved");
   const tile=state.tiles[key(p)];
   if(name==="prepare"){
     requireThat(state.tools.shovel&&!tile,"Preparing new soil requires a shovel and grass");
