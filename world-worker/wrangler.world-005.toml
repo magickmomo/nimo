@@ -12,3 +12,9 @@ class_name = "World005Preview"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["World005Preview"]
+
+[[d1_databases]]
+binding = "WORLD_005_MEMORY"
+database_name = "nimo-world-005-preview"
+database_id = "00000000-0000-4000-8000-000000000005"
+migrations_dir = "migrations-world-005"

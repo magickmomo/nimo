@@ -1,6 +1,6 @@
 import { eligibleEvent, type VerifiedEvent } from "./validate-memory-proposals";
 
-export async function searchHistoricalMemory(db: D1Database, query: string) {
+export async function searchHistoricalMemory(db: D1Database, query: string, includedSources?: readonly string[]) {
   const terms = [...new Set(query.toLowerCase().match(/[a-z0-9_-]+/g))].slice(0,6);
   if (!terms.length) throw Error("Search needs words");
   const sources = [
@@ -10,7 +10,7 @@ export async function searchHistoricalMemory(db: D1Database, query: string) {
     ["artwork", "SELECT s.id,s.title,s.intention,s.status,i.description FROM nimo_sketches s LEFT JOIN nimo_artwork_inspections i ON i.sketch_id=s.id AND i.status='completed'", "s.title || ' ' || coalesce(s.intention,'') || ' ' || coalesce(i.description,'')", "1"],
     ["oracle", "SELECT id,question,answer FROM oracle_queries", "question || ' ' || coalesce(answer,'')", "status IN ('answered','unsourced')"],
   ];
-  const hits = await Promise.all(sources.map(async ([source,sql,body,where])=>{
+  const hits = await Promise.all(sources.filter(([source])=>!includedSources||includedSources.includes(source)).map(async ([source,sql,body,where])=>{
     const match = terms.map(()=>`instr(lower(${body}),?)>0`).join(" OR ");
     const {results} = await db.prepare(`${sql} WHERE (${where}) AND (${match}) ORDER BY id DESC LIMIT 12`)
       .bind(...terms).all<{id:number|string}>();

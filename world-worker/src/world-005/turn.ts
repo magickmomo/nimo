@@ -2,7 +2,7 @@ import type {Point} from "../../../shared/world-model/map-layout";
 import {distance,expansion,objects,owned,same,start} from "./layout";
 import {observe,positioned} from "./observation";
 import {garden} from "./gardening";
-import {cap,type Save,type Turn} from "./state";
+import {cap,currentFullness,type Save,type Turn} from "./state";
 import {landPrice,pickFruit,prices,purchase,requireThat,salePrice} from "./economy";
 
 export type Choice = {name:string; target?:Point; item?:string};
@@ -32,11 +32,13 @@ export function runTurn(saved:Save,command:Command,now:number,random:()=>number)
   requireThat(saved.turns.length<cap,"Manual experiment limit reached");
   requireThat(observationVersion===saved.version,"Stale observation; request a fresh version");
   const next=structuredClone(saved);
+  next.fullness=currentFullness(saved,now);
+  next.fullnessAt=now;
   const observation=observe(saved,now);
   const trace:Turn={
     id,observationVersion,appliedVersion:observationVersion+1,
     input:{position:observation.position,offeredActions:observation.actions},
-    selected,at:now,applied:false,outcome:"",route:[],
+    selected,outcomeSubject:choice.item??(choice.target?`${choice.target.x},${choice.target.y}`:choice.name),at:now,applied:false,outcome:"",route:[],
     delta:{coins:0,water:0,expanded:false},
   };
   let state=next;
@@ -77,8 +79,11 @@ function execute(state:Save,{name,target,item}:Choice,now:number,random:()=>numb
   if(name==="rest"){near("bench");state.energy=Math.min(100,state.energy+20);return "Rested on bench";}
   if(name==="pick"){near("fruit-tree");return pickFruit(state,now);}
   if(name==="eat"){
-    requireThat(state.produce.fruit>0,"No fruit to eat");
-    state.produce.fruit--;state.fullness=Math.min(100,state.fullness+25);return "Ate fruit";
+    const food=item??"fruit";
+    requireThat(Object.hasOwn(state.produce,food),"Unknown food");
+    const product=food as keyof typeof state.produce;
+    requireThat(state.produce[product]>0,`No ${food} to eat`);
+    state.produce[product]--;state.fullness=Math.min(100,state.fullness+(product==="turnip"?20:25));return `Ate ${food}`;
   }
   if(name==="refill"){near("well");requireThat(state.tools.can&&state.water<2,"No can or can is already full");state.water=2;return "Refilled can";}
   if(name==="buy"){near("shop");return purchase(state,item??"",random);}

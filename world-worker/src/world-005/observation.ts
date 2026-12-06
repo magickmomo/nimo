@@ -2,7 +2,7 @@ import type {GardenSnapshot} from "../../../shared/world-model/world-005-view";
 import {distance,expansion,key,objects,owned,ownedSize,previewMap,saplingSites} from "./layout";
 import {starterHole} from "./gardening";
 import {landPrice,prices,salePrice} from "./economy";
-import {plantStage,type Save} from "./state";
+import {currentFullness,plantStage,type Save} from "./state";
 
 export function positioned(state:Save) {
   return previewMap(state.expanded,Object.entries(state.tiles)
@@ -19,7 +19,7 @@ export function snapshot(state:Save,now:number):GardenSnapshot {
   });
   return {
     world:state.world, version:state.version, now, position:state.position, size:ownedSize,
-    coins:state.coins, fullness:state.fullness, energy:state.energy, expansion:{...expansion,owned:state.expanded},
+    coins:state.coins, fullness:Math.round(currentFullness(state,now)), energy:state.energy, expansion:{...expansion,owned:state.expanded},
     inventory:{seedPackets:state.seedPackets.length,saplings:state.saplings,produce:state.produce,tools:state.tools,water:state.water},
     objects, plots, lastRoute:state.turns.at(-1)?.route??[],
   };
@@ -35,7 +35,7 @@ export function observe(state:Save,now:number) {
     ...(near("bench")?["rest"]:[]), ...(near("fruit-tree")&&now>=state.fruitAvailableAt?["pick"]:[]),
     ...(near("well")&&state.tools.can&&state.water<2?["refill"]:[]),
     ...(near("shop")?["buy",...(Object.values(state.produce).some(Boolean)?["sell"]:[]),...(!state.seedPackets.length&&state.coins<2&&!Object.values(state.tiles).some(t=>t.plant&&t.plant.crop!=="sapling")?["recover"]:[])]:[]),
-    ...(near("chest")?[...(Object.values(state.produce).some(Boolean)?["store"]:[]),...(Object.values(state.storedProduce).some(Boolean)?["take"]:[])]:[]), ...(state.produce.fruit?["eat"]:[]),
+    ...(near("chest")?[...(Object.values(state.produce).some(Boolean)?["store"]:[]),...(Object.values(state.storedProduce).some(Boolean)?["take"]:[])]:[]), ...(Object.values(state.produce).some(Boolean)?["eat"]:[]),
     ...(state.tools.shovel?[
       ...(visible.some(p=>distance(p,state.position)===1&&(p.x!==0||p.y!==0)&&!state.tiles[key(p)]&&!objects.some(o=>key(o)===key(p)))?["prepare"]:[]),
       ...(reach.some(p=>p.stage)?["remove"]:[]),

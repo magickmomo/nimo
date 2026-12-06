@@ -1,85 +1,61 @@
-# Running the isolated World 005 preview
+# Running World 005
 
-The first slice is a local, server-authoritative test garden. It does not change
-`/world`, `/world/lab/005`, existing Workers, D1, R2, budget configuration or alarms.
-The only persistent dependency is a local Durable Object save. Its route is off
-by default and has no production upstream. Do not deploy the local Wrangler config.
+World 005 runs in its own Worker and Durable Object save. Its D1 database uses
+the existing Nimo event, episodic, semantic, reflective and object memory
+schema. It starts empty. The Three.js viewer polls the public snapshot.
+The Worker takes turns and advances crops without a browser.
 
-## Run it
+The feature deployment lives on `feature/world-005-playable`. The GitHub
+workflow provisions the isolated Worker and memory database. Vercel builds the
+viewer at `/world/preview/005`. The deployment requires a model credential
+(`WORLD_005_OPENAI_API_KEY` or an existing repository `OPENAI_API_KEY`) for model
+decisions. The Worker starts with manual operation. Cognition uses the shared
+budget ledger and UK waking-day pacing. Memory review has its own allowance
+and uses the existing hourly or six-event eligibility threshold. A preview
+save supports up to 250 turns and 250 model attempts.
 
-Install dependencies using `npm install --prefix world-worker` and
-`npm install --prefix web`. In two terminals, from the repository root:
+## Local setup
+
+Install dependencies with `npm install --prefix world-worker` and
+`npm install --prefix web`. Start the Worker from `world-worker/`:
 
 ```sh
-# Use a throwaway, local-only token. Keep the bind address loopback.
-cd world-worker
+npx wrangler d1 migrations apply nimo-world-005-preview --local \
+  --config wrangler.world-005.toml --persist-to .wrangler/world-005-local
 npx wrangler dev --config wrangler.world-005.toml --local --ip 127.0.0.1 --port 8787 \
   --persist-to .wrangler/world-005-local --var W005_LOCAL_TOKEN:local-garden-test
 ```
 
-```sh
-WORLD_005_LOCAL_VIEWER=1 npm run dev --prefix web -- --hostname 127.0.0.1
-```
-
-Open `http://127.0.0.1:3000/world/preview/005`. This Three.js view polls the
-Worker's public snapshot and interpolates the last server-validated route.
-It cannot send a turn. Use the local API to run one manually:
+For model turns, set `W005_OPENAI_API_KEY` in the ignored local `.dev.vars`.
+From the repository root, run
+`WORLD_005_LOCAL_VIEWER=1 npm run dev --prefix web -- --hostname 127.0.0.1`
+and open `http://127.0.0.1:3000/world/preview/005`.
 
 ```sh
-curl -sS -H 'Authorization: Bearer local-garden-test' http://127.0.0.1:8787/observe
-curl -sS -H 'Authorization: Bearer local-garden-test' -H 'Content-Type: application/json' \
-  -d '{"id":"first-walk","observationVersion":0,"choice":{"name":"walk","target":{"x":1,"y":1}}}' \
-  http://127.0.0.1:8787/turn
-curl -sS -H 'Authorization: Bearer local-garden-test' http://127.0.0.1:8787/audit
+curl --fail-with-body -H 'Authorization: Bearer local-garden-test' \
+  -H 'Content-Type: application/json' -d '{"id":"first-decision"}' \
+  http://127.0.0.1:8787/brain-turn
+curl --fail-with-body -H 'Authorization: Bearer local-garden-test' \
+  'http://127.0.0.1:8787/audit?id=first-decision'
 ```
 
-Coordinates are zero-based in the local API. Use the current observation
-version each time. Replay the same ID, action and version to get the original
-receipt without repeating the turn. Keep the same persist directory across
-restarts to resume; use a different local directory for a new test. After 250
-attempts, start a fresh test directory rather than changing the live budget.
+Use the same persist directory to resume both the physical save and cognitive
+history. For a test fixture, `POST /turn` with a unique ID, current
+`observationVersion` and `choice`. Model turns take an ID only. A successful
+repeat returns the original receipt. Reusing an attempted model ID after an
+interrupted or invalid provider call will not make a second model request.
 
-From (1,1), plant and water the patch at (1,2), then harvest five minutes after
-watering. Sell the turnip while still beside the shop, walk to (5,2), and unlock
-(6,2). Either (2,2) or (4,4) can hold the starter sapling; stand beside the
-chosen tile first. Crop stages follow the server clock even with the browser closed.
+## Auditing
 
-## How to plug Nimo into another world
+A private turn audit shows the exact model request, included memories and
+evidence IDs, offered actions, selected action, server outcome and token usage.
+The private audit index shows the turn history and the budget and memory counts.
+Each physical or mental result is committed to the save before its event
+is copied into D1. A restart can resume this copy with the original event ID.
+All consolidation and recall queries use the dedicated World 005 binding.
 
-Keep the same cognition implementation, not a copy or a new personality. One
-process hosts it; each world supplies an adapter for perception, its action
-menu, validation and verified outcomes. The brain returns a *proposal*. Only
-the world engine can execute it against a save version. Store the brain's
-mutable memory, journal and intentions per world/save, not per browser or as a
-global memory pool. New World 005 saves start empty; resumes retain their own
-memories once the real memory adapter is connected.
-
-The first slice implements this boundary as `prepareBrainTurn` with a
-deterministic test choice. It does **not** yet connect the real cognition or
-memory system. The existing decision builder still embeds live-world prompt
-text, navigation assumptions and tool descriptions; passing a new map to it
-isn't enough. The next integration should inject the world-specific system
-sections and action schema into the existing builder, preserving the live
-defaults and validating a fixture of the existing model payload. Point the
-existing recall and consolidation modules at an independently provisioned,
-blank store using the same schema. Run a capped local fixture that forms a
-memory, restarts, recalls it, and proves that a planted old-world sentinel
-never enters a World 005 prompt. No production memory import or engine rewrite.
-
-## How to audit a decision
-
-The private local `/audit` returns the observed save version, position and offered actions, selected
-action, validated path, outcome/rejection, coin/water/land changes and
-applied version per turn. It is separate
-from the public snapshot. Next, link the existing exact-input audit, memory
-evidence IDs, budget/pacing and reported token usage to the same turn ID.
-Record the model's tool call, then the engine's validation and state delta
-separately. That makes a missing capability, irrelevant memory, budget pause,
-bad model choice and rejected execution distinguishable without claiming to
-read the model's hidden reasoning. Replay captured inputs with a stub model
-before paying to reproduce behavior. Keep inputs private, exclude credentials,
-and bound audit retention and database reads.
-
-Out of scope for this slice: real brain turns, memory formation/restart
-verification, durable cognitive storage provisioning, autonomous scheduling,
-private hosted preview, finished assets, audio and reactive grass.
+Use the GitHub workflow's manual `brain-turn` or `consolidate` operation on the
+feature branch when its workflow is available for dispatch. With a dedicated
+`WORLD_005_PREVIEW_TOKEN` configured, the same operations are available directly
+against the preview Worker. Regular public polling reads the Durable Object
+snapshot and does not query the memory database.

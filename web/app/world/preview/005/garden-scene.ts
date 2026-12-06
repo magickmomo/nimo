@@ -2,6 +2,8 @@ import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import type {GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
+import {gardenGrass} from "./garden-grass";
+
 export type {GardenSnapshot};
 type Point=GardenSnapshot["position"];
 
@@ -29,7 +31,8 @@ export function mountGarden(host:HTMLDivElement) {
   sun.shadow.mapSize.set(1024,1024);
   scene.add(sun);
   const terrain=new T.Group(), nimo=new T.Group();
-  scene.add(terrain,nimo);
+  const grass=gardenGrass(6);
+  scene.add(terrain,grass.mesh,nimo);
   function mesh(group:T.Group,geometry:T.BufferGeometry,color:string,x:number,y:number,z:number) {
     const m=new T.Mesh(geometry,new T.MeshStandardMaterial({color}));
     m.position.set(x,y,z);
@@ -58,6 +61,7 @@ export function mountGarden(host:HTMLDivElement) {
   };
   function draw(s:GardenSnapshot) {
     clear(terrain);
+    grass.update(s);
     for(let y=0;y<s.size;y++)for(let x=0;x<s.size;x++)
       box(terrain,(x+y)%2?"#91ad73":"#9cb779",x,-.13,y,.98,.24,.98);
     box(terrain,s.expansion.owned?"#9cb779":"#b1ae9f",s.expansion.x,-.13,s.expansion.y,.98,.24,.98);
@@ -94,6 +98,8 @@ export function mountGarden(host:HTMLDivElement) {
       nimo.rotation.y=Math.atan2(b.x-a.x,b.y-a.y);
       if(phase>=route.length-1) route=[];
     }
+    grass.time.value=time/1000;
+    grass.walker.value.copy(nimo.position);
     controls.update();renderer.render(scene,camera);
   });
   return {
@@ -106,6 +112,6 @@ export function mountGarden(host:HTMLDivElement) {
       } else {route=[];nimo.position.set(s.position.x,0,s.position.y);}
       version=s.version;last=s.position;
     },
-    close(){resizeObserver.disconnect();renderer.setAnimationLoop(null);controls.dispose();clear(terrain);clear(nimo);renderer.dispose();renderer.domElement.remove();},
+    close(){resizeObserver.disconnect();renderer.setAnimationLoop(null);controls.dispose();clear(terrain);clear(nimo);grass.close();renderer.dispose();renderer.domElement.remove();},
   };
 }

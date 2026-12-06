@@ -16,6 +16,18 @@ function run(state,name,extras,at=100,expected=true) {
 }
 const walk=(state,x,y)=>run(state,"walk",{target:p(x,y)});
 
+test("harvested food can be eaten and missing food is rejected",()=>{
+ let state=blankSave();
+ state.fullness=50;
+ state.produce.turnip=1;
+ assert.ok(observe(state,100).actions.includes("eat"));
+ state=run(state,"eat",{item:"turnip"});
+ assert.equal(state.fullness,70);
+ assert.equal(state.produce.turnip,0);
+ state=run(state,"eat",{item:"turnip"},100,false);
+ assert.equal(state.fullness,70);
+});
+
 test("blank local world has no active memory, visitor or live landmarks",()=>{
  const state=blankSave();
  assert.ok(Object.values(state.cognitive).every(v=>v===null||v.length===0));

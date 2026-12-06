@@ -1,4 +1,5 @@
-import {budgetFetch,type BudgetEnv} from "../api-budget";
+import type {BudgetEnv} from "../api-budget";
+import {nativePayload,requestDecision} from "./native-response";
 import {decisionResponseFormat,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
@@ -171,13 +172,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const textField={type:"string"};
   const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
-    ? {
-        model,
-        input: messages.map(m=>m.content).join("\n\n"),
-        reasoning: { effort: "low" },
-        max_output_tokens: 2200,
-        tools, tool_choice:"required", parallel_tool_calls:false,
-      }
+    ? nativePayload(model,messages.map(m=>m.content),tools)
     : { model, temperature: 0.7, max_tokens: 1100, response_format: format, messages };
   // Capture the exact payload sent, including historical memory text, action
   // schemas and preceding experience. Never capture the authorization header.
@@ -185,36 +180,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   console.log("NIMO_RECALL",JSON.stringify({tick:state.tickCount+1,ids:recalledMemories.map(m=>m.id)}));
   const contextFields=JSON.parse(messages[1].content) as Record<string,unknown>;
   console.log("NIMO_CONTEXT_PROFILE",JSON.stringify({fields:Object.fromEntries(Object.entries(contextFields).map(([k,v])=>[k,JSON.stringify(v).length])),instructions:system.length,schema:JSON.stringify(reasoningModel?tools:format).length}));
-  const res = await budgetFetch(env,"cognition","https://api.openai.com/v1/" + (reasoningModel ? "responses" : "chat/completions"), {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(60000),
-  });
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-    throw new Error(`Model ${model} returned HTTP ${res.status}: ${(detail?.error?.message || "unknown model error").slice(0, 250)}`);
-  }
-  const data = await res.json() as {
-    choices?: { message?: { content?: string } }[];
-    output?: { type?:string;name?:string;arguments?:string;content?: { type?: string; text?: string }[] }[];
-    incomplete_details?: { reason?: string };
-    usage?: {
-      input_tokens?:number;output_tokens?:number;prompt_tokens?:number;completion_tokens?:number;
-      input_tokens_details?:{cached_tokens?:number};
-      prompt_tokens_details?:{cached_tokens?:number};
-      output_tokens_details?:{reasoning_tokens?:number};
-      completion_tokens_details?:{reasoning_tokens?:number};
-    };
-  };
-  if(data.usage)onUsage({
-    input_tokens:data.usage.input_tokens??data.usage.prompt_tokens??0,
-    cached_input_tokens:data.usage.input_tokens_details?.cached_tokens??data.usage.prompt_tokens_details?.cached_tokens??0,
-    output_tokens:data.usage.output_tokens??data.usage.completion_tokens??0,
-    reasoning_tokens:data.usage.output_tokens_details?.reasoning_tokens??data.usage.completion_tokens_details?.reasoning_tokens??0,
-  });
-  const calls=data.output?.filter(o=>o.type==="function_call")??[];
-  if(reasoningModel&&calls.length!==1)throw Error("Expected exactly one function call");
+  const {data,calls}=await requestDecision(env,model,payload,reasoningModel,onUsage);
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   const raw = reasoningModel

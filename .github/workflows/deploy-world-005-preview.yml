@@ -1,0 +1,111 @@
+name: Deploy World 005 feature test Worker
+
+on:
+  push:
+    branches: [feature/world-005-playable]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: World 005 operation
+        type: choice
+        options: [deploy, brain-turn, consolidate]
+        default: deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-005-feature-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/feature/world-005-playable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: world-worker
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      D1_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+      OPERATION: ${{ inputs.operation || 'deploy' }}
+      PREVIEW_URL: https://nimo-world-005-preview.moamrr.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check Worker
+        if: env.OPERATION == 'deploy'
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm test
+      - name: Configure preview authentication
+        env:
+          DEDICATED_TOKEN: ${{ secrets.WORLD_005_PREVIEW_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$DEDICATED_TOKEN" ]]; then
+            token="$DEDICATED_TOKEN"
+          else
+            test -n "$CLOUDFLARE_API_TOKEN"
+            token="$(node -e 'process.stdout.write(require("node:crypto").createHmac("sha256",process.env.CLOUDFLARE_API_TOKEN).update("world-005-feature-preview").digest("hex"))')"
+          fi
+          echo "::add-mask::$token"
+          printf 'W005_LOCAL_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+      - name: Provision dedicated memory and deploy the Worker
+        if: env.OPERATION == 'deploy'
+        env:
+          PREVIEW_OPENAI_KEY: ${{ secrets.WORLD_005_OPENAI_API_KEY || secrets.OPENAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          export WORKER_TOKEN="$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_API_TOKEN="${D1_API_TOKEN:-$WORKER_TOKEN}"
+          name=nimo-world-005-preview
+          listing="$(npx wrangler d1 list --json)"
+          id="$(jq -r --arg name "$name" '.[] | select(.name==$name) | .uuid' <<< "$listing")"
+          if [[ -z "$id" ]]; then
+            npx wrangler d1 create "$name" --location weur --update-config=false
+            listing="$(npx wrangler d1 list --json)"
+            id="$(jq -r --arg name "$name" '.[] | select(.name==$name) | .uuid' <<< "$listing")"
+          fi
+          [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          sed -e "s/00000000-0000-4000-8000-000000000005/$id/" \
+              -e 's/name = "nimo-world-005-local"/name = "nimo-world-005-preview"/' \
+              -e 's/workers_dev = false/workers_dev = true/' wrangler.world-005.toml > .wrangler-world-005-preview.toml
+          npx wrangler d1 migrations apply "$name" --remote --config .wrangler-world-005-preview.toml
+          export CLOUDFLARE_API_TOKEN="$WORKER_TOKEN"
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file" .wrangler-world-005-preview.toml' EXIT
+          node -e 'const e=process.env; process.stdout.write(JSON.stringify({W005_LOCAL_TOKEN:e.W005_LOCAL_TOKEN,...(e.PREVIEW_OPENAI_KEY?{W005_OPENAI_API_KEY:e.PREVIEW_OPENAI_KEY}:{})}));' > "$secret_file"
+          npx wrangler deploy --config .wrangler-world-005-preview.toml --var W005_HOSTED:1 --secrets-file "$secret_file" --keep-vars
+          if [[ -z "$PREVIEW_OPENAI_KEY" ]]; then
+            echo "::warning::No World 005 or repository model credential is configured. Existing Worker secret, if present, was retained."
+          fi
+      - name: Check the hosted snapshot
+        if: env.OPERATION == 'deploy'
+        run: |
+          set -euo pipefail
+          curl --fail --retry 5 --retry-all-errors --max-time 15 "$PREVIEW_URL/snapshot" |
+            jq -e '.world == "005" and .size == 6'
+          curl --fail --max-time 15 -H "Authorization: Bearer $W005_LOCAL_TOKEN" "$PREVIEW_URL/audit" |
+            jq '{world,version,brainConfigured:(.brain != null)}'
+      - name: Run one manually requested operation
+        if: env.OPERATION != 'deploy'
+        run: |
+          set -euo pipefail
+          if [[ "$OPERATION" == brain-turn ]]; then
+            endpoint=brain-turn
+            body="$(jq -n --arg id "gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" '{id:$id}')"
+          else
+            endpoint=consolidate
+            body='{}'
+          fi
+          curl --fail-with-body --max-time 110 -sS -H "Authorization: Bearer $W005_LOCAL_TOKEN" \
+            -H "Content-Type: application/json" --data "$body" "$PREVIEW_URL/$endpoint" |
+            jq 'if .error then {error} elif .trace then {version, applied:.trace.applied} else {reviewed:(.review != null),stored:.review.stored} end'
