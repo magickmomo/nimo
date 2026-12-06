@@ -3,6 +3,8 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gardenBorder,type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
 import {gardenGrass} from "./garden-grass";
+import {gardenModels} from "./garden-models";
+import {gardenShop,gardenWell} from "./garden-props";
 import {defaultRenderSettings,type RenderSettings} from "./render-settings";
 
 export type {GardenSnapshot};
@@ -51,15 +53,18 @@ export function mountGarden(host:HTMLDivElement) {
     mesh(g,new T.IcosahedronGeometry(r,2),color,x,y,z);
   function clear(group:T.Group){
     for(const child of [...group.children]){
-      if(child instanceof T.Mesh){child.geometry.dispose();child.material.dispose();}
+      child.traverse(object=>{if(object instanceof T.Mesh){object.geometry.dispose();for(const material of (Array.isArray(object.material)?object.material:[object.material]))material.dispose();}});
       child.removeFromParent();
     }
   }
+  let latestSnapshot:GardenSnapshot|undefined;
+  const models=gardenModels(()=>{if(latestSnapshot)draw(latestSnapshot);});
   globe(nimo,"#f5e8c7",0,.25,0,.22).scale.y=1.16;
   box(nimo,"#38354e",0,.29,.182,.25,.13,.10);
   globe(nimo,"#f6e5a6",.055,.29,.235,.018);
   globe(nimo,"#f6e5a6",-.055,.29,.235,.018);
   const tree=(x:number,z:number,small:boolean)=>{
+    if(models.place("oak",terrain,x,z,small?.48:.96,small?.60:1.4,settings.flatShading))return;
     box(terrain,"#75553c",x,.31,z,.12,.62,.12);
     const crown=globe(terrain,"#346f4c",x,small?.55:.86,z,small?.22:.43);
     crown.scale.y=1.15;
@@ -84,24 +89,20 @@ export function mountGarden(host:HTMLDivElement) {
       if(o.id==="shop"&&o.footprint){
         const {width,height}=o.footprint;
         const cx=x+(width-1)/2,cz=z+(height-1)/2;
-        box(terrain,"#d7b78c",cx,.4,cz,width-.22,.8,height-.22);
-        const roof=new T.ConeGeometry((width+.14)/Math.SQRT2,.57,4);
-        roof.rotateY(Math.PI/4);
-        mesh(terrain,roof,"#a9684f",cx,1.02,cz);
-        box(terrain,"#76553e",cx+.39,.275,cz+(height-.22)/2+.014,.36,.55,.035);
-        box(terrain,"#efdfb2",cx-.4,.455,cz+(height-.22)/2+.014,.39,.29,.035);
+        gardenShop(terrain,box,mesh,cx,cz,width,height);
         continue;
       }
       if(o.id==="bench"){
+        if(models.place("bench",terrain,x,z,.80,.50,settings.flatShading))continue;
         box(terrain,"#bb905e",x,.19,z,.75,.095,.37);
         box(terrain,"#987554",x,.41,z-.15,.75,.20,.066);
         for(const dx of [-.27,.27]) box(terrain,"#5f6048",x+dx,.14,z,.063,.29,.29);
         continue;
       }
       if(o.id==="well"){
-        mesh(terrain,new T.CylinderGeometry(.33,.35,.34,12),"#8c938d",x,.17,z);
-        mesh(terrain,new T.CylinderGeometry(.25,.25,.02,12),"#70b7bc",x,.35,z);
+        gardenWell(terrain,box,mesh,x,z);
       } else {
+        if(o.id==="chest"&&models.place("chest",terrain,x,z,.65,.48,settings.flatShading))continue;
         box(terrain,o.id==="shop"?"#d7b78c":o.id==="chest"?"#546e7a":"#bb905e",x,.18,z,.65,.36,.52);
         if(o.id==="shop") box(terrain,"#a9684f",x,.42,z,.78,.12,.72);
       }
@@ -110,7 +111,10 @@ export function mountGarden(host:HTMLDivElement) {
       box(terrain,"#61422d",p.x,.02,p.y,.84,.08,.76);
       if(p.crop==="sapling"){tree(p.x,p.y,p.stage!=="mature");continue;}
       for(const offset of [-.23,0,.23]) box(terrain,"#87634a",p.x+offset,.075,p.y,.072,.032,.56);
-      if(p.stage) globe(terrain,p.crop==="blue-strawberry"?"#729bc6":"#8ab477",p.x,.12,p.y,p.stage==="mature"?.23:p.stage==="growing"?.15:.08);
+      if(p.stage){
+        const name=p.stage==="mature"?(p.crop==="blue-strawberry"?"strawberry":"turnip"):p.stage==="growing"?"growing":"seedling";
+        if(models.place(name,terrain,p.x,p.y,.46,.35,settings.flatShading,.075))continue;
+        globe(terrain,p.crop==="blue-strawberry"?"#729bc6":"#8ab477",p.x,.12,p.y,p.stage==="mature"?.23:p.stage==="growing"?.15:.08);}
     }
   }
   let initialFit=true;
@@ -173,6 +177,7 @@ export function mountGarden(host:HTMLDivElement) {
       resize();
     },
     update(s:GardenSnapshot) {
+      latestSnapshot=s;
       const nextKey=JSON.stringify([s.expansion.owned,s.objects,s.plots]);
       if(terrainKey!==nextKey){draw(s);terrainKey=nextKey;}
       if(version===s.version) return;
@@ -181,6 +186,6 @@ export function mountGarden(host:HTMLDivElement) {
       } else {route=[];nimo.position.set(s.position.x,0,s.position.y);}
       version=s.version;last=s.position;
     },
-    close(){resizeObserver.disconnect();renderer.setAnimationLoop(null);controls.dispose();clear(terrain);clear(nimo);grass.close();renderer.dispose();renderer.domElement.remove();},
+    close(){resizeObserver.disconnect();renderer.setAnimationLoop(null);controls.dispose();clear(terrain);clear(nimo);models.close();grass.close();renderer.dispose();renderer.domElement.remove();},
   };
 }

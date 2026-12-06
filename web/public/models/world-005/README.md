@@ -1,0 +1,3 @@
+# World 005 object assets
+
+Kenney CC0 models (https://kenney.nl/assets/nature-kit, https://kenney.nl/assets/furniture-kit, https://kenney.nl/assets/pirate-kit, https://kenney.nl/assets/food-kit), retrieved from the pinned CC0 mirror https://github.com/Hidencod/tge-assets/tree/e5bd31ec8b339b25d66dd5816a21dd517bd1ae87. Exact git blob hashes are in the fetch script. Models are downloaded at web build/dev time and served locally, never fetched from third parties by visitors. If unavailable, existing geometry remains visible. Shop and well are original procedural models. Grass, terrain and simulation unchanged. Model scale is normalized to world tiles. No claim of visual validation until preview inspected.

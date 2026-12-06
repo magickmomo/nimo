@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "npm run assets:world005 && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "assets:world005": "node scripts/fetch-world-005-models.mjs",
+    "predev": "npm run assets:world005"
   },
   "dependencies": {
     "next": "^15.5.0",
