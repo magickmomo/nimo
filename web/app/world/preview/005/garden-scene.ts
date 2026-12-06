@@ -2,7 +2,7 @@ import * as T from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {gardenBorder,type GardenSnapshot} from "../../../../../shared/world-model/world-005-view";
 
-import {gardenGrass} from "./garden-grass";
+import {gardenGrass,grassPalette} from "./garden-grass";
 import {gardenModels} from "./garden-models";
 import {gardenShop,gardenWell} from "./garden-props";
 import {defaultRenderSettings,type RenderSettings} from "./render-settings";
@@ -10,8 +10,6 @@ import {defaultRenderSettings,type RenderSettings} from "./render-settings";
 export type {GardenSnapshot};
 type Point=GardenSnapshot["position"];
 
-// Grass swatches and object colours from the live isometric garden.
-const grassTiles=["#a9c98a","#adc98c","#b6cd91","#a5c587","#b0ca8c"];
 
 export function mountGarden(host:HTMLDivElement) {
   let settings={...defaultRenderSettings};
@@ -73,11 +71,11 @@ export function mountGarden(host:HTMLDivElement) {
     clear(terrain);
     grass.update(s);
     for(let y=0;y<s.size;y++)for(let x=0;x<s.size;x++)
-      box(terrain,grassTiles[(x*13+y*7+x*y)%grassTiles.length],x,-.13,y,.98,.24,.98);
+      box(terrain,grassPalette[(x*13+y*7+x*y)%grassPalette.length],x,-.13,y,.98,.24,.98);
     for(const tile of gardenBorder(s.size)) {
       const {x,y:z}=tile;
       const expansion=x===s.expansion.x&&z===s.expansion.y;
-      box(terrain,expansion&&s.expansion.owned?grassTiles[0]:"#dadbd4",x,-.147,z,.95,.23,.95);
+      box(terrain,expansion&&s.expansion.owned?grassPalette[0]:"#dadbd4",x,-.147,z,.95,.23,.95);
       if((x+z)%2!==0||(expansion&&s.expansion.owned)) continue;
       const ink=expansion?"#788575":"#a8aba2";
       box(terrain,ink,x,.012,z+.05,.245,.05,.18);
@@ -145,8 +143,7 @@ export function mountGarden(host:HTMLDivElement) {
       nimo.rotation.y=Math.atan2(b.x-a.x,b.y-a.y);
       if(phase>=route.length-1) route=[];
     }
-    grass.time.value=time/1000;
-    grass.walker.value.copy(nimo.position);
+    grass.mesh.update(time/1000);
     controls.update();renderer.render(scene,camera);
   };
   renderer.setAnimationLoop(animate);
