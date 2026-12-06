@@ -83,3 +83,16 @@ and bound audit retention and database reads.
 Out of scope for this slice: real brain turns, memory formation/restart
 verification, durable cognitive storage provisioning, autonomous scheduling,
 private hosted preview, finished assets, audio and reactive grass.
+
+## Hosted visual test
+
+The separate `test/world-005-vercel` branch enables only a protected, read-only
+Vercel replay. Its four snapshots are generated on the server with the actual
+garden rules and a simulated clock. This branch doesn't connect to a Worker,
+store a save, or call the model. The production-backed routes return 404 on
+this preview. Do not merge this deployment branch into main.
+
+To test the hosted mode locally, set `VERCEL_ENV=preview` and
+`VERCEL_GIT_COMMIT_REF=test/world-005-vercel` before starting Next. Open
+`/world/preview/005` to select stages. The manual Worker instructions above are
+for the development branch.

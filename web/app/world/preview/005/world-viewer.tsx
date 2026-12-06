@@ -3,13 +3,17 @@
 import {useEffect,useRef,useState} from "react";
 import type {GardenSnapshot,mountGarden} from "./garden-scene";
 
-export default function WorldViewer(){
+type DemoFrame = {snapshot:GardenSnapshot; label:string};
+export default function WorldViewer({demo}:{demo?:DemoFrame[]}){
   const host=useRef<HTMLDivElement>(null);
   const scene=useRef<ReturnType<typeof mountGarden>|null>(null);
-  const [data,setData]=useState<GardenSnapshot|null>(null);
+  const [frame,setFrame]=useState(0);
+  const [liveData,setData]=useState<GardenSnapshot|null>(null);
+  const data=demo?.[frame]?.snapshot??liveData;
   const [offline,setOffline]=useState(false);
   const [graphicsError,setGraphicsError]=useState(false);
   useEffect(()=>{
+    if(demo) return;
     let stopped=false;
     let timer:ReturnType<typeof setTimeout>;
     let controller:AbortController;
@@ -25,7 +29,7 @@ export default function WorldViewer(){
     }
     void poll();
     return ()=>{stopped=true;clearTimeout(timer);controller?.abort();};
-  },[]);
+  },[demo]);
   useEffect(()=>{
     let stopped=false;
     void import("./garden-scene").then(({mountGarden})=>{
@@ -40,6 +44,9 @@ export default function WorldViewer(){
     if(data)scene.current?.update(data);
   },[data]);
   return <>
+    {demo&&<div role="group" aria-label="Garden replay steps" style={{display:"flex",gap:8,margin:"12px 0",flexWrap:"wrap"}}>
+      {demo.map(({label},i)=><button key={label} type="button" aria-pressed={frame===i} onClick={()=>setFrame(i)} style={{padding:"8px 12px",border:"1px solid #789371",borderRadius:999,background:frame===i?"#d4e0c6":"#f5f6ed",color:"#253926"}}>{label}</button>)}
+    </div>}
     <div ref={host} role="img" aria-label="Three.js view of Nimo’s test garden" style={{height:"min(60vh, 520px)",minHeight:260,background:"#e2e8d8",borderRadius:16,overflow:"hidden"}}/>
     {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
     {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Start the local Worker to connect."}</p>}
