@@ -1,5 +1,11 @@
 import type { ExperienceEvent } from "../memory";
 export type EventRow = ExperienceEvent;
+export const INTENTION_RATIONALE = "INTENTION_UPDATE";
+
+// The public journal keeps its established OBSERVE label; decision context
+// distinguishes these model-authored reasons from actual observations.
+const publicJournalEvent = (event:EventRow):EventRow =>
+  event.action===INTENTION_RATIONALE ? {...event,action:"OBSERVE"} : event;
 
 export async function events(db: D1Database, count = 60) {
   const r = await db.prepare("SELECT id,created_at,kind,content,action FROM events ORDER BY id DESC LIMIT ?")
@@ -12,7 +18,7 @@ export async function publicEvents(db:D1Database,count=60) {
   const result=await db.prepare(`SELECT id,created_at,kind,content,action FROM events INDEXED BY events_latest
     WHERE (kind IN ('thought','tool','belief','identity') OR (kind='world' AND action='ORACLE_WHISPER') OR (kind='system' AND action IN ('WAKE','SLEEP'))) AND (action IS NULL OR action <> 'REQUEST')
     ORDER BY id DESC LIMIT ?`).bind(count).all<EventRow>();
-  return result.results;
+  return result.results.map(publicJournalEvent);
 }
 /** On-demand journal pagination. Keep private conversation events in Messages.
  * Stable keyset cursor avoids slow OFFSET scans and prevents duplicate rows.
@@ -37,7 +43,7 @@ export async function journalPage(db:D1Database,window:string,before:number|null
     `SELECT id,created_at,kind,content,action FROM events INDEXED BY ${journalIndex}
       WHERE ${predicates.join(" AND ")} ORDER BY id DESC LIMIT ?`
   ).bind(...bindings,limit+1).all<EventRow>();
-  const entries=rows.results.slice(0,limit);
+  const entries=rows.results.slice(0,limit).map(publicJournalEvent);
   return {events:entries,hasMore:rows.results.length>limit,
     nextCursor:entries.length?entries[entries.length-1].id:null,until,window};
 }

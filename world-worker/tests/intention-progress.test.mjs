@@ -88,3 +88,50 @@ test("recent attempts stay bounded and label failed and unchanged outcomes",asyn
   assert.equal(view.progressSignals.unchanged,5);
   assert.ok(view.attempts.every(a=>a.eventId>0&&a.forCurrentIntention));
 });
+
+test("an unverified intention reason stays in the journal but cannot echo in decisions",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  const {tick,default:worker}=await loadWorldWorker();
+  const priorGoal="Observe the garden";
+  const nextGoal="Restore fullness with carried amber";
+  const reason="Fullness is critically low at 2%.";
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.02,'$.currentGoal',?) WHERE id=1").run(priorGoal);
+  sqlite.exec("UPDATE world_settings SET hunger_rate=0 WHERE id=1");
+  const eventId=Number(sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','EAT_OK',?)")
+    .run("Ate amber fruit. Fullness 72% → 100% (+28 percentage points).").lastInsertRowid);
+  let fn="update_intention",args=update("revise",nextGoal,reason,[eventId]);
+  const inputs=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    inputs.push(payloadContext(JSON.parse(init.body)));
+    return result(fn,args);
+  });
+  assert.equal((await tick(env(DB),true)).status,"ok");
+  const journal=sqlite.prepare("SELECT id,kind,action,content FROM events WHERE content=?").get(reason);
+  assert.equal(journal.kind,"thought");
+  assert.equal(journal.content,reason);
+  fn="observe";args={text:"I can still choose.",intentDisposition:"keep"};
+
+  const check=(ctx)=>{
+    assert.equal(ctx.needsPercent.fullness,98);
+    assert.equal(ctx.currentIntention,nextGoal);
+    assert.equal(ctx.intentionProgress.lastTransition.operation,"revise");
+    assert.deepEqual(ctx.intentionProgress.lastTransition.evidenceEventIds,[eventId]);
+    assert.ok(ctx.recentExperiences.some(e=>e.id===eventId&&e.action==="EAT_OK"));
+    assert.ok(!JSON.stringify(ctx).includes(reason));
+  };
+  assert.equal((await tick(env(DB),true)).status,"ok");
+  check(inputs.at(-1));
+  assert.equal(journal.action,"INTENTION_UPDATE");
+  const response=await worker.fetch(new Request("https://world.local/journal?window=all",
+    {headers:{Authorization:"Bearer journal-test"}}),{DB,WORLD_INTERNAL_SECRET:"journal-test"},{});
+  assert.equal(response.status,200);
+  const exposed=(await response.json()).events.find(e=>e.id===journal.id);
+  assert.equal(exposed.action,"OBSERVE");
+  assert.equal(exposed.content,reason);
+
+  // Existing saves labelled the rationale as a normal thought/OBSERVE.
+  sqlite.prepare("UPDATE events SET action='OBSERVE' WHERE id=?").run(journal.id);
+  assert.equal((await tick(env(DB),true)).status,"ok");
+  check(inputs.at(-1));
+  assert.ok(inputs.at(-1).recentExperiences.some(e=>e.content==="I can still choose."));
+});
