@@ -38,7 +38,7 @@ export function mountGarden(host:HTMLDivElement) {
   scene.add(sun);
   const terrain=new T.Group(), nimo=new T.Group();
   const grass=gardenGrass(6);
-  scene.add(terrain,grass.mesh,nimo);
+  scene.add(terrain,grass.mesh,grass.flowers,grass.flowerCenters,nimo);
   function mesh(group:T.Group,geometry:T.BufferGeometry,color:string,x:number,y:number,z:number) {
     const m=new T.Mesh(geometry,new T.MeshStandardMaterial({color,flatShading:settings.flatShading}));
     m.position.set(x,y,z);
