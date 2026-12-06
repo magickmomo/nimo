@@ -5,6 +5,7 @@ import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {build} from "esbuild";
 const root=fileURLToPath(new URL("../",import.meta.url));
+const meal=(fruit,beforeFullness,afterFullness,censored=false)=>JSON.stringify({fruit,beforeFullness,afterFullness,censored});
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 async function loadTs(path){
  const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL(path,import.meta.url))],bundle:true,write:false,format:"esm",platform:"node"});
@@ -79,14 +80,14 @@ test("hourly review accepts up to twelve genuine citations but rejects fabricate
  const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=Array.from({length:13},(_,i)=>({
   id:6402+i,kind:"tool",action:"EAT_OK",
-  content:"A verified fruit action "+i,created_at:"2026-11-20T21:07:00.000Z"
+  content:"A verified fruit action "+i,outcome_json:meal("amber",20,55),created_at:"2026-11-20T21:07:00.000Z"
  }));
  const base={operation:"update",subject:"fruit:amber",
   statement:"Amber fruit repeatedly helped restore fullness and could be sold.",
   category:"food",confidence:0.8,evidenceIds:events.slice(0,10).map(e=>e.id)};
  const known=[{id:1,subject:"fruit:amber",statement:"Amber helps fullness",
   category:"food",status:"tentative"}];
- assert.deepEqual(validatedProposals({memories:[base]},events,known),[base]);
+ assert.deepEqual(validatedProposals({memories:[base]},events,known),[{...base,statement:"Ate amber fruit. Fullness 20% → 55% (+35 percentage points)."}]);
  assert.throws(()=>validatedProposals({memories:[{...base,evidenceIds:events.map(e=>e.id)}]},events,known),/1–12/);
  assert.throws(()=>validatedProposals({memories:[{...base,evidenceIds:[6402,999999]}]},events,known),/outside the review hour/);
 });
@@ -94,7 +95,7 @@ test("hourly review accepts up to twelve genuine citations but rejects fabricate
 test("four model proposals do not invalidate the hour; Oracle-only research is omitted",async()=>{
  const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
  const events=[
-  {id:6402,kind:"tool",action:"EAT_OK",content:"Amber fruit improved fullness",created_at:"2026-11-20T21:01:00Z"},
+  {id:6402,kind:"tool",action:"EAT_OK",content:"Amber fruit improved fullness",outcome_json:meal("amber",10,45),created_at:"2026-11-20T21:01:00Z"},
   {id:6404,kind:"tool",action:"SKETCH_FINISHED",content:"Finished drawing #89",created_at:"2026-11-20T21:03:00Z"},
   {id:6410,kind:"tool",action:"ORACLE_ASK",content:"Asked about animal play",created_at:"2026-11-20T21:05:00Z"},
   {id:6413,kind:"tool",action:"ORACLE_ANSWER",content:"Animal play answer",created_at:"2026-11-20T21:06:00Z"},
@@ -109,7 +110,7 @@ test("four model proposals do not invalidate the hour; Oracle-only research is o
  const sketches=p("art:abstract-sketches","Completed several abstract sketches","experience",[6404]);
  const play=p("animal:play","Oracle research distinguishes animal play behaviors","experience",[6410,6413,6414]);
  const awareness=p("cognition:awareness","Oracle research distinguishes attention and awareness","experience",[6440,6444,6446]);
- assert.deepEqual(validatedProposals({memories:[fruit,sketches,play,awareness]},events,known,()=>{}),[fruit,sketches]);
+ assert.deepEqual(validatedProposals({memories:[fruit,sketches,play,awareness]},events,known,()=>{}),[{...fruit,statement:"Ate amber fruit. Fullness 10% → 45% (+35 percentage points)."},sketches]);
  assert.throws(()=>validatedProposals({memories:[{...fruit,evidenceIds:[999]}]},events,known),/outside the review hour/);
 });
 
@@ -212,4 +213,34 @@ test("food recall uses learned effects, prefers carried food, and falls back to 
  assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:[]})?.id,5);
  assert.equal(criticalFoodRecall(memories,{...base,carriedFruits:["red","blue","green"],lastSeenFoodSources:[]}),null);
  assert.equal(criticalFoodRecall(memories,{...base,fullness:.16,carriedFruits:["purple"]}),null);
+});
+
+test("a completed meal is rendered and saved as measured, not as an LLM success claim",async()=>{
+ const {reviewExperience,validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
+ const events=[
+  {id:12102,kind:"tool",action:"EAT_OK",content:"EAT OK: red fruit successfully eaten",outcome_json:meal("red",22.18,4.18)},
+  {id:12103,kind:"tool",action:"EAT_OK",content:"Ate fruit successfully",outcome_json:meal("red",0,0,true)},
+ ];
+ const observed=reviewExperience(events[0]);
+ assert.equal(observed.action,"eat_fruit");
+ assert.equal(observed.verified,true);
+ assert.equal(observed.text,"Ate red fruit. Fullness 22.18% → 4.18% (-18 percentage points).");
+ assert.deepEqual(observed.outcome,JSON.parse(events[0].outcome_json));
+ const proposal={operation:"create",subject:"food:red",category:"food",
+  statement:"Red fruit successfully relieved hunger.",kind:"semantic",confidence:0.85,evidenceIds:[12102,12103]};
+ const [saved]=validatedProposals({memories:[proposal]},events,[]);
+ assert.equal(saved.statement,observed.text+" Ate red fruit. Fullness 0% → 0% (0 percentage points). The meter reached a boundary; the underlying change may be larger.");
+ assert.throws(()=>validatedProposals({memories:[proposal]},[events[0],{...events[1],outcome_json:"{}"}],[]),/missing a measured outcome/);
+});
+
+test("picking and an intention to eat do not establish an effect on fullness",async()=>{
+ const {validatedProposals}=await loadTs("../src/memory/validate-memory-proposals.ts");
+ const events=[
+  {id:12112,kind:"thought",action:"THINK",content:"I'll pick red fruit to address hunger."},
+  {id:12113,kind:"tool",action:"PICK_OK",content:"PICK OK: red from tree_003 (inventory capacity 9)."},
+ ];
+ const [saved]=validatedProposals({memories:[{operation:"create",subject:"food:red",
+  category:"food",statement:"Gathering red fruit effectively addresses urgent hunger.",
+  confidence:0.7,evidenceIds:[12112,12113]}]},events,[]);
+ assert.equal(saved.statement,"Picked red from tree_003 (inventory capacity 9).");
 });

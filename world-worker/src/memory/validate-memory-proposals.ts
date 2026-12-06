@@ -1,3 +1,5 @@
+import {describeMeal,readMealObservation} from "./measured-outcome";
+
 /** Evidence and proposal validation for durable, lived memories. */
 export type VerifiedEvent={id:number;created_at:string;kind:string;action:string;content:string;subject?:string|null;context_json?:string|null;outcome_json?:string|null};
 export type ExistingMemory={id:number;subject:string;statement:string;category:string;status:string};
@@ -29,6 +31,14 @@ export function eligibleEvent(event:VerifiedEvent):boolean {
   return Number.isSafeInteger(event.id)&&event.id>0
     && event.kind==="tool"&& VERIFIED_ACTIONS.has(event.action)&&!NON_EXPERIENTIAL.has(event.action)
     && event.content.length>0;
+}
+export function reviewExperience(event:VerifiedEvent) {
+  const meal=event.action==="EAT_OK"?readMealObservation(event.outcome_json):undefined;
+  return {id:event.id,at:event.created_at,kind:event.kind,
+    action:event.action==="EAT_OK"?"eat_fruit":event.action,
+    verified:eligibleEvent(event),subject:event.subject??undefined,
+    text:event.action==="EAT_OK"?(meal?describeMeal(meal):"Ate fruit. No measured fullness change recorded.") : event.content.slice(0,500),
+    outcome:event.action==="EAT_OK"?meal:(event.outcome_json?JSON.parse(event.outcome_json):undefined)};
 }
 export function validatedProposals(raw:unknown, events:VerifiedEvent[], memories:ExistingMemory[], onRejected?:(reason:string)=>void):MemoryProposal[] {
   if(!raw||typeof raw!=="object")throw Error("Invalid consolidation response");
@@ -87,8 +97,21 @@ export function validatedProposals(raw:unknown, events:VerifiedEvent[], memories
       return NON_EXPERIENTIAL.has(e.action)||
         (e.kind==="thought"&&/\boracle\b/i.test(e.content));
     });
+    const toolEvidence=[...new Set(m.evidenceIds)].map(id=>byId.get(id)!).filter(eligibleEvent);
+    const meals=toolEvidence.filter(e=>e.action==="EAT_OK");
+    let statement=m.statement;
+    if(meals.length) {
+      if(m.kind==="reflective")throw Error("Cite thoughts separately from measured outcomes");
+      const observations=meals.map(e=>readMealObservation(e.outcome_json));
+      if(observations.some(o=>!o))throw Error("Meal evidence is missing a measured outcome");
+      // The model chooses whether these events are worth retaining, not what their meters did.
+      statement=[...new Set(observations.map(o=>describeMeal(o!)))].join(" ");
+    } else if(m.kind!=="reflective"&&toolEvidence.length&&toolEvidence.every(e=>e.action==="PICK_OK")) {
+      // Picking is evidence of availability, not what eating would do.
+      statement=[...new Set(toolEvidence.map(e=>e.content.replace(/^PICK OK:\s*/, "Picked ").slice(0,160)))].join(" ");
+    }
     used.add(m.subject);
-    return onlyOracle?null:{...m,operation:old?"update":"create"} as MemoryProposal;
+    return onlyOracle?null:{...m,statement,operation:old?"update":"create"} as MemoryProposal;
     } catch(error) { if(!onRejected)throw error; onRejected(String(error)); return null; }
   }).filter((m):m is MemoryProposal=>m!==null);
   // The model occasionally ignores the requested maximum even with

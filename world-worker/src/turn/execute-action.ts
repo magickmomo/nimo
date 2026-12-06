@@ -1,4 +1,4 @@
-import { eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
+import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
 import { inspectFruit, pickFruit, eatFruit, discardFruit, type foodView } from "../food";
@@ -170,8 +170,8 @@ export async function executeAction(env: Env, {
           ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
-        toolOutcome=`EAT OK: ${eaten.fruit}; observed fullness ${Math.round((100-eaten.before)*100)/100}% to ${Math.round((100-eaten.after)*100)/100}%.`+
-          (eaten.censored?" Observation censored at boundary.":"");
+        toolOutcome=describeMeal({fruit:eaten.fruit,beforeFullness:100-eaten.before,
+          afterFullness:100-eaten.after,censored:eaten.censored});
         await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
         verifiedExperience={type:"eating",subject:eaten.fruit,before:eaten.before,after:eaten.after,censored:eaten.censored};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,censored:eaten.censored,difference:eaten.after-eaten.before});

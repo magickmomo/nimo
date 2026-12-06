@@ -7,3 +7,4 @@ export { searchHistoricalMemory } from "./historical-memory";
 export { consolidatePersonalExperiences } from "./personal-memory-consolidation";
 export { CRITICAL_FULLNESS, selectRelevantMemories } from "./personal-memory-recall";
 export { eligibleEvent } from "./validate-memory-proposals";
+export { describeMeal } from "./measured-outcome";

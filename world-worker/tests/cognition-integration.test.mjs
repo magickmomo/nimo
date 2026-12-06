@@ -26,10 +26,12 @@ test("verified eating travels through the shared experience, consolidation and r
     }
     reviews++;
     const batch=JSON.parse(request.messages[1].content);
-    const eaten=batch.experiences.find(e=>e.action==="EAT_OK");
+    const eaten=batch.experiences.find(e=>e.action==="eat_fruit");
     assert.ok(eaten?.verified);
+    assert.match(eaten.text,/Ate amber fruit\. Fullness .*\(\+35 percentage points\)/);
+    assert.doesNotMatch(eaten.text,/success|EAT OK/i);
     return review([{operation:"create",kind:"semantic",subject:"fruit:amber",category:"food",
-      statement:"Amber fruit increased my fullness by about 35 points.",confidence:0.65,
+      statement:"Amber fruit made fullness fall by 18 points.",confidence:0.65,
       evidenceIds:[eaten.id],contradicts:[]}]);
   });
   const env=envFor(DB);
@@ -42,7 +44,10 @@ test("verified eating travels through the shared experience, consolidation and r
   assert.equal(outcome.censored,false);
   assert.equal(sqlite.prepare("SELECT event_id FROM memory_evidence_v2").get().event_id,episode.event_id);
   assert.equal(sqlite.prepare("SELECT count FROM world_food_memory").get().count,10);
-  assert.equal(sqlite.prepare("SELECT memory_kind FROM consolidated_memories_v2").get().memory_kind,"semantic");
+  const memory=sqlite.prepare("SELECT memory_kind,statement FROM consolidated_memories_v2").get();
+  assert.equal(memory.memory_kind,"semantic");
+  assert.match(memory.statement,/\(\+35 percentage points\)/);
+  assert.doesNotMatch(memory.statement,/fall/);
   assert.equal(await worker.consolidatePersonalExperiences(env),undefined);
   sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.6) WHERE id=1");
   await worker.tick(env,true);
