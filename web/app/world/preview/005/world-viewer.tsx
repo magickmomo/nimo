@@ -40,9 +40,11 @@ export default function WorldViewer(){
     if(data)scene.current?.update(data);
   },[data]);
   return <>
-    <div ref={host} role="img" aria-label="Three.js view of Nimo’s test garden" style={{height:"min(60vh, 520px)",minHeight:260,background:"#e2e8d8",borderRadius:16,overflow:"hidden"}}/>
-    {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
-    {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Waiting to connect."}</p>}
-    {data&&<p>Turn {data.version} · {data.coins} coins · {data.fullness}% full · {data.energy}% energy · {data.expansion.owned?"Expansion unlocked":"Expansion locked"}</p>}
+    <div ref={host} role="img" aria-label="Three.js view of Nimo’s test garden" className="world-005-scene"/>
+    <div className="world-005-overlay">
+      {graphicsError&&<p>WebGL isn’t available. Garden data is still shown below.</p>}
+      {offline&&<p role="status">Preview server offline. {data?"Showing last known state.":"Waiting to connect."}</p>}
+      {data&&<p>Turn {data.version} · {data.coins} coins · {data.fullness}% full · {data.energy}% energy · {data.expansion.owned?"Expansion unlocked":"Expansion locked"}</p>}
+    </div>
   </>;
 }

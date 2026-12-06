@@ -7,14 +7,16 @@ import {gardenGrass} from "./garden-grass";
 export type {GardenSnapshot};
 type Point=GardenSnapshot["position"];
 
+// Grass swatches and object colours from the live isometric garden.
+const grassTiles=["#a9c98a","#adc98c","#b6cd91","#a5c587","#b0ca8c"];
+
 export function mountGarden(host:HTMLDivElement) {
-  const renderer=new T.WebGLRenderer({antialias:true});
+  const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
   renderer.setPixelRatio(Math.min(2,devicePixelRatio));
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.append(renderer.domElement);
   const scene=new T.Scene();
-  scene.background=new T.Color("#e2e8d8");
   const camera=new T.PerspectiveCamera(38,1,0.1,100);
   camera.position.set(10,9,11);
   const controls=new OrbitControls(camera,renderer.domElement);
@@ -23,8 +25,8 @@ export function mountGarden(host:HTMLDivElement) {
   controls.minDistance=4;
   controls.maxDistance=22;
   controls.maxPolarAngle=Math.PI/2.2;
-  scene.add(new T.HemisphereLight("#fff9db","#567650",2));
-  const sun=new T.DirectionalLight("#ffe6b4",2);
+  scene.add(new T.HemisphereLight("#fff9ef","#719b63",1.8));
+  const sun=new T.DirectionalLight("#fff1db",1.2);
   sun.position.set(1,9,5);
   sun.castShadow=true;
   Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8});
@@ -51,35 +53,36 @@ export function mountGarden(host:HTMLDivElement) {
       child.removeFromParent();
     }
   }
-  globe(nimo,"#f0b765",0,.25,0,.22).scale.y=1.16;
-  globe(nimo,"#41342c",.083,.29,.184,.025);
-  globe(nimo,"#41342c",-.083,.29,.184,.025);
+  globe(nimo,"#f5e8c7",0,.25,0,.22).scale.y=1.16;
+  box(nimo,"#38354e",0,.29,.182,.25,.13,.10);
+  globe(nimo,"#f6e5a6",.055,.29,.235,.018);
+  globe(nimo,"#f6e5a6",-.055,.29,.235,.018);
   const tree=(x:number,z:number,small:boolean)=>{
-    box(terrain,"#856348",x,.31,z,.12,.62,.12);
-    const crown=globe(terrain,"#548a58",x,small?.55:.86,z,small?.22:.43);
+    box(terrain,"#75553c",x,.31,z,.12,.62,.12);
+    const crown=globe(terrain,"#346f4c",x,small?.55:.86,z,small?.22:.43);
     crown.scale.y=1.15;
   };
   function draw(s:GardenSnapshot) {
     clear(terrain);
     grass.update(s);
     for(let y=0;y<s.size;y++)for(let x=0;x<s.size;x++)
-      box(terrain,(x+y)%2?"#91ad73":"#9cb779",x,-.13,y,.98,.24,.98);
-    box(terrain,s.expansion.owned?"#9cb779":"#b1ae9f",s.expansion.x,-.13,s.expansion.y,.98,.24,.98);
+      box(terrain,grassTiles[(x*13+y*7+x*y)%grassTiles.length],x,-.13,y,.98,.24,.98);
+    box(terrain,s.expansion.owned?"#a9c98a":"#879894",s.expansion.x,-.13,s.expansion.y,.98,.24,.98);
     for(const o of s.objects){
       const {x,y:z}=o;
       if(o.id==="fruit-tree"){tree(x,z,false);continue;}
       if(o.id==="well"){
-        mesh(terrain,new T.CylinderGeometry(.33,.35,.34,12),"#8c9a95",x,.17,z);
-        mesh(terrain,new T.CylinderGeometry(.25,.25,.02,12),"#7cc0c6",x,.35,z);
+        mesh(terrain,new T.CylinderGeometry(.33,.35,.34,12),"#8c938d",x,.17,z);
+        mesh(terrain,new T.CylinderGeometry(.25,.25,.02,12),"#70b7bc",x,.35,z);
       } else {
-        box(terrain,o.id==="shop"?"#d6ba89":"#a77655",x,.18,z,.65,.36,.52);
-        if(o.id==="shop") box(terrain,"#ac725b",x,.42,z,.78,.12,.72);
+        box(terrain,o.id==="shop"?"#d7b78c":o.id==="chest"?"#546e7a":"#bb905e",x,.18,z,.65,.36,.52);
+        if(o.id==="shop") box(terrain,"#a9684f",x,.42,z,.78,.12,.72);
       }
     }
     for(const p of s.plots){
-      box(terrain,"#785c43",p.x,.02,p.y,.84,.08,.76);
+      box(terrain,"#61422d",p.x,.02,p.y,.84,.08,.76);
       if(p.crop==="sapling"){tree(p.x,p.y,p.stage!=="mature");continue;}
-      if(p.stage) globe(terrain,p.crop==="blue-strawberry"?"#6989b5":"#83a65b",p.x,.12,p.y,p.stage==="mature"?.23:p.stage==="growing"?.15:.08);
+      if(p.stage) globe(terrain,p.crop==="blue-strawberry"?"#729bc6":"#8ab477",p.x,.12,p.y,p.stage==="mature"?.23:p.stage==="growing"?.15:.08);
     }
   }
   const resize=()=>{

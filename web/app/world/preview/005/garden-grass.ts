@@ -8,7 +8,7 @@ export function gardenGrass(size:number) {
   const walker={value:new T.Vector3()};
   const material=new T.ShaderMaterial({
     side:T.DoubleSide,
-    uniforms:{time,walker},
+    uniforms:{time,walker,baseColor:{value:new T.Color("#508957")},tipColor:{value:new T.Color("#719b63")}},
     vertexShader:`
       uniform float time;
       uniform vec3 walker;
@@ -25,9 +25,11 @@ export function gardenGrass(size:number) {
         gl_Position = projectionMatrix * modelViewMatrix * blade;
       }`,
     fragmentShader:`
+      uniform vec3 baseColor;
+      uniform vec3 tipColor;
       varying float height;
       void main() {
-        gl_FragColor = vec4(mix(vec3(.25,.36,.16),vec3(.58,.69,.32),height),1.0);
+        gl_FragColor = vec4(mix(baseColor,tipColor,height),1.0);
         #include <colorspace_fragment>
       }`,
   });

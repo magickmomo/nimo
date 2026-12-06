@@ -1,0 +1,51 @@
+/* Match the live world's charcoal chrome around the garden. */
+body:has(.world-005-preview) {
+  background: #171a18;
+  color: #e4e6df;
+}
+body:has(.world-005-preview) .site-header {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  padding-inline: clamp(16px, 3vw, 36px);
+  background: #202321;
+  border-color: #3c423e;
+}
+body:has(.world-005-preview) .site-header .site-owner-link {
+  color: #e4e6df;
+  background: #292d2a;
+  border-color: #3c423e;
+}
+main:has(> .world-005-preview) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.world-005-preview {
+  position: relative;
+}
+.world-005-scene {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 43% 42%, #303330 0%, #222522 58%, #191b19 100%);
+}
+.world-005-overlay {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  pointer-events: none;
+}
+.world-005-overlay p {
+  margin: 0;
+  padding: 6px 12px;
+  text-align: center;
+  color: #e4e6df;
+  background: #202321;
+  border: 1px solid #3c423e;
+  border-radius: 8px;
+  font-size: .875rem;
+}
