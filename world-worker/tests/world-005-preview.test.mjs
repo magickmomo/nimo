@@ -35,7 +35,7 @@ test("blank local world has no active memory, visitor or live landmarks",()=>{
  assert.ok(Object.values(state.cognitive).every(v=>v===null||v.length===0));
  assert.equal(snapshot(state,0).size,6);
  assert.equal(snapshot(state,0).expansion.owned,false);
- assert.deepEqual(state.position,p(2,3));
+ assert.deepEqual(state.position,p(3,2));
  assert.deepEqual(observe(state,0).actions,["walk","wait"]);
  assert.ok(!observe(state,0).objects.some(o=>o.kind==="oracle"));
 });
@@ -123,7 +123,7 @@ test("brain port receives a redacted observation and has no write access",async(
    input.position.x=99;
    return {name:"wait"};
  });
- assert.deepEqual(state.position,p(2,3));
+ assert.deepEqual(state.position,p(3,2));
  assert.equal(next.observationVersion,0);
  assert.equal(runTurn(state,next,100,()=>0).trace.applied,true);
 });
@@ -181,7 +181,7 @@ test("existing preview saves keep their crops, sapling, unlocked land and histor
  old.cognitive.intention="Grow something";
  old.turns=[{id:"old-turn",appliedVersion:17,route:[p(1,0),p(0,0)]}];
  const resumed=loadGardenSave(old);
- assert.deepEqual(resumed.position,p(2,3));
+ assert.deepEqual(resumed.position,p(3,2));
  assert.deepEqual(resumed.tiles["4,3"].plant,crop);
  assert.deepEqual(resumed.tiles["0,3"].plant,tree);
  assert.equal(resumed.expanded,true);
@@ -192,10 +192,21 @@ test("existing preview saves keep their crops, sapling, unlocked land and histor
  assert.equal(loadGardenSave(resumed),resumed);
 });
 
- test("revision 3 separates fixtures by at least one tile and preserves revision 2 crops",()=>{
+ test("revision 4 separates fixtures by at least one tile and preserves revision 2 crops",()=>{
  const view=snapshot(blankSave(),0);
  const cells=o=>Array.from({length:(o.footprint?.width??1)*(o.footprint?.height??1)},(_,i)=>p(o.x+i%(o.footprint?.width??1),o.y+Math.floor(i/(o.footprint?.width??1))));
  for(let i=0;i<view.objects.length;i++)for(let j=i+1;j<view.objects.length;j++)for(const a of cells(view.objects[i]))for(const b of cells(view.objects[j]))assert.ok(Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))>=2);
  const old={...blankSave(),layoutRevision:2,tiles:{"3,3":{plant:{crop:"turnip",plantedAt:0,readyAt:500}},"4,3":{plant:null},"3,4":{plant:null},"4,4":{plant:null}}};
  assert.equal(loadGardenSave(old).tiles["4,3"].plant.crop,"turnip");
  });
+
+test("moving the well preserves revision 3 plots and relocates Nimo if occupied",()=>{
+ const old={...blankSave(),layoutRevision:3,position:p(2,3)};
+ const crop={crop:"turnip",plantedAt:0,readyAt:500};
+ old.tiles["4,3"]={plant:crop};
+ const resumed=loadGardenSave(old);
+ assert.deepEqual(resumed.position,p(3,2));
+ assert.deepEqual(resumed.tiles["4,3"].plant,crop);
+ assert.equal(positioned(resumed).objectAt(p(2,3))?.id,"well");
+ assert.ok(positioned(resumed).isWalkable(resumed.position));
+});
