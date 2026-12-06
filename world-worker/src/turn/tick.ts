@@ -272,7 +272,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId}=
+  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey});
   if(outcomeEventId!==null){
     const call=d.toolCall!;
@@ -281,8 +281,8 @@ export async function tick(env: Env, experiment = false) {
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
       ? {fruit:verifiedExperience.subject,beforeFullness:100-verifiedExperience.before,
-        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored}
-      : {observation:toolOutcome,failed:toolFailed};
+        afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,...(effect?{effect}:{})}
+      : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
@@ -336,11 +336,12 @@ export async function tick(env: Env, experiment = false) {
   if(env.INTENTION_PROGRESS==="true"){
     const prior=progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history);
     const outcomeStatus=toolFailed?"failed"
-      : verifiedExperience?.type==="inspection"&&verifiedExperience.comparison==="unchanged"?"unchanged"
-      : d.toolCall?.name==="travel_to"||d.toolCall?.name==="ask_oracle"?"pending"
+      : (effect?.kind==="inspection"&&effect.comparison==="unchanged")||
+        (effect?.kind==="position"&&effect.destination==="already_there")?"unchanged"
+      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"?"pending"
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
-      d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null}:null,
+      d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,
       d.intentionUpdate);
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
       update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));

@@ -153,7 +153,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     priorityMode:priority.mode
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
-    ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
+    ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
     {role:"system",content:system+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},

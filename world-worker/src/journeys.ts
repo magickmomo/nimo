@@ -73,7 +73,7 @@ export async function beginJourney(db: D1Database, from: Point, to: Point, now =
 }
 
 export async function advanceJourney(db: D1Database, now = new Date(), instant = false):
-  Promise<{status:"idle"|"travelling"|"paused"|"completed";position?:Point;route?:Point[]}> {
+  Promise<{status:"idle"|"travelling"|"paused"|"completed";position?:Point;route?:Point[];arrivalEventId?:number}> {
   const row = await journeyRow(db);
   if (row.status !== "travelling") return {status:row.status};
   const route = parsePath(row.path);
@@ -143,7 +143,7 @@ export async function advanceJourney(db: D1Database, now = new Date(), instant =
         result=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id=(SELECT MAX(id) FROM action_trace WHERE kind='travel' AND status='running')`)
         .bind(`Arrived at (${arrival.x},${arrival.y}) after ${route.length-1} steps`).run();
-      return {status:"completed",position:route[route.length-1],route};
+      return {status:"completed",position:route[route.length-1],route,arrivalEventId:completed[1].meta.last_row_id};
     }
   }
   return {status:"travelling"};

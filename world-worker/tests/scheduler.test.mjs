@@ -53,6 +53,6 @@ test("tracked production Wrangler config preserves the every-minute schedule",()
 test("production uses full perception and instant travel independently of experiment mode",()=>{
   assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
   assert.match(worker,/advanceJourney\(env\.DB, now, true\)/);
-  assert.match(actionSource,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*await advanceJourney\(env\.DB,new Date\(\),true\)/);
+  assert.match(actionSource,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*const arrival=await advanceJourney\(env\.DB,new Date\(\),true\)/);
   assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\)/);
 });

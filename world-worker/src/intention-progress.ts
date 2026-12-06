@@ -1,8 +1,9 @@
+import {explorationSignal,type ObservableEffect} from "./turn/observable-effects";
 import type {ExperienceEvent} from "./memory";
 import {eligibleEvent} from "./memory";
 
 type Status = "failed"|"unchanged"|"observed"|"pending"|"unverified";
-type Attempt = {tick:number;action:string;status:Status;eventId:number|null;outcome:string|null;intentionSince:number|null};
+type Attempt = {tick:number;action:string;status:Status;eventId:number|null;outcome:string|null;intentionSince:number|null;effect?:ObservableEffect};
 export type IntentionUpdate = {
   operation:"set"|"revise"|"abandon"|"complete";
   goal:string|null;
@@ -10,7 +11,7 @@ export type IntentionUpdate = {
   evidenceEventIds:number[];
 };
 type Transition = IntentionUpdate & {tick:number};
-export type IntentionProgress = {since:number|null;attempts:Attempt[];lastTransition:Transition|null};
+export type IntentionProgress = {since:number|null;attempts:Attempt[];lastTransition:Transition|null;familiarExplorationAttempts?:number};
 
 export const intentionFields = {
   operation:{type:"string",enum:["set","revise","abandon","complete"]},
@@ -57,7 +58,9 @@ export function progressView(goal:string|null, progress:IntentionProgress) {
   for(const attempt of attempts){
     if(attempt.forCurrentIntention)progressSignals[attempt.status]=(progressSignals[attempt.status]??0)+1;
   }
-  return {goal,since:progress.since,lastTransition:progress.lastTransition,attempts,progressSignals};
+  const familiarExplorationAttempts=progress.familiarExplorationAttempts??0;
+  return {goal,since:progress.since,lastTransition:progress.lastTransition,attempts,progressSignals,
+    familiarExplorationAttempts,...(familiarExplorationAttempts>=6?{reviewSuggested:true}:{})};
 }
 
 export function recordProgress(
@@ -66,5 +69,8 @@ export function recordProgress(
 ):IntentionProgress {
   const since=after ? (before===after ? prior.since : tick) : null;
   const attempts=attempt ? [...prior.attempts,{...attempt,tick,intentionSince:since}].slice(-5) : prior.attempts;
-  return {since,attempts,lastTransition:update?{...update,tick}:prior.lastTransition};
+  const signal=explorationSignal(attempt?.effect);
+  const previous=before===after&&since!==null ? prior.familiarExplorationAttempts??0 : 0;
+  const familiarExplorationAttempts=since===null||signal==="new" ? 0 : previous+(signal==="familiar"?1:0);
+  return {since,attempts,lastTransition:update?{...update,tick}:prior.lastTransition,familiarExplorationAttempts};
 }

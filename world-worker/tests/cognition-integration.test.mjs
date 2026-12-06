@@ -147,3 +147,53 @@ test("scheduled memory review stores verified learning while decisions are aslee
  assert.equal(budget.memory.dailyMicropounds,700);
  assert.equal(budget.memory.dailyLimit,50000);
 });
+
+test("Nimo receives measured movement and inspection effects without being forced to change goals",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  const goal="Notice a new nearby natural feature.";
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?) WHERE id=1").run(goal);
+  const requests=[];
+  let action=["travel_to",{x:2,y:3}];
+  const provider=t.mock.method(globalThis,"fetch",async (url,init)=>{
+    assert.match(String(url),/\/responses$/);
+    const request=JSON.parse(init.body);
+    requests.push(request);
+    return decision(action[0],{goal,...action[1]});
+  });
+  const env={DB,OPENAI_API_KEY:"mock",OPENAI_MODEL:"gpt-6-luna",INTENTION_PROGRESS:"true",COMPACT_CONTEXT:"true"};
+  const progress=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state).intentionProgress;
+  const last=()=>progress().attempts.at(-1);
+  const episodes=()=>sqlite.prepare("SELECT e.action,m.outcome_json FROM episodic_memory m JOIN events e ON e.id=m.event_id ORDER BY e.id").all();
+  const tick=async()=>assert.equal((await worker.tick(env,true)).status,"ok");
+  await tick();
+  assert.equal(last().effect.destination,"first_visit");
+  assert.equal(episodes().at(-1).action,"TRAVEL_OK");
+  assert.equal(JSON.parse(episodes().at(-1).outcome_json).effect.destination,"first_visit");
+
+  action=["inspect",{direction:"north"}];
+  await tick();
+  assert.equal(last().effect.comparison,"first");
+  await tick();
+  assert.equal(last().effect.comparison,"unchanged");
+  assert.equal(last().status,"unchanged");
+
+  action=["travel_to_object",{objectId:"tree_001"}];
+  for(let i=0;i<6;i++)await tick();
+  assert.equal(last().effect.destination,"already_there");
+  assert.deepEqual(last().effect.from,last().effect.to);
+  assert.equal(last().status,"unchanged");
+  assert.equal(progress().familiarExplorationAttempts,7);
+  assert.equal(progress().attempts.length,5);
+
+  action=["travel_to",{x:5,y:5}];
+  await tick();
+  assert.match(requests.at(-1).input,/"reviewSuggested":true/);
+  assert.equal(last().effect.destination,"revisit");
+
+  action=["travel_to",{x:5,y:6}];
+  await tick();
+  assert.equal(last().effect.destination,"first_visit");
+  assert.equal(progress().familiarExplorationAttempts,0);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state).currentGoal,goal);
+  assert.equal(provider.mock.callCount(),11);
+});

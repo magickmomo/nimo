@@ -22,14 +22,14 @@ test("E02 adds only the progress context and a voluntary tool",async t=>{
   const [control,experiment]=payloads;
   const {intentionProgress,...context}=payloadContext(experiment);
   assert.deepEqual(context,payloadContext(control));
-  assert.deepEqual(intentionProgress,{goal:null,since:null,lastTransition:null,attempts:[],progressSignals:{}});
+  assert.deepEqual(intentionProgress,{goal:null,since:null,lastTransition:null,attempts:[],progressSignals:{},familiarExplorationAttempts:0});
   assert.deepEqual(experiment.tools.filter(tool=>tool.name!=="update_intention"),control.tools);
   const {input:_a,tools:_b,...cfg}=control;
   const {input:_c,tools:_d,...candidateCfg}=experiment;
   assert.deepEqual(cfg,candidateCfg);
 });
 
-test("tracks pending and arrived journeys, voluntarily revises, completes, and abandons",async t=>{
+test("reports verified arrivals and can voluntarily revise, complete, or abandon",async t=>{
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
   let fn="update_intention", args=update("set","Reach a nearby tile","Explore a new position.");
@@ -43,8 +43,10 @@ test("tracks pending and arrived journeys, voluntarily revises, completes, and a
   fn="travel_to"; args={x:6,y:5,goal:null,intentDisposition:"keep"};
   assert.equal((await run()).status,"ok");
   const getState=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
-  assert.equal(getState().intentionProgress.attempts[0].status,"pending");
-  sqlite.exec("UPDATE world_journey SET started_at='2026-11-26T08:00:00Z'");
+  const arrived=getState().intentionProgress.attempts[0];
+  assert.equal(arrived.status,"observed");
+  assert.equal(arrived.effect.destination,"first_visit");
+  assert.equal(sqlite.prepare("SELECT action FROM events WHERE id=?").get(arrived.eventId).action,"TRAVEL_OK");
   fn="update_intention";args=update("revise","Explore the adjacent terrain","The previous move established a new location.");
   assert.equal((await run()).status,"ok");
   const observed=contexts.at(-1).intentionProgress.attempts[0];
