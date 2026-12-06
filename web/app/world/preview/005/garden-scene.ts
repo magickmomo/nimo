@@ -62,8 +62,8 @@ export function mountGarden(host:HTMLDivElement,onShopStatus:(status:string)=>vo
   globe(nimo,"#f6e5a6",.055,.29,.235,.018);
   globe(nimo,"#f6e5a6",-.055,.29,.235,.018);
   const tree=(x:number,z:number,small:boolean)=>{
-    if(models.place("tree",terrain,x,z,small?.48:.96,small?.60:1.4,settings.flatShading))return;
-    if(models.place("oak",terrain,x,z,small?.48:.96,small?.60:1.4,settings.flatShading))return;
+    if(models.place("tree",terrain,x,z,small?.65:1.95,small?.85:3.4,settings.flatShading))return;
+    if(models.place("oak",terrain,x,z,small?.65:1.95,small?.85:3.4,settings.flatShading))return;
     box(terrain,"#75553c",x,.31,z,.12,.62,.12);
     const crown=globe(terrain,"#346f4c",x,small?.55:.86,z,small?.22:.43);
     crown.scale.y=1.15;
