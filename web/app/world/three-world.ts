@@ -1,0 +1,287 @@
+import {
+  CanvasTexture, DirectionalLight, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
+  RingGeometry,Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
+} from "three";
+import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
+import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
+import {disposeThreeShop, loadThreeShop, orderShop, SHOP_ID} from "./three-shop";
+
+type Status = "loading" | "ready" | "fallback";
+type Bounds = {x:number;y:number;width:number;height:number};
+type Layer = {key:string; generation:number; texture?:CanvasTexture; pending:boolean};
+type Asset = Layer & {object:Sprite};
+
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+// Reuse the exact original art. CSS-only accents get a stable pose on the texture.
+const spriteStyles = `
+.nimo-oracle-ground-glow{opacity:.18}
+.nimo-oracle-character-halo{opacity:.85}
+.nimo-oracle-glow{opacity:.9}
+.nimo-oracle-awakened .nimo-oracle-glow{filter:drop-shadow(0 0 6px #b1ffed)}
+.nimo-character-sleeping{transform:translateY(5px)}
+`;
+
+async function rasterize(svg: string, bounds: Bounds) {
+  const ratio = Math.min(2, 2048 / Math.max(bounds.width,bounds.height));
+  const width = Math.max(1,Math.ceil(bounds.width*ratio));
+  const height = Math.max(1,Math.ceil(bounds.height*ratio));
+  const {x,y} = bounds;
+  const image = new Image();
+  const url = URL.createObjectURL(new Blob([
+    `<svg xmlns="${SVG_NAMESPACE}" width="${width}" height="${height}" viewBox="${x} ${y} ${bounds.width} ${bounds.height}">`,
+    `<style>${spriteStyles}</style>${svg}</svg>`,
+  ], {type:"image/svg+xml;charset=utf-8"}));
+  try {
+    await new Promise<void>((resolve,reject) => {
+      image.onload = ()=>resolve();
+      image.onerror = ()=>reject(new Error("Could not load world artwork"));
+      image.src = url;
+    });
+    const canvas=document.createElement("canvas");
+    canvas.width=width;
+    canvas.height=height;
+    const context=canvas.getContext("2d");
+    if (!context) throw new Error("Could not rasterize world artwork");
+    context.drawImage(image,0,0,width,height);
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.minFilter=LinearFilter;
+    texture.magFilter=LinearFilter;
+    texture.generateMipmaps=false;
+    return texture;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** UI-only bridge. SVG supplies the original art and accessible hit targets;
+ * Three owns the visual frame, real world-space anchors and the camera. */
+export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapProjection, onState:(status:Status)=>void) {
+  const renderer=new WebGLRenderer({alpha:true,antialias:true,powerPreference:"low-power"});
+  renderer.setClearColor(0,0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,2));
+  renderer.autoClear=false;
+  const canvas=renderer.domElement;
+  canvas.dataset.renderer="three";
+  canvas.setAttribute("aria-hidden","true");
+  host.appendChild(canvas);
+  const backdrop=new Scene(), scene=new Scene();
+  const tree=makePrototypeTree();
+  tree.object.visible=false;
+  scene.add(tree.object);
+  const shopSelection=new Mesh(new RingGeometry(.54,.61,32),new MeshBasicMaterial({
+    color:0xf1d58b,transparent:true,depthTest:false,depthWrite:false,
+  }));
+  shopSelection.rotation.x=-Math.PI/2;
+  shopSelection.visible=false;
+  scene.add(shopSelection);
+  scene.add(new HemisphereLight(0xfff2d3,0x526a55,1.75));
+  const sunlight=new DirectionalLight(0xffefd8,1.12);
+  sunlight.position.set(-3,7,5);
+  scene.add(sunlight);
+  const backdropCamera=new OrthographicCamera(-1,1,1,-1,.1,100);
+  backdropCamera.position.z=10;
+  const camera=new OrthographicCamera(-1,1,1,-1,.1,160);
+  const groundMesh=new Mesh(new PlaneGeometry(map.width,map.height),new MeshBasicMaterial({
+    transparent:true, depthWrite:false, toneMapped:false,
+  }));
+  groundMesh.position.set(map.width/2,-map.height/2,0);
+  groundMesh.visible=false;
+  backdrop.add(groundMesh);
+
+  // This group accepts Three.Object3D as well as sprites; a later prototype can
+  // substitute a model for a billboard at the same (tileX, 0, tileZ) anchor.
+  const entities=new Map<string,Asset>();
+  const ground:Layer={key:"",generation:0,pending:false};
+  let ready=false, stopped=false, failed=false, raf=0, w=0, h=0;
+
+  function fail() {
+    if (stopped || failed) return;
+    failed=true;
+    cancelAnimationFrame(raf);
+    onState("fallback");
+  }
+  canvas.addEventListener("webglcontextlost",fail);
+  // The original sprite renders immediately and remains if the GLB fails.
+  let shop:Group|undefined;
+  canvas.dataset.shopModel="sprite";
+  void loadThreeShop().then(model=>{
+    if(stopped||failed){disposeThreeShop(model);return;}
+    shop=model;
+    shop.visible=false;
+    scene.add(shop);
+    canvas.dataset.shopModel="model";
+    sync();
+  }).catch(()=>{if(!stopped&&!failed)canvas.dataset.shopModel="fallback";});
+
+  function draw() {
+    if (stopped || failed || !w || !h) return;
+    try {
+      renderer.clear();
+      renderer.render(backdrop,backdropCamera);
+      renderer.clearDepth();
+      renderer.render(scene,camera);
+      if (!ready && ground.texture && [...entities.values()].every(asset=>asset.texture)) {
+        ready=true;
+        onState("ready");
+      }
+    } catch { fail(); }
+  }
+  function queueDraw() {
+    if (stopped || failed || raf) return;
+    raf=requestAnimationFrame(()=>{raf=0;draw();});
+  }
+
+  function updateLayer(layer:Layer,key:string,art:()=>string,bounds:Bounds,apply:(texture:CanvasTexture)=>void) {
+    if (layer.key===key) return;
+    layer.key=key;
+    const generation=++layer.generation;
+    layer.pending=true;
+    void rasterize(art(),bounds).then(texture=>{
+      if (stopped || failed || generation!==layer.generation) {texture.dispose();return;}
+      const previous=layer.texture;
+      layer.texture=texture;
+      layer.pending=false;
+      apply(texture);
+      previous?.dispose();
+      queueDraw();
+    }).catch(()=>{if(generation===layer.generation)fail();});
+  }
+
+  function sync() {
+    if (stopped || failed) return;
+    try {
+      const rect=svg.getBoundingClientRect(), parent=host.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const width=rect.width,height=rect.height;
+      canvas.style.left=(rect.left-parent.left)+"px";
+      canvas.style.top=(rect.top-parent.top)+"px";
+      if (width!==w || height!==h) {
+        w=width;h=height;
+        renderer.setSize(w,h,false);
+        canvas.style.width=w+"px";
+        canvas.style.height=h+"px";
+      }
+      const box=svg.viewBox.baseVal;
+      if (!box.width || !box.height) return;
+      const view=fitMapView(box,w,h);
+      const {x,z,elevation,mapPixelsPerWorldUnit:scale}=isometricCamera(map,view.x,view.y);
+      backdropCamera.left=view.x-view.width/2;
+      backdropCamera.right=view.x+view.width/2;
+      backdropCamera.top=-view.y+view.height/2;
+      backdropCamera.bottom=-view.y-view.height/2;
+      backdropCamera.updateProjectionMatrix();
+
+      camera.left=-view.width/2/scale;
+      camera.right=view.width/2/scale;
+      camera.top=view.height/2/scale;
+      camera.bottom=-view.height/2/scale;
+      const axis=40*Math.cos(elevation)/Math.SQRT2;
+      camera.position.set(x+axis,40*Math.sin(elevation),z+axis);
+      camera.lookAt(x,0,z);
+      camera.updateProjectionMatrix();
+
+      const floor=svg.querySelector<SVGGElement>(":scope > [data-three-ground]");
+      if (!floor) return;
+      updateLayer(ground,floor.dataset.threeGround??"",()=>floor.innerHTML,
+        {x:0,y:0,width:map.width,height:map.height},texture=>{
+          groundMesh.material.map=texture;
+          groundMesh.material.needsUpdate=true;
+          groundMesh.visible=true;
+        });
+
+      const seen=new Set<string>();
+      tree.object.visible=false;
+      if(shop)shop.visible=false;
+      shopSelection.visible=false;
+      svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
+        const {threeEntity:id,threeX,threeZ}=node.dataset;
+        if (!id) return;
+        if (id===PROTOTYPE_TREE_ID) {
+          tree.object.position.set(Number(threeX),0,Number(threeZ));
+          tree.object.visible=true;
+          tree.select(node.dataset.threeSelected==="true");
+          // Keep mixed sprites and meshes in the same SVG painter order.
+          tree.object.children.forEach(mesh=>{mesh.renderOrder=order+1;});
+          return;
+        }
+        if(id===SHOP_ID&&shop){
+          shop.position.set(Number(threeX),0,Number(threeZ));
+          shop.visible=true;
+          orderShop(shop,order+1);
+          if(node.dataset.threeSelected==="true"){
+            // Preserve the SVG shop's accessible selection affordance.
+            // The outline is rendered by the separately managed ground ring.
+            const ring=shopSelection;
+            ring.position.set(Number(threeX),.012,Number(threeZ));
+            ring.renderOrder=order+1;
+            ring.visible=true;
+          }
+          return;
+        }
+        seen.add(id);
+        let asset=entities.get(id);
+        if (!asset) {
+          const object=new Sprite(new SpriteMaterial({depthTest:false,depthWrite:false,toneMapped:false}));
+          object.name=id;
+          object.visible=false;
+          scene.add(object);
+          asset={object,key:"",generation:0,pending:false};
+          entities.set(id,asset);
+        }
+        const sprite=asset.object;
+        sprite.position.set(Number(threeX),0,Number(threeZ));
+        sprite.renderOrder=order+1;
+        const key=node.innerHTML;
+        if (key===asset.key) return;
+        const bounds=node.getBBox();
+        const pad=8;
+        const frame={x:bounds.x-pad,y:bounds.y-pad,width:bounds.width+2*pad,height:bounds.height+2*pad};
+        updateLayer(asset,key,()=>key,frame,texture=>{
+          sprite.material.map=texture;
+          sprite.material.needsUpdate=true;
+          sprite.center.set(-frame.x/frame.width,(frame.y+frame.height+2)/frame.height);
+          sprite.scale.set(frame.width/scale,frame.height/scale,1);
+          sprite.visible=true;
+        });
+      });
+      for(const [id,asset] of entities){
+        if(seen.has(id))continue;
+        asset.generation++;
+        asset.texture?.dispose();
+        asset.object.material.dispose();
+        scene.remove(asset.object);
+        entities.delete(id);
+      }
+      queueDraw();
+    } catch { fail(); }
+  }
+
+  const resize=new ResizeObserver(sync);
+  resize.observe(svg);
+  sync();
+  return {
+    sync,
+    dispose(){
+      stopped=true;
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+      canvas.removeEventListener("webglcontextlost",fail);
+      for (const asset of entities.values()) {
+        asset.texture?.dispose();
+        asset.object.material.dispose();
+      }
+      tree.dispose();
+      if(shop)disposeThreeShop(shop);
+      shopSelection.geometry.dispose();
+      shopSelection.material.dispose();
+      ground.texture?.dispose();
+      groundMesh.geometry.dispose();
+      groundMesh.material.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
+    },
+  };
+}
