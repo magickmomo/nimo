@@ -1500,7 +1500,7 @@ main:has(> .world-dashboard){
 }
 @media (min-width:851px) and (max-width:1150px){
   .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    width:min(310px,calc(100% - 100px));
+    width:min(420px,calc(100% - 48px));
   }
 }
 /* On small screens the journal remains the existing on-demand overlay,
