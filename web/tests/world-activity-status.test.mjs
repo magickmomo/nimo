@@ -35,7 +35,7 @@ test("offline, sleeping, and paused states take priority",()=>{
   assert.equal(worldActivityLabel({...view,events:[],offline:true}),"Live activity unavailable");
 });
 
-test("map puts one public status below both renderers and controls",()=>{
+test("map floats one public status within the viewport without blocking controls",()=>{
   const stage=read("../app/world/world-stage.tsx");
   const map=read("../app/world/isometric-world.tsx");
   const css=read("../app/world/world.css");
@@ -43,8 +43,12 @@ test("map puts one public status below both renderers and controls",()=>{
   assert.doesNotMatch(stage,/isOwner|actionTrace/);
   assert.match(map,/className="nimo-activity-pill" role="status"/);
   assert.ok(map.indexOf('className="nimo-map-controls nimo-map-zoom"') < map.indexOf('className="nimo-activity-pill"'));
-  assert.ok(map.indexOf('className="nimo-activity-pill"') < map.indexOf('className="nimo-map-footer"'));
+  assert.match(map,/nimo-activity-dot" aria-hidden="true"/);
+  assert.match(map,/nimo-activity-pill" role="status" data-live=\{activityLive\}/);
+  assert.match(map,/nimo-activity-dot[\s\S]+?<\/div>\}\s*<\/div>\s*<div className="nimo-map-footer">/);
   assert.match(map,/moving && !sleeping \? "Nimo is walking"/);
   assert.doesNotMatch(map,/nimo-action-stack|Latest action/);
-  assert.match(css,/\.nimo-activity-pill\{[^}]*border-radius:999px/);
+  assert.match(css,/\.nimo-activity-pill\{[^}]*position:absolute[^}]*border-radius:999px[^}]*pointer-events:none/);
+  assert.match(css,/\.nimo-activity-pill\[data-live="true"\] \.nimo-activity-dot\{[^}]*animation:nimo-activity-glow/);
+  assert.match(css,/prefers-reduced-motion:reduce\)\{\s*\.nimo-activity-pill[^}]*animation:none/);
 });

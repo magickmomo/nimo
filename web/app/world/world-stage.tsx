@@ -5,8 +5,8 @@ import WorldInventory from "./world-inventory";
 import {worldActivityLabel} from "./world-activity-status";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,clock,selectedObjectId,onSelectObject}:{
-  data:Snapshot; clock:number; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
+export default function WorldStage({data,clock,activityLive,selectedObjectId,onSelectObject}:{
+  data:Snapshot; clock:number; activityLive:boolean; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
 }) {
   const state = data?.world.state;
   const fruitItems=data?.food?.inventory??[];
@@ -51,7 +51,7 @@ export default function WorldStage({data,clock,selectedObjectId,onSelectObject}:
           <span className="nimo-coin-label">coins</span>
         </div>
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          activityLabel={activityLabel} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />
+          activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />
       </div>
   </>;
 }

@@ -160,10 +160,10 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, selectedObjectId, onSelectObject, inventory }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, selectedObjectId, onSelectObject, inventory }: {
   inventory?: ReactNode;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const canvasRef=useRef<SVGSVGElement>(null);
@@ -379,10 +379,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
          <button type="button" onClick={zoomIn} disabled={!canZoomIn} aria-label="Zoom in">+</button>
          <button type="button" onClick={zoomOut} disabled={!canZoomOut} aria-label="Zoom out">−</button>
        </div>
-       </div>
-       {activityLabel && <div className="nimo-activity-pill" role="status">
-        {moving && !sleeping ? "Nimo is walking" : activityLabel}
+       {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
+        <span className="nimo-activity-dot" aria-hidden="true" />
+        <span>{moving && !sleeping ? "Nimo is walking" : activityLabel}</span>
        </div>}
+       </div>
        <div className="nimo-map-footer">
         <span><strong>Nimo</strong> · {moving ?
           `${journey?.status === "paused" ? "Paused" : "Walking"} toward tile (${route[route.length-1].x+1}, ${route[route.length-1].y+1})` :
