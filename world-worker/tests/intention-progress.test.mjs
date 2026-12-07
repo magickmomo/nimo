@@ -135,3 +135,34 @@ test("an unverified intention reason stays in the journal but cannot echo in dec
   check(inputs.at(-1));
   assert.ok(inputs.at(-1).recentExperiences.some(e=>e.content==="I can still choose."));
 });
+
+test("decision context describes measured meals in words without changing stored outcomes",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  const meals=[
+    ["Ate red fruit. Fullness 40.91% → 22.91% (-18 percentage points).","Red fruit lowered fullness by 18 points.",40.91,22.91,false],
+    ["Ate amber fruit. Fullness 90% → 100% (+10 percentage points). The meter reached a boundary; the underlying change may be larger.","Amber fruit raised fullness by 10 points to 100%.",90,100,true],
+    ["Ate blue fruit. Fullness 22.91% → 22.91% (0 percentage points).","Fullness stayed at 22.91% after eating blue fruit.",22.91,22.91,false],
+  ];
+  const insert=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','EAT_OK',?)");
+  const attempts=meals.map(([raw,,before,after,boundaryLimited])=>({
+    tick:1,action:"eat_fruit",status:"observed",eventId:Number(insert.run(raw).lastInsertRowid),
+    outcome:raw,intentionSince:1,effect:{kind:"fullness",before,after,boundaryLimited}
+  }));
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal','Explore the garden','$.intentionProgress',json(?)) WHERE id=1")
+    .run(JSON.stringify({since:1,attempts,lastTransition:null}));
+  const inputs=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    inputs.push(payloadContext(JSON.parse(init.body)));
+    return result("observe",{text:"I can still choose.",intentDisposition:"keep"});
+  });
+  assert.equal((await tick(env(DB),true)).status,"ok");
+  const ctx=inputs[0];
+  for(const [index,[raw,expected]] of meals.entries()){
+    const saved=attempts[index];
+    assert.equal(ctx.recentExperiences.find(e=>e.id===saved.eventId).content,expected);
+    assert.equal(ctx.intentionProgress.attempts[index].outcome,expected);
+    assert.deepEqual(ctx.intentionProgress.attempts[index].effect,saved.effect);
+    assert.equal(sqlite.prepare("SELECT content FROM events WHERE id=?").get(saved.eventId).content,raw);
+  }
+});

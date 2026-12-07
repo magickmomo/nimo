@@ -1,3 +1,4 @@
+import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
@@ -131,17 +132,21 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     : null;
   const navigation=navigationContext(perception, memory.seen, objects, history);
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
+  const progressContext=progress?progressView(state.currentGoal,progress):null;
   const compact=env.COMPACT_CONTEXT==='true';
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
-    ...(progress?{intentionProgress:progressView(state.currentGoal,progress)}:{}),
+    ...(progressContext?{intentionProgress:{...progressContext,attempts:progressContext.attempts.map(a=>
+      a.action==="eat_fruit"&&a.status==="observed"&&a.outcome
+        ? {...a,outcome:mealOutcomeForDecision(a.outcome)} : a)}}:{}),
     pendingIntent:state.pendingIntent??null,
     latestThinking:latestThought
       ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
-    recentExperiences,
+    recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
+      ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
