@@ -344,6 +344,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-entity={three.active?sprite.id:undefined}
+            data-three-grass-exclusion={three.active&&sprite.kind==="wildflowers"?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}

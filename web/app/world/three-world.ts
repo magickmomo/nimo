@@ -6,6 +6,7 @@ import {fitMapView, isometricCamera, type MapProjection} from "./three-world-pro
 import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
+import {makeLiveGrass} from "./three-live-grass";
 
 type Status = "loading" | "ready" | "fallback";
 type Bounds = {x:number;y:number;width:number;height:number};
@@ -67,7 +68,13 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   canvas.dataset.renderer="three";
   canvas.setAttribute("aria-hidden","true");
   host.appendChild(canvas);
-  const backdrop=new Scene(), scene=new Scene();
+  const backdrop=new Scene(), scene=new Scene(), grassScene=new Scene();
+  const compact=window.matchMedia("(max-width: 700px)").matches;
+  const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
+  const grass=makeLiveGrass(compact);
+  grassScene.add(grass.layer);
+  let inView=true;
+  let lastWindFrame=0;
   const tree=makePrototypeTree();
   tree.object.visible=false;
   scene.add(tree.object);
@@ -119,6 +126,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       renderer.clear();
       renderer.render(backdrop,backdropCamera);
       renderer.clearDepth();
+      renderer.render(grassScene,camera);
+      renderer.clearDepth();
       renderer.render(scene,camera);
       if (!ready && ground.texture && [...entities.values()].every(asset=>asset.texture)) {
         ready=true;
@@ -126,10 +135,29 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       }
     } catch { fail(); }
   }
-  function queueDraw() {
-    if (stopped || failed || raf) return;
-    raf=requestAnimationFrame(()=>{raf=0;draw();});
+  function animate(timestamp:number) {
+    raf=0;
+    if(stopped||failed||!inView||document.hidden)return;
+    // Preserve event-driven redraws, but pace wind at 20 fps desktop/15 mobile.
+    const windDue=ready&&!reducedMotion.matches&&timestamp-lastWindFrame>=(compact?66:49);
+    if(windDue){grass.layer.update(timestamp/1000);lastWindFrame=timestamp;}
+    if(windDue||invalidated){invalidated=false;draw();}
+    if(ready&&!reducedMotion.matches&&!failed)raf=requestAnimationFrame(animate);
   }
+  let invalidated=false;
+  function queueDraw() {
+    invalidated=true;
+    if (stopped || failed || raf || !inView || document.hidden) return;
+    raf=requestAnimationFrame(animate);
+  }
+  const visibility=new IntersectionObserver(([entry])=>{
+    if(!entry)return;
+    inView=entry.isIntersecting;
+    if(inView)queueDraw();
+  });
+  visibility.observe(host);
+  document.addEventListener("visibilitychange",queueDraw);
+  reducedMotion.addEventListener("change",queueDraw);
 
   function updateLayer(layer:Layer,key:string,art:()=>string,bounds:Bounds,apply:(texture:CanvasTexture)=>void) {
     if (layer.key===key) return;
@@ -189,6 +217,10 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           groundMesh.visible=true;
         });
 
+      grass.setFlowerTiles([...svg.querySelectorAll<SVGGElement>(":scope > [data-three-grass-exclusion]")].map(node=>({
+        x:Number(node.dataset.threeX),z:Number(node.dataset.threeZ),
+      })));
+      canvas.dataset.grassBlades=String(grass.layer.bladeCount);
       const seen=new Set<string>();
       tree.object.visible=false;
       if(shop)shop.visible=false;
@@ -261,6 +293,10 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       stopped=true;
       cancelAnimationFrame(raf);
       resize.disconnect();
+      visibility.disconnect();
+      document.removeEventListener("visibilitychange",queueDraw);
+      reducedMotion.removeEventListener("change",queueDraw);
+      grass.dispose();
       canvas.removeEventListener("webglcontextlost",fail);
       for (const asset of entities.values()) {
         asset.texture?.dispose();
