@@ -1,3 +1,4 @@
+import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
@@ -204,81 +205,108 @@ export async function tick(env: Env, experiment = false) {
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
   const menu=withSocialDraft(baseMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
-  // Reserve quota *before* the model call, including failures.
-  await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
-    .bind(day(now), now.toISOString()).run();
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;
-  // Record the exact model used for each new decision so exported histories
-  // can distinguish model changes. Earlier records cannot be retroactively tagged.
-  const modelTrace=await startTrace(env.DB,"decide",
-    pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
-    {model:env.OPENAI_MODEL || "gpt-6-luna"});
-  let sentRequest:unknown=null;
-  let requestCapturedAt=now.toISOString();
-  // One R2 write per model attempt, including malformed/failed responses.
-  // The existing action_trace UPDATE retains its original D1 write count.
-  const archiveDecision=async(outcome:DecisionInputAudit["outcome"]):Promise<string|null>=>{
-    if(sentRequest===null)return null;
-    try {
-      return await saveDecisionInputAudit(env.ARCHIVES,{
-        format:"nimo-decision-input-v1",traceId:modelTrace,capturedAt:requestCapturedAt,
-        request:sentRequest,outcome,
-      });
-    }catch(error){
-      // Observability must never block Nimo's decision or distort its outcome.
-      console.error("Decision R2 audit unavailable",error);
-      return null;
-    }
-  };
-  try {
-    d=await decide(env,{
-      state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
-      food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
-      sketchbook,oracleHistory,oracleEncounter,
-    },{
-      onUsage:value=>{usage=value;},
-      onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();},
-    });
-  }catch(error) {
-    // Only an actual model/validation failure belongs in this handler.
-    // A later trace-persistence error must never overwrite a selected R2
-    // decision with a spurious model failure.
-    if(error instanceof BudgetBlocked){
-      await finishTrace(env.DB,modelTrace,"failed",error.message);
-      const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
-      const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
-      // Preserve lastTick as the last successful decision; freeze needs during the pause.
-      await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
-        .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
-      return {status:"budget_wait"};
-    }
-    const message=menu.tools.includes(DRAFT_ACTION)
-      ? "Model decision failed (private draft option was offered)"
-      : error instanceof Error ? error.message : String(error);
-    const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
-    try {
-      await finishTrace(env.DB,modelTrace,"failed",message,
-        {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
-    }catch(traceError){
-      console.error("Failed to persist model-error trace",traceError);
-    }
-    await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
-    await releaseDecisionSlot();
-    return { status: "model_error" };
+  let modelTrace:number|undefined;
+  let carrySequence:ActionSequence|undefined;
+  const queued=state.actionSequence;
+  // Claim a saved step at most once. A crash drops the plan rather than replaying
+  // an action whose side effects may already have committed.
+  if(queued){
+    const popped=await env.DB.prepare("UPDATE world SET state=json_remove(state,'$.actionSequence') WHERE id=1 AND next_tick=?")
+      .bind(leaseUntil).run();
+    if(popped.meta.changes!==1)return {status:"already_claimed"};
+    delete state.actionSequence;
   }
-  // Model selection is now final. Archive it once; a failed D1 trace update
-  // cannot change the archived outcome or prevent the chosen action running.
+  if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&
+    canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))){
+    d=actionDecision(queued.remaining[0],state.currentGoal);
+    carrySequence={...queued,remaining:queued.remaining.slice(1)};
+  } else {
+    if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
+      const content=urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
+        :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
+        :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
+      const id=await log(env.DB,"tool",content,"PLAN_STOPPED");
+      history.unshift({id,kind:"tool",created_at:now.toISOString(),content,action:"PLAN_STOPPED"});
+    }
+    // Reserve quota *before* the model call, including failures.
+    await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
+      .bind(day(now), now.toISOString()).run();
+    // Record the exact model used for each new decision so exported histories
+    // can distinguish model changes. Earlier records cannot be retroactively tagged.
+    modelTrace=await startTrace(env.DB,"decide",
+      pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
+      {model:env.OPENAI_MODEL || "gpt-6-luna"});
+    let sentRequest:unknown=null;
+    let requestCapturedAt=now.toISOString();
+    // One R2 write per model attempt, including malformed/failed responses.
+    // The existing action_trace UPDATE retains its original D1 write count.
+    const archiveDecision=async(outcome:DecisionInputAudit["outcome"]):Promise<string|null>=>{
+      if(sentRequest===null)return null;
+      try {
+        return await saveDecisionInputAudit(env.ARCHIVES,{
+          format:"nimo-decision-input-v1",traceId:modelTrace!,capturedAt:requestCapturedAt,
+          request:sentRequest,outcome,
+        });
+      }catch(error){
+        // Observability must never block Nimo's decision or distort its outcome.
+        console.error("Decision R2 audit unavailable",error);
+        return null;
+      }
+    };
+    try {
+      d=await decide(env,{
+        state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
+        food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
+        sketchbook,oracleHistory,oracleEncounter,
+      },{
+        onUsage:value=>{usage=value;},
+        onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();},
+      });
+    }catch(error) {
+      // Only an actual model/validation failure belongs in this handler.
+      // A later trace-persistence error must never overwrite a selected R2
+      // decision with a spurious model failure.
+      if(error instanceof BudgetBlocked){
+        await finishTrace(env.DB,modelTrace,"failed",error.message);
+        const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
+        const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
+        // Preserve lastTick as the last successful decision; freeze needs during the pause.
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
+          .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
+        return {status:"budget_wait"};
+      }
+      const message=menu.tools.includes(DRAFT_ACTION)
+        ? "Model decision failed (private draft option was offered)"
+        : error instanceof Error ? error.message : String(error);
+      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
+      try {
+        await finishTrace(env.DB,modelTrace,"failed",message,
+          {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
+      }catch(traceError){
+        console.error("Failed to persist model-error trace",traceError);
+      }
+      await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
+      await releaseDecisionSlot();
+      return { status: "model_error" };
+    }
+    // Model selection is now final. Archive it once; a failed D1 trace update
+    // cannot change the archived outcome or prevent the chosen action running.
+    const draftSelected=d.toolCall?.name===DRAFT_ACTION;
+    const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected?{...d,toolCall:loggedTool}:d});
+    try {
+      await finishTrace(env.DB,modelTrace,"completed",
+        `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
+        {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+    }catch(traceError){
+      console.error("Failed to persist selected-decision trace",traceError);
+    }
+    if(d.sequenceTail?.length)carrySequence=beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed));
+  }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
   const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
-  const auditKey=await archiveDecision({status:"selected",decision:draftSelected?{...d,toolCall:loggedTool}:d});
-  try {
-    await finishTrace(env.DB,modelTrace,"completed",
-      `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-      {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
-  }catch(traceError){
-    console.error("Failed to persist selected-decision trace",traceError);
-  }
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -315,7 +343,7 @@ export async function tick(env: Env, experiment = false) {
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -375,8 +403,14 @@ export async function tick(env: Env, experiment = false) {
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
       update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
   }
+  if(!toolFailed&&outcomeEventId!==null&&carrySequence?.remaining.length&&await isAwake(env.DB))next.actionSequence=carrySequence;
   delete (next as BudgetWorldState).budgetPause;
-  await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(JSON.stringify(next)).run();
+  const saved=JSON.stringify(next);
+  if(next.actionSequence){
+    await env.DB.prepare(`UPDATE world SET state=CASE
+      WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
+      ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
+  } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
   }
@@ -386,7 +420,7 @@ export async function tick(env: Env, experiment = false) {
     await log(env.DB, "reply", d.monologue, `REPLY_TO:${pendingMessage.id}`);
     if(d.replyIntent)await log(env.DB,"tool",
       "Nimo accepted visitor request #"+pendingMessage.id+": "+d.replyIntent,"INTENT_ACCEPTED");
-  } else if (d.action==="THINK"&&d.structuredThought) {
+  } else if (d.action==="THINK"&&d.structuredThought&&modelTrace!==undefined) {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO events(kind,content,action) VALUES('thought',?,'THINK')").bind(d.monologue),
       env.DB.prepare("INSERT INTO structured_thoughts(event_id,trace_id,thought_json) VALUES(last_insert_rowid(),?,?)")
