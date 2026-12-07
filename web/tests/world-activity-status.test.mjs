@@ -18,25 +18,29 @@ test("uses fixed short labels for actual selected thoughts and drawing outcomes"
   assert.equal(worldActivityLabel({events:[event("tool","EAT_OK")],now,lastTick}),"Nimo is eating");
 });
 
-test("does not misreport stale activity, errors, or hidden action details as current",()=>{
+test("keeps the last useful activity without calling it current",()=>{
   const events=[event("tool","WRITE_ERROR"),event("thought","THINK","2026-12-07T08:15:01Z")];
-  assert.equal(worldActivityLabel({events,now,lastTick}),"Nimo is taking a moment");
-  assert.equal(worldActivityLabel({events:[event("thought","THINK")],now:now+91_000,lastTick}),"Nimo is taking a moment");
+  assert.equal(worldActivityLabel({events,now,lastTick}),"Last seen: thinking");
+  assert.equal(worldActivityLabel({events:[event("thought","THINK")],now:now+91_000,lastTick}),"Last seen: thinking");
   assert.equal(worldActivityLabel({events:[event("world","SKETCH_DRAWN")],now,lastTick}),"Nimo is taking a moment");
+  assert.equal(worldActivityLabel({events:[event("tool","TRAVEL_OK"),event("thought","THINK")],now,lastTick}),"Last action: travel");
+  assert.equal(worldActivityLabel({events:[event("tool","TRAVEL_START"),event("tool","EAT_OK")],now:now+100_000,lastTick}),"Last seen: eating");
 });
 
 test("offline, sleeping, and paused states take priority",()=>{
   const view={events:[event("thought","THINK")],now,lastTick};
   assert.equal(worldActivityLabel({...view,paused:true}),"Nimo is paused");
   assert.equal(worldActivityLabel({...view,paused:true,asleep:true}),"Nimo is sleeping");
-  assert.equal(worldActivityLabel({...view,paused:true,asleep:true,offline:true}),"Live activity unavailable");
+  assert.equal(worldActivityLabel({...view,paused:true,asleep:true,offline:true}),"Last seen: thinking");
+  assert.equal(worldActivityLabel({...view,events:[],offline:true}),"Live activity unavailable");
 });
 
-test("map puts one owner-only status below both renderers and controls",()=>{
+test("map puts one public status below both renderers and controls",()=>{
   const stage=read("../app/world/world-stage.tsx");
   const map=read("../app/world/isometric-world.tsx");
   const css=read("../app/world/world.css");
-  assert.match(stage,/activityLabel=isOwner\?worldActivityLabel/);
+  assert.match(stage,/activityLabel=worldActivityLabel/);
+  assert.doesNotMatch(stage,/isOwner|actionTrace/);
   assert.match(map,/className="nimo-activity-pill" role="status"/);
   assert.ok(map.indexOf('className="nimo-map-controls nimo-map-zoom"') < map.indexOf('className="nimo-activity-pill"'));
   assert.ok(map.indexOf('className="nimo-activity-pill"') < map.indexOf('className="nimo-map-footer"'));

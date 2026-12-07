@@ -5,8 +5,8 @@ import WorldInventory from "./world-inventory";
 import {worldActivityLabel} from "./world-activity-status";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,isOwner,clock,selectedObjectId,onSelectObject}:{
-  data:Snapshot; isOwner:boolean; clock:number; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
+export default function WorldStage({data,clock,selectedObjectId,onSelectObject}:{
+  data:Snapshot; clock:number; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
 }) {
   const state = data?.world.state;
   const fruitItems=data?.food?.inventory??[];
@@ -14,10 +14,10 @@ export default function WorldStage({data,isOwner,clock,selectedObjectId,onSelect
   const flowerItems=data?.wildflowers?.inventory??[];
   const inventoryCapacity=data?.garden?.capacity??data?.food?.capacity??9;
   const coins=data?.garden?.coins??data?.vending?.coins;
-  const activityLabel=isOwner?worldActivityLabel({
+  const activityLabel=worldActivityLabel({
     events:data.events??[],now:clock,lastTick:state.lastTick,offline:data.offline,
     asleep:data.scheduledAsleep,paused:data.autonomousEnabled===false,
-  }):undefined;
+  });
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
     { label: "Curiosity", value: state.emotions.curiosity ?? 0.35, tone: "curiosity", inactive:false },
