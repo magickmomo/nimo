@@ -1,6 +1,6 @@
 import type { ActionMenu } from "./action-menu";
 import type { GardenState } from "./garden";
-import {ITEM_REGISTRY,isSaleableItem} from "../../shared/world-model/item-registry";
+import {itemDefinition,isSaleableItem} from "../../shared/world-model/item-registry";
 
 /** Stable world mechanics, separate from the location-specific executable menu.
  * These are prerequisites and observations, NOT a plan or permission to call tools.
@@ -12,6 +12,18 @@ export type Capability = {
   purpose: string;
   requirements: string[];
 };
+
+/** One compact row for the carried items the shop buys, using the same
+ * registry as transaction execution. Group identical effects to save space. */
+function shopSaleHint(kinds:readonly string[],freeSlots:number):string|null {
+  const groups=new Map<string,string[]>();
+  for(const kind of new Set(kinds.filter(isSaleableItem))){
+    const {saleValue,slotCost}=itemDefinition(kind);
+    const effect=`+${saleValue} coin${saleValue===1?"":"s"}, +${slotCost} bag slot${slotCost===1?"":"s"} (${freeSlots+slotCost} free after)`;
+    groups.set(effect,[...(groups.get(effect)??[]),kind]);
+  }
+  return groups.size ? "At store_001, sell one: "+[...groups].map(([effect,items])=>items.join("/")+" = "+effect).join("; ") : null;
+}
 
 export function buildCapabilityCatalogue(
   menu: ActionMenu,
@@ -25,8 +37,11 @@ export function buildCapabilityCatalogue(
   const carries = (kind: string) => supplies.some(item => item.kind === kind);
   const hasCan = supplies.find(item=>item.kind === "watering_can");
   const knownPlot = ["plot_001","plot_002","plot_003"].some(id=>known.has(id));
-  const hasFruit = food.inventory.length > 0;
-  const saleable = carries("crop") || hasFruit || menu.heldFlowerKinds?.includes("wildflower")===true;
+  const canSellHere=menu.tools.includes("sell_item");
+  const carriedKinds=[...supplies.map(i=>i.kind),...food.inventory.map(i=>i.fruit),...(menu.heldFlowerKinds??[])];
+  const saleHint=(canSellHere||known.has("store_001"))
+    ? shopSaleHint(canSellHere?menu.saleItems:carriedKinds,garden.capacity-garden.inventoryUsed)
+    : null;
   const room = garden.inventoryUsed < garden.capacity;
   const coins = vending.coins;
   const seedCost = vending.items.find(item=>item.id==="seed_packet")?.price;
@@ -89,10 +104,7 @@ export function buildCapabilityCatalogue(
       "Crop must have finished growing",
     ]],
     ["sell_item","Sell carried saleable items for coins",[
-      known.has("store_001") ? "Stand adjacent to store_001" : "Find the general store",
-      saleable ? "Carrying a saleable item" : "First collect fruit, harvest a crop or pick a wildflower",
-      "Store prices: "+Object.entries(ITEM_REGISTRY).filter(([kind])=>isSaleableItem(kind)).map(([,item])=>item.label+" "+item.saleValue+" "+(item.saleValue===1?"coin":"coins")).join("; "),
-      "Wildflower seeds and gardening supplies are not saleable",
+      saleHint??(known.has("store_001")?"Stand adjacent to store_001 with a saleable item":"Find the general store"),
     ]],
   ] as const;
   return items.map(([action,purpose,requirements])=>({

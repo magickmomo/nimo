@@ -28,8 +28,7 @@ test("separate unavailable actions remain explainable without becoming executabl
   assert.equal(planting.availableNow,false);
   assert.ok(planting.requirements.some(r=>r.includes("Obtain a seed packet")));
   assert.equal(selling.availableNow,false);
-  assert.ok(selling.requirements.some(r=>r.includes("Carrying a saleable item")));
-  assert.ok(selling.requirements.some(r=>r.includes("3 coins")));
+  assert.deepEqual(selling.requirements,["At store_001, sell one: crop = +3 coins, +1 bag slot (8 free after); blue = +1 coin, +1 bag slot (8 free after)"]);
   assert.ok(buying.requirements.some(r=>r.includes("2 coins")));
   assert.ok(buying.requirements.some(r=>r.includes("balance is 0")));
   assert.deepEqual(menu.tools,["travel_to","write_document"]);
@@ -43,4 +42,21 @@ test("seed possession updates prerequisites without bypassing location restricti
   const plant = caps.find(c=>c.action==="plant_seed");
   assert.ok(plant.requirements.includes("Seed packet held"));
   assert.equal(plant.availableNow,false);
+});
+
+
+test("sale payoff covers all offered saleable kinds, compacts shared prices, and excludes supplies",()=>{
+  const garden={inventory:[{id:1,kind:"watering_can",water_units:3}],plots:[],capacity:9,inventoryUsed:8,coins:0};
+  const food={inventory:[{fruit:"amber"}],trees:[],capacity:9};
+  const vending={inspected:true,coins:0,items:[]};
+  const get=(menu,known)=>buildCapabilityCatalogue(menu,garden,food,vending,known).find(row=>row.action==="sell_item");
+  const offered={...menu,tools:["sell_item"],saleItems:["amber","wildflower","wildflower","flower_seed"]};
+  assert.deepEqual(get(offered,[]),{
+    action:"sell_item",availableNow:true,purpose:"Sell carried saleable items for coins",
+    requirements:["At store_001, sell one: amber/wildflower = +1 coin, +1 bag slot (2 free after)"],
+  });
+  const away={...menu,heldFlowerKinds:["wildflower","flower_seed"]};
+  assert.deepEqual(get(away,["store_001"]).requirements,get(offered,[]).requirements);
+  assert.equal(get(away,["store_001"]).availableNow,false);
+  assert.deepEqual(get(away,[]).requirements,["Find the general store"]);
 });

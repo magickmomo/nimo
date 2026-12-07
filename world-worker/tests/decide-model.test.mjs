@@ -57,3 +57,32 @@ test("decision boundary sends exactly the captured request and keeps visitor rep
   assert.deepEqual(usage,[{input_tokens:12,cached_input_tokens:0,output_tokens:4,reasoning_tokens:0},{input_tokens:12,cached_input_tokens:0,output_tokens:4,reasoning_tokens:0}]);
   assert.ok(payloads.every(payload=>!JSON.stringify(payload).includes("local-fixture")));
 });
+
+test("the real turn shows sale payoff alongside the unchanged tool and settles that payoff",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  sqlite.exec(`
+    UPDATE world_position SET x=11,y=5;
+    INSERT INTO garden_inventory(kind) VALUES('watering_can');
+    INSERT INTO wildflower_inventory(kind) VALUES ('wildflower'),('wildflower'),('wildflower'),
+      ('wildflower'),('wildflower'),('wildflower'),('wildflower');
+  `);
+  const payloads=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payloads.push(JSON.parse(init.body));
+    return Response.json({output:[{type:"function_call",name:"sell_item",arguments:JSON.stringify({
+      item:"wildflower",goal:null,intentDisposition:"keep",
+    })}]});
+  });
+  const turn=await tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
+  assert.equal(turn.status,"ok");
+  const payload=payloads[0];
+  const context=JSON.parse(payload.input.split("\n\n")[1]);
+  assert.ok(context.availableActions.includes("sell_item"));
+  assert.deepEqual(context.capabilityCatalogue.find(row=>row[0]==="sell_item"),
+    ["sell_item","At store_001, sell one: wildflower = +1 coin, +1 bag slot (2 free after)"]);
+  assert.deepEqual(payload.tools.find(tool=>tool.name==="sell_item").parameters.properties.item.enum,["wildflower"]);
+  assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,1);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,6);
+});
