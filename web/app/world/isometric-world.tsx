@@ -6,7 +6,7 @@ import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionAr
 
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
-import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
+import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
 import "./three-world.css";
 
 const HW = 29;
@@ -337,6 +337,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const p = project(sprite);
           const shopPlacement=three.active&&sprite.id===SHOP_ID?shopDisplayCenter(sprite.x,sprite.y):null;
           const shopCentre=shopPlacement?project({x:shopPlacement.x,y:shopPlacement.z}):null;
+          const shopApron=shopPlacement?shopDisplayCorners().map(({x,z})=>{
+            const point=project({x:shopPlacement.x+x,y:shopPlacement.z+z});
+            return `${point.x-p.x},${point.y-p.y-2}`;
+          }).join(" "):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
@@ -357,9 +361,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
+              {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"
                 transform={`translate(${shopCentre.x-p.x} ${shopCentre.y-p.y-2})`}
-                d="M-40 -9 L-35 -46 L-19 -70 L6 -77 L37 -60 L43 -17 L13 19 L-14 19Z"/>}
+                d="M-52 -6 L-42 -57 L-20 -84 L1 -98 L36 -79 L54 -37 L53 -2 L14 24 L-20 20Z"/>}
               <title>{`View details for ${sprite.id}`}</title>
             </>}
           </g>;

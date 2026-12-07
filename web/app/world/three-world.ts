@@ -1,10 +1,10 @@
 import {
   CanvasTexture, DirectionalLight, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
-  RingGeometry,Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
+  Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
-import {disposeThreeShop, loadThreeShop, orderShop} from "./three-shop";
+import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 
 type Status = "loading" | "ready" | "fallback";
@@ -71,12 +71,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const tree=makePrototypeTree();
   tree.object.visible=false;
   scene.add(tree.object);
-  const shopSelection=new Mesh(new RingGeometry(1.04,1.11,32),new MeshBasicMaterial({
-    color:0xf1d58b,transparent:true,depthTest:false,depthWrite:false,
-  }));
-  shopSelection.rotation.x=-Math.PI/2;
-  shopSelection.visible=false;
-  scene.add(shopSelection);
+  const shopFooting=makeShopFooting();
+  shopFooting.object.visible=false;
+  scene.add(shopFooting.object);
   scene.add(new HemisphereLight(0xfff2d3,0x526a55,1.75));
   const sunlight=new DirectionalLight(0xffefd8,1.12);
   sunlight.position.set(-3,7,5);
@@ -195,7 +192,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       const seen=new Set<string>();
       tree.object.visible=false;
       if(shop)shop.visible=false;
-      shopSelection.visible=false;
+      shopFooting.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
         const {threeEntity:id,threeX,threeZ}=node.dataset;
         if (!id) return;
@@ -212,14 +209,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           shop.position.set(center.x,0,center.z);
           shop.visible=true;
           orderShop(shop,order+1);
-          if(node.dataset.threeSelected==="true"){
-            // Preserve the SVG shop's accessible selection affordance.
-            // The outline is rendered by the separately managed ground ring.
-            const ring=shopSelection;
-            ring.position.set(center.x,.012,center.z);
-            ring.renderOrder=order+1;
-            ring.visible=true;
-          }
+          shopFooting.object.position.set(center.x,0,center.z);
+          shopFooting.object.visible=true;
+          shopFooting.select(node.dataset.threeSelected==="true");
           return;
         }
         seen.add(id);
@@ -276,8 +268,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       }
       tree.dispose();
       if(shop)disposeThreeShop(shop);
-      shopSelection.geometry.dispose();
-      shopSelection.material.dispose();
+      shopFooting.dispose();
       ground.texture?.dispose();
       groundMesh.geometry.dispose();
       groundMesh.material.dispose();
