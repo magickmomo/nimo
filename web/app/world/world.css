@@ -1626,7 +1626,7 @@ body:has(.world-dashboard) .site-header .site-owner-link{color:#e4f1e7;backgroun
   display:flex;align-items:center;gap:8px;width:min(420px,calc(100% - 48px));
   pointer-events:none;
 }
-.world-map-hud>.world-floating-meters{
+.world-map-hud>.world-status-strip.world-floating-meters{
   flex:1 1 0;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));
 }
 .world-map-hud>.nimo-coin-counter{flex:0 0 auto}
