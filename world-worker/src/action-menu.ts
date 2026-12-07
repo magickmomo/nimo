@@ -148,6 +148,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     if(menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
     if(menu.saleQuote&&menu.tools.includes("confirm_sale"))variants.push(obj({name:{type:"string",enum:["confirm_sale"]},
       quantity:{type:"integer",enum:Array.from({length:menu.saleQuote.max},(_,i)=>i+1)}}));
+    if(menu.saleQuote&&menu.tools.includes("cancel_sale"))variants.push(obj({name:{type:"string",enum:["cancel_sale"]}}));
     if(menu.noteObjectIds.length)variants.push(obj({
       name:{type:"string",enum:["remember_object"]},
       objectId:{type:"string",enum:menu.noteObjectIds},

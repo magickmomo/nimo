@@ -201,6 +201,11 @@ export async function executeAction(env: Env, {
         await discardFruit(env.DB,call.fruit);
         toolOutcome=`DISCARD OK: ${call.fruit} fruit.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
+      } else if (call.name === "cancel_sale") {
+        if(!menu.saleQuote||!menu.tools.includes(call.name)||!nearObject(position,"store_001"))
+          throw Error("No pending shop sale to cancel");
+        toolOutcome="Shop: Sale cancelled. No items sold or coins exchanged.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_CANCELLED");
       } else if (call.name === "sell_item" || call.name === "confirm_sale") {
         const quote=menu.saleQuote;
         if(call.name==="confirm_sale"&&(!quote||!menu.tools.includes("confirm_sale")||call.quantity>quote.max))
@@ -212,7 +217,7 @@ export async function executeAction(env: Env, {
           r=>"sold" in r?r.sold:"Awaiting quantity");
         if("quote" in result){
           newSaleQuote=result.quote;
-          toolOutcome=`Shop: You have ${result.quote.max} × ${item}. How many to sell (1–${result.quote.max})? ${result.quote.price} coin(s) each. Nothing sold yet.`;
+          toolOutcome=`Shop: You have ${result.quote.max} × ${item}. How many to sell (1–${result.quote.max}), or cancel? ${result.quote.price} coin(s) each. Nothing sold yet.`;
           await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_QUANTITY_REQUEST");
         } else {
           toolOutcome="SELL_ITEM OK: "+result.sold;

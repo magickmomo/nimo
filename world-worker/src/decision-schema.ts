@@ -39,7 +39,8 @@ export type DecisionTool =
   | { name:"plant_seed"; plotId:string; seed?:AllotmentSeed }
   | { name:"water_plot"|"harvest_crop"; plotId:string }
   | { name:"sell_item"; item:SaleableItem }
-  | { name:"confirm_sale"; quantity:number };
+  | { name:"confirm_sale"; quantity:number }
+  | { name:"cancel_sale" };
 export type Decision = {
   action: DecisionAction;
   monologue: string;
@@ -52,7 +53,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = [DRAFT_ACTION,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = [DRAFT_ACTION,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -187,6 +188,8 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
         if(typeof tool.seed!=="string"||!isAllotmentSeed(tool.seed))fail("Unknown allotment seed");
         toolCall={name:"plant_seed",plotId:tool.plotId,seed:tool.seed};
       } else toolCall={name:tool.name,plotId:tool.plotId};
+    } else if (tool.name === "cancel_sale") {
+      toolCall={name:"cancel_sale"};
     } else if (tool.name === "confirm_sale") {
       if(typeof tool.quantity!=="number"||!Number.isInteger(tool.quantity)||tool.quantity<1||tool.quantity>LIVE_GARDEN_RULES.inventoryCapacity)fail("Invalid sale quantity");
       toolCall={name:"confirm_sale",quantity:tool.quantity};

@@ -174,7 +174,7 @@ export async function tick(env: Env, experiment = false) {
     if(pendingSale&&saleItems.includes(pendingSale.item)){
       const max=Math.min(pendingSale.max,carried.filter(item=>item===pendingSale.item).length);
       saleQuote={...pendingSale,max};
-      gardenTools.push("confirm_sale");
+      gardenTools.push("confirm_sale","cancel_sale");
     } else if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);

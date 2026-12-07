@@ -41,7 +41,7 @@ export function buildCapabilityCatalogue(
   const canSellHere=menu.tools.includes("sell_item");
   const carriedKinds=[...supplies.map(i=>i.kind),...food.inventory.map(i=>i.fruit),...(menu.heldFlowerKinds??[])];
   const quote=menu.saleQuote;
-  const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max}, ${quote.price} coin(s) each.`:(canSellHere||known.has("store_001"))
+  const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max} or cancel. ${quote.price} coin(s) each.`:(canSellHere||known.has("store_001"))
     ? shopSaleHint(canSellHere?menu.saleItems:carriedKinds,garden.capacity-garden.inventoryUsed)
     : null;
   const room = garden.inventoryUsed < garden.capacity;
