@@ -24,7 +24,8 @@ export default function WorldStage({data,isOwner,clock,activityLive,selectedObje
     { label: "Energy", value: 1, tone: "energy", inactive:false },
   ] : [];
   return <>
-        {state && <section className="world-status-strip world-floating-meters" aria-label="Nimo’s stats">
+        {state && <div className="world-map-hud">
+          <section className="world-status-strip world-floating-meters" aria-label="Nimo’s needs">
               {meters.map((item) => {
                 const value = Math.max(0, Math.min(1, Number.isFinite(item.value) ? item.value : 0));
                 return (
@@ -43,12 +44,13 @@ export default function WorldStage({data,isOwner,clock,activityLive,selectedObje
                   </div>
                 );
               })}
+          </section>
           <div className="nimo-coin-counter" role="status" aria-label={coins===undefined?"Coin balance unavailable":`Nimo has ${coins} coins`}>
             <span className="nimo-coin-symbol" aria-hidden="true" />
             <span className="nimo-coin-amount">{coins===undefined?"—":coins.toLocaleString()}</span>
             <span className="nimo-coin-label">coins</span>
           </div>
-        </section>}
+        </div>}
       <div className="nimo-game-stage">
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
           showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />

@@ -63,5 +63,5 @@ test("session gates only tile diagnostics; map controls and coins stay public",(
   assert.match(map,/\{showMapDiagnostics&&<div className="nimo-map-footer">/);
   assert.match(map,/showMapDiagnostics && inspected.length/);
   assert.match(map,/three.optedIn&&<div className="nimo-renderer-choice">/);
-  assert.match(stage,/world-floating-meters[\s\S]+?nimo-coin-counter[\s\S]+?<\/section>/);
+  assert.match(stage,/world-map-hud[\s\S]+?world-floating-meters[\s\S]+?<\/section>\s*<div className="nimo-coin-counter"/);
 });

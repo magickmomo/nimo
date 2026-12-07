@@ -1440,16 +1440,7 @@ main:has(> .world-dashboard){
   .world-dashboard>.world-layout.is-sidebar-collapsed>.world-sidebar{
     display:none;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    position:absolute;
-    z-index:9;
-    top:18px;
-    left:50%;
-    right:auto;
-    bottom:auto;
-    transform:translateX(-50%);
-    width:min(420px,calc(100% - 110px));
-    min-width:0;
+  .world-map-hud>.world-floating-meters{
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:12px;
@@ -1463,12 +1454,12 @@ main:has(> .world-dashboard){
     backdrop-filter:blur(8px);
     pointer-events:none;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-item{
+  .world-map-hud>.world-floating-meters .world-status-item{
     padding:0;
     min-width:0;
     border:0;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-head{
+  .world-map-hud>.world-floating-meters .world-status-head{
     display:flex;
     align-items:center;
     gap:6px;
@@ -1476,16 +1467,16 @@ main:has(> .world-dashboard){
     color:#e3f0e6;
     font-size:12px;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-percent{
+  .world-map-hud>.world-floating-meters .world-status-percent{
     font-size:11px;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-dot{
+  .world-map-hud>.world-floating-meters .world-status-dot{
     width:12px;
     height:12px;
     border:1px solid #b3d9b8;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-dot:before{display:none}
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-bar{
+  .world-map-hud>.world-floating-meters .world-status-dot:before{display:none}
+  .world-map-hud>.world-floating-meters .world-status-bar{
     height:8px;
     background:#254638;
     border:1px solid #7ca78c;
@@ -1498,11 +1489,6 @@ main:has(> .world-dashboard){
     overflow-y:auto;
   }
 }
-@media (min-width:851px) and (max-width:1150px){
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    width:min(420px,calc(100% - 48px));
-  }
-}
 /* On small screens the journal remains the existing on-demand overlay,
    while the meters continue to belong to the world view. */
 @media (max-width:850px){
@@ -1510,14 +1496,7 @@ main:has(> .world-dashboard){
     position:absolute;
     inset:0;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    position:absolute;
-    z-index:9;
-    top:18px;
-    left:50%;
-    transform:translateX(-50%);
-    width:min(420px,calc(100% - 28px));
-    min-width:0;
+  .world-map-hud>.world-floating-meters{
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:10px;
@@ -1529,17 +1508,12 @@ main:has(> .world-dashboard){
     color:#e6f2e6;
     pointer-events:none;
   }
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-item{min-width:0;padding:0;border:0}
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-head{display:none}
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-bar{height:12px;border:1px solid #7ca78c;background:#254638}
+  .world-map-hud>.world-floating-meters .world-status-item{min-width:0;padding:0;border:0}
+  .world-map-hud>.world-floating-meters .world-status-head{display:none}
+  .world-map-hud>.world-floating-meters .world-status-bar{height:12px;border:1px solid #7ca78c;background:#254638}
 }
 @media (max-width:600px){
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{
-    top:12px;
-    width:min(260px,calc(100% - 72px));
-    padding:6px 8px;
-    gap:8px;
-  }
+  .world-map-hud>.world-floating-meters{padding:6px 8px;gap:6px}
 }
 
 /* Header controls must contrast with the white site header on desktop. */
@@ -1647,13 +1621,19 @@ body:has(.world-dashboard) .site-header .site-owner-link{color:#e4f1e7;backgroun
 .world-dashboard .nimo-inventory-popup .nimo-inventory-close:hover{background:#48675a}
 .world-dashboard [data-nimo-inventory-trigger]:focus-visible{outline:2px solid #f3d48c}
 .world-dashboard .world-status-dot.energy,.world-dashboard .world-status-fill.energy{background:#169ac4}
-.world-dashboard>.world-layout>.world-main>.world-floating-meters{
-  grid-template-columns:repeat(3,minmax(0,1fr)) auto;
+.world-map-hud{
+  position:absolute;z-index:9;top:18px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;width:min(420px,calc(100% - 48px));
+  pointer-events:none;
 }
+.world-map-hud>.world-floating-meters{
+  flex:1 1 0;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));
+}
+.world-map-hud>.nimo-coin-counter{flex:0 0 auto}
 .nimo-coin-counter .nimo-coin-amount{overflow:hidden;text-overflow:ellipsis;max-width:9ch}
 @media(min-width:851px) and (max-width:1150px){
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-dot{display:none}
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-head{gap:3px;font-size:10px}
+  .world-map-hud>.world-floating-meters .world-status-dot{display:none}
+  .world-map-hud>.world-floating-meters .world-status-head{gap:3px;font-size:10px}
 }
 @media(max-width:850px){
   .nimo-coin-counter{padding:4px 6px;gap:4px}
@@ -1662,10 +1642,13 @@ body:has(.world-dashboard) .site-header .site-owner-link{color:#e4f1e7;backgroun
   .nimo-coin-counter .nimo-coin-label{font-size:10px}
 }
 @media(min-width:1151px){
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{width:min(510px,calc(100% - 110px))}
+  .world-map-hud{width:min(510px,calc(100% - 110px))}
+}
+@media(max-width:850px){
+  .world-map-hud{width:min(420px,calc(100% - 28px))}
 }
 @media(max-width:600px){
-  .world-dashboard>.world-layout>.world-main>.world-floating-meters{gap:6px}
+  .world-map-hud{top:12px;width:min(260px,calc(100% - 28px));gap:6px}
 }
 
 
@@ -1755,12 +1738,12 @@ body:has(.world-dashboard) .site-header .site-owner-link{
 }
 .world-dashboard .world-journal .world-journal-controls :is(button,input,select):focus-visible{outline-color:var(--world-focus)}
 .world-dashboard .world-journal .world-journal-controls button:not(:disabled):active{background:#202321}
-.world-dashboard>.world-layout>.world-main>.world-floating-meters{
+.world-map-hud>.world-floating-meters{
   background:rgba(23,26,24,.90);border-color:#4b514c;color:var(--world-text);
 }
-.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-head{color:var(--world-text)}
-.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-dot{border-color:#aab3a9}
-.world-dashboard>.world-layout>.world-main>.world-floating-meters .world-status-bar{
+.world-map-hud>.world-floating-meters .world-status-head{color:var(--world-text)}
+.world-map-hud>.world-floating-meters .world-status-dot{border-color:#aab3a9}
+.world-map-hud>.world-floating-meters .world-status-bar{
   background:#303530;border-color:#616962;
 }
 .world-dashboard .nimo-inventory-popup{
