@@ -6,6 +6,8 @@ export type Env = BudgetEnv & {
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   ORACLE_MODEL?: string;
+  KNOWLEDGEABLE_ORACLE?: string;
+  ORACLE_DAILY_LIMIT_MICROPOUNDS?: string;
   EXPERIMENT_ACCESS?: string;
   COMPACT_CONTEXT?: string;
   ARTWORK_VISION_MODEL?: string;

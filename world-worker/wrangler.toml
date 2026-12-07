@@ -34,3 +34,6 @@ COMPACT_CONTEXT = "true"
 
 # Private outbox only. No external publishing connection.
 SOCIAL_DRAFTS_ENABLED = "true"
+
+# Oracle research has its own UTC-day reservation ledger. 10p per day.
+ORACLE_DAILY_LIMIT_MICROPOUNDS = "100000"
