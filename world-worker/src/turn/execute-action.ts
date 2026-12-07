@@ -227,6 +227,7 @@ export async function executeAction(env: Env, {
       } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop") {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
         if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
+        if(call.name==="water_plot"&&!menu.waterPlotIds?.includes(call.plotId))throw Error("Choose a planted, dry plot to water.");
         if(call.name==="plant_seed"&&call.seed&&!menu.gardenSeedIds?.includes(call.seed))
           throw Error("Seed packet not offered for planting");
         const result=await traced(env.DB,"vending",`Execute ${call.name}`,async()=>{

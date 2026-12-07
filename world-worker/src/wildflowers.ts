@@ -70,7 +70,7 @@ export async function pickFlowers(db:D1Database,pos:Point,patchId:string,key:str
   .bind(patchId).first<FlowerPatch>();
  if(!patch||!adjacent(pos,patch)||patch.blooms<=0)
   throw Error("Stand directly next to blooming wildflowers to pick them");
- if(await flowerInventoryRoom(db)<2)throw Error("Two free inventory slots needed for a flower and possible seed");
+ if(await flowerInventoryRoom(db)<2)throw Error("You need two free bag slots for the flower and a possible seed.");
  const seed=flowerSeedDrop(random());
  const now=Date.now();
  await db.batch([
