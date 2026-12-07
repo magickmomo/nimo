@@ -146,6 +146,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
           getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
         ]);
         world.state = { ...world.state, tools: [...AVAILABLE_TOOLS] };
+        delete world.state.actionSequence;
         return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
@@ -229,9 +230,13 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         // Freeze timed movement at its completed waypoint before sleeping.
         await advanceJourney(env.DB,changedAt);
       }
-      await env.DB.prepare(
+      const toggle=env.DB.prepare(
         "UPDATE world_control SET autonomous_enabled=?, updated_at=? WHERE id=1"
-      ).bind(body.enabled ? 1 : 0, changedAt.toISOString()).run();
+      ).bind(body.enabled ? 1 : 0, changedAt.toISOString());
+      if(!body.enabled&&env.ACTION_SEQUENCES==="true")await env.DB.batch([toggle,env.DB.prepare(
+        "UPDATE world SET state=json_remove(state,'$.actionSequence') WHERE id=1 AND json_type(state,'$.actionSequence') IS NOT NULL"
+      )]);
+      else await toggle.run();
       if (body.enabled && !scheduledAsleep(changedAt)) await resumeJourney(env.DB,changedAt);
       else await pauseJourney(env.DB,changedAt);
       await log(env.DB, "system",
