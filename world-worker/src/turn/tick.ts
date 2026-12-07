@@ -1,3 +1,4 @@
+import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import { BudgetBlocked } from "../api-budget";
 import { progressAt, recordProgress } from "../intention-progress";
@@ -12,7 +13,7 @@ import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
 import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../curiosity";
 import { awakeElapsedSeconds } from "../sleep-schedule";
-import { adjacentToOracle, recentOracle, oracleInvitation } from "../oracle";
+import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
 import { refreshWildflowers, wildflowerSnapshot, adjacentFlowerPatches, plantableDirections } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
@@ -167,20 +168,31 @@ export async function tick(env: Env, experiment = false) {
     if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);
-  const oracleIsBusy=env.API_BUDGET_ENABLED==="true"||oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
-   const oracleUsedToday=oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length;
-   const freeOracle=experiment&&env.EXPERIMENT_ACCESS==='true';
-   const oracleRemainingToday=Math.max(0,3-(freeOracle?oracleHistory.length:oracleUsedToday));
+  const managedOracle=env.API_BUDGET_ENABLED==="true";
+  const oracleEnabled=!managedOracle||oracleLimit(env)>=ORACLE_RESERVATION;
+  const [oracleRemainingToday,oracleAvailable]=await Promise.all([
+    managedOracle&&oracleEnabled
+      ?freeOracleRemaining(env.DB)
+      :Math.max(0,ORACLE_FREE_DAILY-(experiment&&env.EXPERIMENT_ACCESS==="true"?oracleHistory.length:
+        oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length)),
+    !managedOracle||(oracleWithinReach&&oracleBudgetAvailable(env,now)),
+  ]);
+  const experimentOracle=experiment&&env.EXPERIMENT_ACCESS==="true";
+  const freeOracle=managedOracle?oracleRemainingToday>0:experimentOracle;
+  const oracleIsBusy=!oracleAvailable||oracleHistory.some(q=>q.status==="pending"||q.status==="researching");
   const oracleEncounter={withinReach:oracleWithinReach,
-    invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage
-      ?oracleInvitation(true,oracleHistory[0]?.status??null):null,
-    status:oracleHistory[0]?.status??"no question submitted yet", remainingToday:oracleRemainingToday,...(freeOracle?{cost:0,remainingRun:oracleRemainingToday}:{})};
+    invitation:oracleWithinReach&&!world.state.oracleNearbyLastDecision&&!pendingMessage&&oracleEnabled
+      ?oracleInvitation(true,oracleHistory[0]?.status??null,managedOracle):null,
+    status:!oracleEnabled||(!oracleAvailable&&oracleWithinReach)?"unavailable":oracleHistory[0]?.status??"no question submitted yet",
+    remainingToday:oracleRemainingToday,
+    ...(oracleWithinReach?{cost:freeOracle?0:ORACLE_COST}:{}),
+    ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
   const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
-     {adjacent:oracleWithinReach,busy:oracleIsBusy||oracleRemainingToday===0,coins:vending.coins,free:freeOracle},
+     {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:garden.capacity-garden.inventoryUsed>=2
         ? adjacentFlowerPatches(position,wildflowers.patches):[],

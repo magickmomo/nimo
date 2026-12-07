@@ -69,8 +69,8 @@ export async function executeAction(env: Env, {
     try {
       if (call.name === "ask_oracle") {
         if(!menu.tools.includes("ask_oracle"))throw Error("Oracle is unavailable at this position");
-        const id=await askOracle(env.DB,position,call.question,freeOracle);
-        toolOutcome="ORACLE QUESTION #"+id+(freeOracle?" QUEUED (free): ":" QUEUED (10 coins paid): ")+call.question;
+        const {id,cost}=await askOracle(env.DB,position,call.question,freeOracle,env.API_BUDGET_ENABLED==="true"?env:undefined);
+        toolOutcome="ORACLE QUESTION #"+id+(cost===0?" QUEUED (free): ":` QUEUED (${cost} coins paid): `)+call.question;
         await recordToolEvent(env.DB,"tool",toolOutcome,"ORACLE_ASK");
       } else if (call.name === "read_document") {
         const doc=await env.DB.prepare("SELECT path,content,revision FROM documents WHERE path=?").bind(call.path).first<DocumentRow>();
