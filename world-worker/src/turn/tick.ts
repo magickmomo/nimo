@@ -148,18 +148,17 @@ export async function tick(env: Env, experiment = false) {
   const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
   const hasCan=garden.inventory.some(i=>i.kind==="watering_can");
-  const wateredCan=garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units>0);
+  const waterPlotIds=garden.plots.filter(p=>p.stage==="dry"&&adjacent(position,p)).map(p=>p.id);
   const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
-  const room=garden.inventoryUsed<garden.capacity;
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
   let saleQuote:WorldState["saleQuote"];
   if(nearObject(position,"well_001")){
-    if(!hasCan&&room)gardenTools.push("take_can");
+    if(!hasCan)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
   }
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty")))gardenTools.push("plant_seed");
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
+  if(waterPlotIds.length)gardenTools.push("water_plot");
   // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready)))gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
@@ -197,15 +196,14 @@ export async function tick(env: Env, experiment = false) {
     remainingToday:oracleRemainingToday,
     ...(oracleWithinReach?{cost:freeOracle?0:ORACLE_COST}:{}),
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
-  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds,waterPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:garden.capacity-garden.inventoryUsed>=2
-        ? adjacentFlowerPatches(position,wildflowers.patches):[],
+     {pickableIds:adjacentFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},

@@ -89,7 +89,8 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds}:
     name==="draw_strokes"||name==="finish_sketch"?{name,sketchIds:menu.sketchIds}:
     name==="plant_seed"?{name,plotIds:menu.gardenPlotIds,seeds:menu.gardenSeedIds}:
-    name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
+    name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
+    name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
   const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="SELL_QUANTITY_REQUEST"));
   // Preserve the same recent-event window without backfilling omitted prose.

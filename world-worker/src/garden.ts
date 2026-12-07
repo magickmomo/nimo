@@ -49,7 +49,7 @@ export async function takeCan(db:D1Database,pos:Point,key:string){
  if(!nearObject(pos,"well_001"))throw Error("Stand next to the well");
  const s=await gardenSnapshot(db);
  if(s.inventory.some(x=>x.kind==="watering_can"))throw Error("Already carrying a watering can");
- if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
+ if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Your bag is full. Free one slot to take a watering can.");
  await db.batch([
   guard(db,key,"take_can","Collected watering can",
    "NOT EXISTS (SELECT 1 FROM garden_inventory WHERE kind='watering_can') AND "+inventoryRoom),
@@ -89,7 +89,8 @@ export async function waterPlot(db:D1Database,pos:Point,plotId:string,key:string
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at===null||plot.watered_at!==null)throw Error("Plot does not need watering");
  const can=await db.prepare("SELECT id,water_units FROM garden_inventory WHERE kind='watering_can' LIMIT 1").first<GardenItem>();
- if(!can||can.water_units<=0)throw Error("Watering can is empty or missing");
+ if(!can)throw Error("You need a watering can. Collect one at the well.");
+ if(can.water_units<=0)throw Error("Your watering can is empty. Refill it at the well.");
  const now=Date.now();
  await db.batch([
   guard(db,key,"water_plot",plotId,
