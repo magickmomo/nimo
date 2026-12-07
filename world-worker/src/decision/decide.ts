@@ -4,7 +4,7 @@ import {decisionResponseFormat,DRAFT_ACTION,type ActionMenu} from "../action-men
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
-import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,isCriticalFullness,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
+import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
 import {fullnessFromHunger} from "../../../shared/world-model/world";
@@ -111,8 +111,9 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   // Expose a single unambiguous fullness meter to the model; stored D1 hunger remains inverse.
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
-  const criticalNeedsContext=!pendingMessage&&isCriticalFullness(modelEmotions.fullness)
-    ? "\nWhen fullness is critically low, consider your carried food and what you learned about it, or a known food source if needed. Stock from an earlier visit is not a guarantee. You can address a need and return to your current intention afterward; the choice remains yours." : "";
+  const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
+  const criticalNeedsContext=criticalNeed
+    ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
@@ -134,12 +135,13 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const navigation=navigationContext(perception, memory.seen, objects, history);
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
   const progressContext=progress?progressView(state.currentGoal,progress):null;
+  const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
   const compact=env.COMPACT_CONTEXT==='true';
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
-    ...(progressContext?{intentionProgress:{...progressContext,attempts:progressContext.attempts.map(a=>
+    ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>
       a.action==="eat_fruit"&&a.status==="observed"&&a.outcome
         ? {...a,outcome:mealOutcomeForDecision(a.outcome)} : a)}}:{}),
     pendingIntent:state.pendingIntent??null,
@@ -149,6 +151,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
+    ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
@@ -164,7 +167,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     fullnessDecayPointsPerSecond:rate,
     availableActions:compact?menu.tools:offeredActions,
     capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow||c.action==="sell_item").map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
-    priorityMode:priority.mode
+    ...(criticalNeed?{}:{priorityMode:priority.mode}),
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
@@ -235,7 +238,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? (()=>{const call=calls[0];const args=JSON.parse(call.arguments??"{}");const {intentDisposition,text,replyIntent,goal,...parameters}=args;
       if(intentionProgress&&call.name==="update_intention"){
         if(pendingMessage)throw Error("Intention updates are unavailable during a visitor reply");
-        const offeredIds=new Set([...offeredExperienceIds,...(progress?.attempts.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
+        const offeredIds=new Set([...offeredExperienceIds,...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
         const verifiedIds=new Set(history.filter(e=>offeredIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id));
         intentionUpdate=validateIntention(args,state.currentGoal,verifiedIds);
         return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
