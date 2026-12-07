@@ -1,3 +1,4 @@
+import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import { BudgetBlocked } from "../api-budget";
@@ -148,7 +149,7 @@ export async function tick(env: Env, experiment = false) {
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
   const hasCan=garden.inventory.some(i=>i.kind==="watering_can");
   const wateredCan=garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units>0);
-  const hasSeeds=garden.inventory.some(i=>i.kind==="seed_packet");
+  const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
   const room=garden.inventoryUsed<garden.capacity;
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
@@ -156,7 +157,7 @@ export async function tick(env: Env, experiment = false) {
     if(!hasCan&&room)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
   }
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&hasSeeds)gardenTools.push("plant_seed");
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&seedIds.length)gardenTools.push("plant_seed");
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready))&&room)gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
@@ -189,7 +190,7 @@ export async function tick(env: Env, experiment = false) {
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
   const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,seedIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},

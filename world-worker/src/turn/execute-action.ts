@@ -1,3 +1,5 @@
+import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
+import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
@@ -202,10 +204,12 @@ export async function executeAction(env: Env, {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
         if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
         if(call.name==="sell_item"&&!menu.saleItems.includes(call.item))throw Error("Item not offered for sale");
+        if(call.name==="plant_seed"&&call.seed&&!menu.gardenSeedIds?.includes(call.seed))
+          throw Error("Seed packet not offered for planting");
         const result=await traced(env.DB,"vending",`Execute ${call.name}`,async()=>{
           if(call.name==="take_can")return takeCan(env.DB,position,decisionKey);
           if(call.name==="fill_can")return fillCan(env.DB,position,decisionKey);
-          if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey);
+          if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey,call.seed);
           if(call.name==="water_plot")return waterPlot(env.DB,position,call.plotId,decisionKey);
           if(call.name==="harvest_crop")return harvestCrop(env.DB,position,call.plotId,decisionKey);
           if(call.name==="sell_item")return sellItem(env.DB,position,call.item,decisionKey);
@@ -256,9 +260,17 @@ export async function executeAction(env: Env, {
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "buy_item") {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
-        const purchase=await traced(env.DB,"vending",`Attempt to buy ${call.itemId}`,
-          ()=>call.itemId==="seed_packet" ? buySeeds(env.DB,position,decisionKey).then(message=>({message,success:true,item:{id:"seed_packet",price:2},coins:vending.coins-2,firstAttempt:true})) : call.itemId==="sketchpad" ? buySketchbook(env.DB,decisionKey).then(message=>({message,success:true,item:{id:"sketchpad",price:3},coins:vending.coins-3,firstAttempt:true})) : attemptPurchase(env.DB,position,call.itemId,decisionKey),
-          result=>result.message);
+        const itemId=call.itemId;
+        const purchase=await traced(env.DB,"vending",`Attempt to buy ${itemId}`,async()=>{
+          if(isAllotmentSeed(itemId)||itemId==="sketchpad"){
+            const price=itemDefinition(itemId).buyPrice;
+            const message=isAllotmentSeed(itemId)
+              ? await buySeeds(env.DB,position,decisionKey,itemId)
+              : await buySketchbook(env.DB,decisionKey);
+            return {message,success:true,item:{id:itemId,price},coins:vending.coins-price,firstAttempt:true};
+          }
+          return attemptPurchase(env.DB,position,itemId,decisionKey);
+        },result=>result.message);
         toolOutcome=purchase.message;
         if(!purchase.success)toolFailed=true;
         await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");

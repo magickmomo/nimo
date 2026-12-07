@@ -13,6 +13,7 @@ export type ActionMenu = {
   heldFruit: ("amber"|"blue"|"red")[];
   vendingItemIds: string[];
   gardenPlotIds: string[];
+  gardenSeedIds?: readonly string[];
   gardenTools: string[];
   saleItems: string[];
   projectIds: number[];
@@ -38,7 +39,7 @@ export function buildActionMenu(
   food: {trees:{id:string;last_seen_stock:number|null}[];inventory:{fruit:"amber"|"blue"|"red"}[];capacity:number}={trees:[],inventory:[],capacity:9},
   adjacentTreeIds: readonly string[] = [],
   vending:{adjacent:boolean;inspected:boolean;itemIds:string[]}={adjacent:false,inspected:false,itemIds:[]},
-  garden:{plotIds:string[];tools:string[];saleItems:string[]}={plotIds:[],tools:[],saleItems:[]},
+  garden:{plotIds:string[];tools:string[];saleItems:string[];seedIds?:readonly string[]}={plotIds:[],tools:[],saleItems:[]},
   projects:{canCreate:boolean;editableIds:number[]}={canCreate:false,editableIds:[]},
   sketchbook:{owned:boolean;activeId:number|null}={owned:false,activeId:null},
   oracle:{adjacent:boolean;busy:boolean;coins:number;free?:boolean}={adjacent:false,busy:false,coins:0},
@@ -80,7 +81,7 @@ export function buildActionMenu(
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
-  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,gardenTools:garden.tools,saleItems:garden.saleItems,projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
+  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
 }
 
 export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):ActionMenu {
@@ -140,7 +141,8 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     if(menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
       nextStep:string(300),progressNote:string(500),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
     for(const name of ["take_can","fill_can"]){if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
-    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:menu.gardenPlotIds}}));}
+    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:menu.gardenPlotIds},
+      ...(name==="plant_seed"&&menu.gardenSeedIds?.length?{seed:{type:"string",enum:menu.gardenSeedIds}}:{})}));}
     if(menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
     if(menu.noteObjectIds.length)variants.push(obj({
       name:{type:"string",enum:["remember_object"]},

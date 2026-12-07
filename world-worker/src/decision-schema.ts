@@ -1,3 +1,5 @@
+import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
+import {vendingItem,type VendingItemId} from "./vending";
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
 import {DRAFT_ACTION} from "./action-menu";
@@ -29,11 +31,12 @@ export type DecisionTool =
   | { name: "discard_wildflower"; kind:"wildflower"|"flower_seed" }
   | { name: "eat_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "discard_fruit"; fruit: "amber"|"blue"|"red" }
-  | { name: "buy_item"; itemId: "seed_packet"|"sketchpad"|"mystery_box" }
+  | { name: "buy_item"; itemId: VendingItemId }
   | { name: "create_project"; title:string; objective:string; nextStep:string }
   | { name: "update_project"; projectId:number; nextStep:string; progressNote:string; status:"active"|"paused"|"completed"|"abandoned" }
   | { name:"take_can"|"fill_can" }
-  | { name:"plant_seed"|"water_plot"|"harvest_crop"; plotId:string }
+  | { name:"plant_seed"; plotId:string; seed?:AllotmentSeed }
+  | { name:"water_plot"|"harvest_crop"; plotId:string }
   | { name:"sell_item"; item:SaleableItem };
 export type Decision = {
   action: DecisionAction;
@@ -171,13 +174,17 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
         fail("Invalid project update");
       toolCall={name:"update_project",projectId:tool.projectId as number,nextStep:tool.nextStep,progressNote:tool.progressNote,status:tool.status as "active"|"paused"|"completed"|"abandoned"};
     } else if (tool.name === "buy_item") {
-      if (!["seed_packet","sketchpad","mystery_box"].includes(String(tool.itemId)))fail("Unknown vending item");
-      toolCall={name:"buy_item",itemId:tool.itemId as "seed_packet"|"sketchpad"|"mystery_box"};
+      const item=typeof tool.itemId==="string"?vendingItem(tool.itemId):undefined;
+      if(!item)fail("Unknown vending item");
+      toolCall={name:"buy_item",itemId:item.id};
     } else if (tool.name === "take_can" || tool.name === "fill_can") {
       toolCall={name:tool.name};
     } else if (tool.name === "plant_seed" || tool.name === "water_plot" || tool.name === "harvest_crop") {
       if(!string(tool.plotId,20)||!/^plot_00[1-3]$/.test(tool.plotId))fail("Unknown garden plot");
-      toolCall={name:tool.name,plotId:tool.plotId};
+      if(tool.name==="plant_seed"&&tool.seed!==undefined){
+        if(typeof tool.seed!=="string"||!isAllotmentSeed(tool.seed))fail("Unknown allotment seed");
+        toolCall={name:"plant_seed",plotId:tool.plotId,seed:tool.seed};
+      } else toolCall={name:tool.name,plotId:tool.plotId};
     } else if (tool.name === "sell_item") {
       if(typeof tool.item!=="string"||!isSaleableItem(tool.item))fail("Unknown sale item");
       toolCall={name:"sell_item",item:tool.item as SaleableItem};

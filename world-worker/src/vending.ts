@@ -1,10 +1,14 @@
 import type {Point} from "../../shared/world-model/world-map";
+import {ALLOTMENT_CROPS} from "../../shared/world-model/allotment-crops";
 import {itemDefinition} from "../../shared/world-model/item-registry";
 
 /** Physical vending state, not a suggested quest or prompt reward. */
 export const VENDING_MACHINE_ID="vending_001";
 export const VENDING_ITEMS=[
-  {id:"seed_packet",label:itemDefinition("seed_packet").label,price:itemDefinition("seed_packet").buyPrice,available:true,description:`Plantable seeds; costs ${itemDefinition("seed_packet").buyPrice} coins.`},
+  ...Object.values(ALLOTMENT_CROPS).map(({seed:id,produce,minutes})=>({
+    id,label:itemDefinition(id).label,price:itemDefinition(id).buyPrice,available:true as const,
+    description:`${itemDefinition(produce).label}: ${minutes} min after watering; sells for ${itemDefinition(produce).saleValue} coins.`,
+  })),
   {id:"sketchpad",label:itemDefinition("sketchpad").label,price:itemDefinition("sketchpad").buyPrice,available:true,description:"A reusable sketchbook. After buying it, you can draw with pencil strokes."},
   {id:"mystery_box",label:itemDefinition("mystery_box").label,price:itemDefinition("mystery_box").buyPrice,available:false,description:"Coming soon. Contents are not yet defined; coins cannot be spent on it."},
 ] as const;
