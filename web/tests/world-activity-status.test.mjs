@@ -40,15 +40,28 @@ test("map floats one public status within the viewport without blocking controls
   const map=read("../app/world/isometric-world.tsx");
   const css=read("../app/world/world.css");
   assert.match(stage,/activityLabel=worldActivityLabel/);
-  assert.doesNotMatch(stage,/isOwner|actionTrace/);
+  assert.doesNotMatch(stage,/actionTrace/);
+  assert.match(stage,/activityLabel=\{activityLabel\}/);
   assert.match(map,/className="nimo-activity-pill" role="status"/);
-  assert.ok(map.indexOf('className="nimo-map-controls nimo-map-zoom"') < map.indexOf('className="nimo-activity-pill"'));
+  assert.match(map,/nimo-map-status-stack[\s\S]+?activityLabel &&[\s\S]+?nimo-map-actions/);
   assert.match(map,/nimo-activity-dot" aria-hidden="true"/);
   assert.match(map,/nimo-activity-pill" role="status" data-live=\{activityLive\}/);
-  assert.match(map,/nimo-activity-dot[\s\S]+?<\/div>\}\s*<\/div>\s*<div className="nimo-map-footer">/);
   assert.match(map,/moving && !sleeping \? "Nimo is walking"/);
   assert.doesNotMatch(map,/nimo-action-stack|Latest action/);
-  assert.match(css,/\.nimo-activity-pill\{[^}]*position:absolute[^}]*border-radius:999px[^}]*pointer-events:none/);
+  assert.match(css,/\.nimo-map-status-stack\{[^}]*position:absolute[^}]*left:50%/);
+  assert.match(css,/\.nimo-activity-pill\{[^}]*border-radius:999px[^}]*pointer-events:none/);
   assert.match(css,/\.nimo-activity-pill\[data-live="true"\] \.nimo-activity-dot\{[^}]*animation:nimo-activity-glow/);
   assert.match(css,/prefers-reduced-motion:reduce\)\{\s*\.nimo-activity-pill[^}]*animation:none/);
+});
+
+test("session gates only tile diagnostics; map controls and coins stay public",()=>{
+  const page=read("../app/world/page.tsx");
+  const stage=read("../app/world/world-stage.tsx");
+  const map=read("../app/world/isometric-world.tsx");
+  assert.match(page,/<WorldStage data=\{data\} isOwner=\{isOwner\}/);
+  assert.match(stage,/showMapDiagnostics=\{isOwner\}/);
+  assert.match(map,/\{showMapDiagnostics&&<div className="nimo-map-footer">/);
+  assert.match(map,/showMapDiagnostics && inspected.length/);
+  assert.match(map,/three.optedIn&&<div className="nimo-renderer-choice">/);
+  assert.match(stage,/world-map-hud[\s\S]+?world-floating-meters[\s\S]+?<\/section>\s*<div className="nimo-coin-counter"/);
 });

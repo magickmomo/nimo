@@ -160,8 +160,9 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, selectedObjectId, onSelectObject, inventory }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory }: {
   inventory?: ReactNode;
+  showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
   journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
@@ -370,32 +371,34 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
           {inventory}
         </div>}
-      <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
-         <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
-         <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>
-         <button type="button" onClick={resetCamera}>Reset view</button>
+       <div className="nimo-map-status-stack">
+        {three.optedIn&&<div className="nimo-renderer-choice">
+          <span role="status" className="nimo-renderer-status">{!three.active?"Original SVG":three.status==="ready"?"Three.js preview":
+            three.status==="fallback"?"WebGL unavailable · Original SVG":"Starting Three.js…"}</span>
+          <button type="button" onClick={three.toggle}>{three.active?"Use original map":"Use Three.js"}</button>
+        </div>}
+        {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
+          <span className="nimo-activity-dot" aria-hidden="true" />
+          <span>{moving && !sleeping ? "Nimo is walking" : activityLabel}</span>
+        </div>}
+        <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
+          <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
+          <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>
+          <button type="button" onClick={resetCamera}>Reset view</button>
+        </div>
        </div>
        <div className="nimo-map-controls nimo-map-zoom" role="group" aria-label="Map zoom">
          <button type="button" onClick={zoomIn} disabled={!canZoomIn} aria-label="Zoom in">+</button>
          <button type="button" onClick={zoomOut} disabled={!canZoomOut} aria-label="Zoom out">−</button>
        </div>
-       {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
-        <span className="nimo-activity-dot" aria-hidden="true" />
-        <span>{moving && !sleeping ? "Nimo is walking" : activityLabel}</span>
-       </div>}
        </div>
-       <div className="nimo-map-footer">
+       {showMapDiagnostics&&<div className="nimo-map-footer">
         <span><strong>Nimo</strong> · {moving ?
           `${journey?.status === "paused" ? "Paused" : "Walking"} toward tile (${route[route.length-1].x+1}, ${route[route.length-1].y+1})` :
           `tile (${authoritative.x+1}, ${authoritative.y+1})`}</span>
-        {three.optedIn&&<div className="nimo-renderer-choice">
-          <span role="status">{!three.active?"Original SVG":three.status==="ready"?"Three.js preview":
-            three.status==="fallback"?"WebGL unavailable · Original SVG":"Starting Three.js…"}</span>
-          <button type="button" onClick={three.toggle}>{three.active?"Use original map":"Use Three.js"}</button>
-        </div>}
         <span className="nimo-map-preview">{visited.length} visited · {seenTiles.length} recorded sightings · {inspected.length} inspected</span>
-      </div>
-      {inspected.length > 0 && (
+      </div>}
+      {showMapDiagnostics && inspected.length > 0 && (
         <details className="nimo-map-discoveries">
           <summary>Inspected objects ({inspected.length})</summary>
           <ul>
