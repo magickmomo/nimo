@@ -159,15 +159,11 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
   return revision===undefined?<>{children}</>:<g data-three-ground={revision}>{children}</g>;
 }
 
-export type WorldActionToast = {
-  id:number;started_at:string;kind:string;status:string;detail:string;result:string|null;
-};
-
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, actionTrace=[], showActionToasts=false, selectedObjectId, onSelectObject, inventory }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, selectedObjectId, onSelectObject, inventory }: {
   inventory?: ReactNode;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; actionTrace?:WorldActionToast[]; showActionToasts?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const canvasRef=useRef<SVGSVGElement>(null);
@@ -374,21 +370,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
           {inventory}
         </div>}
-        {showActionToasts && <div className="nimo-action-stack" aria-label="Recent world actions" tabIndex={0}>
-          {actionTrace.length ? actionTrace.slice(0,4).map((action, age) => (
-            <div key={action.id} className={`nimo-action-toast nimo-action-age-${age}`}
-              title={action.detail + (action.result ? " — "+action.result : "")}>
-              <div className="nimo-action-toast-meta">
-                <strong>{age===0 ? (action.status==="running"?"Current action":"Latest action") : action.kind.replaceAll("_"," ")}</strong>
-                <time dateTime={action.started_at}>{new Date(action.started_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>
-              </div>
-              <div className="nimo-action-toast-description">{action.detail}</div>
-            </div>
-          )) : <div className="nimo-action-toast nimo-action-age-0">
-            <div className="nimo-action-toast-meta"><strong>Current action</strong></div>
-            <div className="nimo-action-toast-description">{sleeping?"Sleeping":"Idle / between actions"}</div>
-          </div>}
-        </div>}
       <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
          <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
          <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>
@@ -398,6 +379,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
          <button type="button" onClick={zoomIn} disabled={!canZoomIn} aria-label="Zoom in">+</button>
          <button type="button" onClick={zoomOut} disabled={!canZoomOut} aria-label="Zoom out">−</button>
        </div>
+       {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
+        <span className="nimo-activity-dot" aria-hidden="true" />
+        <span>{moving && !sleeping ? "Nimo is walking" : activityLabel}</span>
+       </div>}
        </div>
        <div className="nimo-map-footer">
         <span><strong>Nimo</strong> · {moving ?

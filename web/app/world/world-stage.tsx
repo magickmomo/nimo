@@ -2,10 +2,11 @@
 
 import IsometricWorld from "./isometric-world";
 import WorldInventory from "./world-inventory";
+import {worldActivityLabel} from "./world-activity-status";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,isOwner,selectedObjectId,onSelectObject}:{
-  data:Snapshot; isOwner:boolean; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
+export default function WorldStage({data,clock,activityLive,selectedObjectId,onSelectObject}:{
+  data:Snapshot; clock:number; activityLive:boolean; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
 }) {
   const state = data?.world.state;
   const fruitItems=data?.food?.inventory??[];
@@ -13,15 +14,10 @@ export default function WorldStage({data,isOwner,selectedObjectId,onSelectObject
   const flowerItems=data?.wildflowers?.inventory??[];
   const inventoryCapacity=data?.garden?.capacity??data?.food?.capacity??9;
   const coins=data?.garden?.coins??data?.vending?.coins;
-  // Journal thoughts describe actual selected actions, unlike the technical trace,
-  // which is dominated by internal model-decision steps.
-  const recentActionToasts = (data?.events ?? [])
-    .filter(event => event.kind === "thought" && ["ACT","THINK","OBSERVE","REMEMBER"].includes(event.action ?? ""))
-    .slice(0,4)
-    .map(event => ({
-      id:event.id,started_at:event.created_at,kind:event.action ?? "ACT",
-      status:"completed",detail:event.content,result:null,
-    }));
+  const activityLabel=worldActivityLabel({
+    events:data.events??[],now:clock,lastTick:state.lastTick,offline:data.offline,
+    asleep:data.scheduledAsleep,paused:data.autonomousEnabled===false,
+  });
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
     { label: "Curiosity", value: state.emotions.curiosity ?? 0.35, tone: "curiosity", inactive:false },
@@ -55,7 +51,7 @@ export default function WorldStage({data,isOwner,selectedObjectId,onSelectObject
           <span className="nimo-coin-label">coins</span>
         </div>
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          actionTrace={isOwner ? recentActionToasts : []} showActionToasts={isOwner} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />
+          activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />
       </div>
   </>;
 }

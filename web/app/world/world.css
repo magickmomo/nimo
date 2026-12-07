@@ -346,37 +346,36 @@ main:has(> .world-dashboard){max-width:none;width:100%;margin:24px auto;padding-
 @keyframes nimo-sit-breathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(1px) scaleY(.98)}}
 @media(prefers-reduced-motion:reduce){.nimo-character-seated{animation:none}}
 
-/* Top-left world-overlay action toasts. Newest stays at bottom of the stack;
-   older actions move up with a clear 12px gap and progressively fade. */
-.nimo-map-viewport{position:relative}
+/* Float the status above the camera controls; leave the canvas clickable. */
 .nimo-map-bottom-bar{display:flex;justify-content:flex-end;padding:8px 14px 15px}
 .nimo-map-bottom-bar .nimo-map-controls{justify-content:flex-end;flex-wrap:wrap;padding:0;min-width:0}
-.nimo-action-stack{position:absolute;top:12px;left:14px;width:min(315px,calc(100% - 28px));height:252px;z-index:5;outline-offset:4px}
-.nimo-action-stack:focus-visible{outline:2px solid #e6d38e;border-radius:8px}
-.nimo-action-toast{position:absolute;bottom:0;left:0;right:0;box-sizing:border-box;
-  height:54px;padding:7px 11px;border:1px solid rgba(134,197,166,.48);border-radius:10px;
-  background:rgba(19,48,41,.96);box-shadow:0 4px 12px rgba(0,0,0,.17);
-  color:#f1f7ed;font-size:11px;line-height:1.35;
-  transition:bottom .36s ease,opacity .3s ease,transform .36s ease,background .2s ease;
-  overflow:hidden}
-.nimo-action-toast-meta{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px}
-.nimo-action-toast-meta strong{font-size:10px;letter-spacing:.055em;text-transform:uppercase;color:#aee2c5}
-.nimo-action-toast-meta time{font-size:10px;color:#afc7ba;font-variant-numeric:tabular-nums}
-.nimo-action-toast-description{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nimo-action-age-0{bottom:0;opacity:1;z-index:4}
-.nimo-action-age-1{bottom:66px;opacity:.56;z-index:3}
-.nimo-action-age-2{bottom:132px;opacity:.3;z-index:2}
-.nimo-action-age-3{bottom:198px;opacity:0;transform:translateY(10px);z-index:1;pointer-events:none}
-.nimo-action-stack:hover .nimo-action-toast,.nimo-action-stack:focus-within .nimo-action-toast{
-  opacity:1;transform:translateY(0);pointer-events:auto;background:rgba(25,60,50,.98)}
-.nimo-action-stack:hover .nimo-action-age-3,.nimo-action-stack:focus-within .nimo-action-age-3{opacity:1}
+.nimo-activity-pill{
+  position:absolute;left:50%;bottom:70px;transform:translateX(-50%);z-index:3;
+  box-sizing:border-box;width:max-content;max-width:min(480px,calc(100% - 118px));
+  min-height:33px;display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 14px;
+  border:1px solid rgba(183,218,197,.25);border-radius:999px;
+  background:rgba(19,36,31,.86);color:#f0f7f2;backdrop-filter:blur(8px);
+  box-shadow:0 4px 18px rgba(0,0,0,.2);text-align:center;font-size:12px;line-height:1.2;font-weight:650;
+  pointer-events:none;
+}
+.nimo-activity-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#a0aaa3}
+.nimo-activity-pill[data-live="true"] .nimo-activity-dot{
+  background:#8fd6a7;animation:nimo-activity-glow 2.8s ease-out infinite;
+}
+@keyframes nimo-activity-glow{
+  0%,100%{box-shadow:0 0 0 0 rgba(143,214,167,.12)}
+  55%{box-shadow:0 0 0 4px rgba(143,214,167,.22)}
+}
+@media(max-width:600px){
+  .nimo-activity-pill{bottom:65px;max-width:calc(100% - 108px);padding-inline:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .nimo-activity-pill[data-live="true"] .nimo-activity-dot{animation:none}
+}
 @media(max-width:680px){
- .nimo-action-stack{top:8px;left:8px;width:min(280px,calc(100% - 16px))}
  .nimo-map-bottom-bar{padding:8px 10px 14px}
  .nimo-map-bottom-bar .nimo-map-controls{justify-content:flex-end}
 }
-@media(prefers-reduced-motion:reduce){.nimo-action-toast{transition:none}}
-
 
 /* Fixed-screen world experience. Other routes, including owner settings,
    retain normal document scrolling. */

@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import ts from "typescript";
+
+const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
+const source=ts.transpileModule(read("../app/world/world-activity-status.ts"),{
+  compilerOptions:{module:ts.ModuleKind.ESNext},
+}).outputText;
+const {worldActivityLabel}=await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const now=Date.parse("2026-12-07T08:15:13Z");
+const lastTick="2026-12-07T08:15:08Z";
+const event=(kind,action,created_at="2026-12-07T08:15:12Z")=>({kind,action,created_at,content:"Long prose must never appear."});
+
+test("uses fixed short labels for actual selected thoughts and drawing outcomes",()=>{
+  assert.equal(worldActivityLabel({events:[event("thought","THINK")],now,lastTick}),"Nimo is thinking");
+  assert.equal(worldActivityLabel({events:[event("tool","SKETCH_DRAWN"),event("thought","THINK")],now,lastTick}),"Nimo is drawing");
+  assert.equal(worldActivityLabel({events:[event("tool","EAT_OK")],now,lastTick}),"Nimo is eating");
+});
+
+test("keeps the last useful activity without calling it current",()=>{
+  const events=[event("tool","WRITE_ERROR"),event("thought","THINK","2026-12-07T08:15:01Z")];
+  assert.equal(worldActivityLabel({events,now,lastTick}),"Last seen: thinking");
+  assert.equal(worldActivityLabel({events:[event("thought","THINK")],now:now+91_000,lastTick}),"Last seen: thinking");
+  assert.equal(worldActivityLabel({events:[event("world","SKETCH_DRAWN")],now,lastTick}),"Nimo is taking a moment");
+  assert.equal(worldActivityLabel({events:[event("tool","TRAVEL_OK"),event("thought","THINK")],now,lastTick}),"Last action: travel");
+  assert.equal(worldActivityLabel({events:[event("tool","TRAVEL_START"),event("tool","EAT_OK")],now:now+100_000,lastTick}),"Last seen: eating");
+});
+
+test("offline, sleeping, and paused states take priority",()=>{
+  const view={events:[event("thought","THINK")],now,lastTick};
+  assert.equal(worldActivityLabel({...view,paused:true}),"Nimo is paused");
+  assert.equal(worldActivityLabel({...view,paused:true,asleep:true}),"Nimo is sleeping");
+  assert.equal(worldActivityLabel({...view,paused:true,asleep:true,offline:true}),"Last seen: thinking");
+  assert.equal(worldActivityLabel({...view,events:[],offline:true}),"Live activity unavailable");
+});
+
+test("map floats one public status within the viewport without blocking controls",()=>{
+  const stage=read("../app/world/world-stage.tsx");
+  const map=read("../app/world/isometric-world.tsx");
+  const css=read("../app/world/world.css");
+  assert.match(stage,/activityLabel=worldActivityLabel/);
+  assert.doesNotMatch(stage,/isOwner|actionTrace/);
+  assert.match(map,/className="nimo-activity-pill" role="status"/);
+  assert.ok(map.indexOf('className="nimo-map-controls nimo-map-zoom"') < map.indexOf('className="nimo-activity-pill"'));
+  assert.match(map,/nimo-activity-dot" aria-hidden="true"/);
+  assert.match(map,/nimo-activity-pill" role="status" data-live=\{activityLive\}/);
+  assert.match(map,/nimo-activity-dot[\s\S]+?<\/div>\}\s*<\/div>\s*<div className="nimo-map-footer">/);
+  assert.match(map,/moving && !sleeping \? "Nimo is walking"/);
+  assert.doesNotMatch(map,/nimo-action-stack|Latest action/);
+  assert.match(css,/\.nimo-activity-pill\{[^}]*position:absolute[^}]*border-radius:999px[^}]*pointer-events:none/);
+  assert.match(css,/\.nimo-activity-pill\[data-live="true"\] \.nimo-activity-dot\{[^}]*animation:nimo-activity-glow/);
+  assert.match(css,/prefers-reduced-motion:reduce\)\{\s*\.nimo-activity-pill[^}]*animation:none/);
+});

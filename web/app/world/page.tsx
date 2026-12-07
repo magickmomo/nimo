@@ -36,7 +36,7 @@ export default function World() {
         <p className="meta">Fetching his latest position and state.</p>
       </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s Garden. <button type="button" onClick={retry}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
-          <WorldStage data={data} isOwner={isOwner} selectedObjectId={selectedObjectId}
+          <WorldStage data={data} clock={clock} activityLive={!error&&!data.offline} selectedObjectId={selectedObjectId}
             onSelectObject={id=>{setSelectedObjectId(id);setDetailsOpen(true);}}/>
           <WorldDetailsDrawer data={data} isOwner={isOwner} selectedObjectId={selectedObjectId} open={detailsOpen}
             onClose={()=>setDetailsOpen(false)} clock={clock} settingRate={settingRate} changeRate={changeRate}/>
