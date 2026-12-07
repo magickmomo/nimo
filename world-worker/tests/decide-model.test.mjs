@@ -106,3 +106,38 @@ test("a real turn beside the red tree does not offer it as a travel destination"
   assert.ok(targets.includes("store_001"));
   assert.ok(payload.tools.some(tool=>tool.name==="travel_to"));
 });
+
+test("critical fullness raises decision priority without taking away sketching or requiring an extra call",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {tick}=await loadWorldWorker();
+  const payloads=[];
+  const fetchStub=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payloads.push(JSON.parse(init.body));
+    return Response.json({output:[{type:"function_call",name:"draw_strokes",arguments:JSON.stringify({
+      sketchId:1,strokes:[{points:[[0,0],[8,8]],color:"#ffffff",width:2}],goal:null,intentDisposition:"keep",
+    })}]});
+  });
+  for(const [hunger, expected] of [[1,"high"],[0.98,"high"],[0.8,"normal"]]){
+    const {DB,sqlite}=isolatedWorld();
+    const goal="Develop the open-ground sketch";
+    const progress={since:0,lastTransition:null,attempts:Array.from({length:5},(_,i)=>({
+      action:"draw_strokes",status:"observed",eventId:null,outcome:"Added three pencil strokes.",tick:i,intentionSince:0,
+    }))};
+    sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',?,'$.currentGoal',?,'$.intentionProgress',json(?)) WHERE id=1").run(hunger,goal,JSON.stringify(progress));
+    sqlite.exec(`INSERT INTO nimo_sketchbook(id,purchase_key,owned_at) VALUES(1,'test','2026-12-05');
+      INSERT INTO nimo_sketches(title,intention,status) VALUES('Open ground','Study empty space','drawing');`);
+    const turn=await tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",INTENTION_PROGRESS:"true"},true);
+    assert.equal(turn.status,"ok");
+    const [instructions,body]=payloads.at(-1).input.split("\n\n");
+    const context=JSON.parse(body);
+    assert.equal(context.priorityMode,expected);
+    assert.equal(context.criticalNeed,expected==="high"?"fullness":undefined);
+    assert.equal(context.currentIntention,goal);
+    assert.equal(context.intentionProgress.attempts.length,expected==="high"?2:5);
+    assert.equal(context.intentionProgress.progressSignals.observed,5);
+    assert.equal(instructions.includes("Reconsider whether to continue or pause"),expected==="high");
+    assert.deepEqual(sqlite.prepare("SELECT stroke_count FROM nimo_sketches WHERE id=1").get().stroke_count,1);
+  }
+  assert.deepEqual(payloads[0].tools,payloads[2].tools);
+  assert.equal(fetchStub.mock.callCount(),3);
+});
