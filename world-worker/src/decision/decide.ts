@@ -162,7 +162,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:compact?menu.tools:offeredActions,
-    capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow).map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
+    capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow||c.action==="sell_item").map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
     priorityMode:priority.mode
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
