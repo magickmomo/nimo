@@ -1,0 +1,14 @@
+/* The prototype canvas draws the scene; the original SVG keeps accessible
+   hit targets, tooltips, and inventory positioning without accepting mutations. */
+.nimo-three-surface{position:absolute;inset:0;pointer-events:none;visibility:hidden}
+.nimo-three-surface canvas{position:absolute;display:block;pointer-events:none}
+.nimo-map[data-world-renderer="ready"] .nimo-three-surface{visibility:visible}
+.nimo-map[data-world-renderer="ready"] .nimo-map-canvas{opacity:0}
+.nimo-map[data-world-renderer="ready"] .nimo-map-canvas:has([role="button"]:focus-visible){opacity:1;position:relative}
+.nimo-renderer-choice{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nimo-renderer-choice button{padding:4px 8px;font-size:12px}
+.nimo-renderer-choice button{border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+@media(max-width:600px){.nimo-renderer-choice{gap:5px}}
+
+[data-three-shop-hit]{display:none}
+.nimo-map[data-world-renderer="ready"]:has(canvas[data-shop-model="model"]) [data-three-shop-hit]{display:inline}
