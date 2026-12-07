@@ -20,11 +20,15 @@ export const grassWindVertexTransform = /* glsl */ `
     return mat3(row0, row1, row2) / determinant;
   }
 
+  float meadowWave(vec2 position) {
+    return sin(dot(position, uWindDirection) * uWindFrequency - uTime * uWindSpeed);
+  }
+
   vec3 deformGrassBlade(vec3 transformed) {
     mat4 instanceWorldMatrix = modelMatrix * instanceMatrix;
     vec3 baseWorldPosition = (instanceWorldMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     float bladeHeight = uv.y;
-    float primaryWave = sin(dot(baseWorldPosition.xz, uWindDirection) * uWindFrequency + uTime * uWindSpeed);
+    float primaryWave = meadowWave(baseWorldPosition.xz);
     vec2 perpendicular = vec2(-uWindDirection.y, uWindDirection.x);
     float secondaryWave = sin(dot(baseWorldPosition.xz, perpendicular) * uWindFrequency * 1.7 + uTime * uWindSpeed * 0.73) * uWindTurbulence;
     float tipMask = bladeHeight * bladeHeight;
@@ -50,6 +54,7 @@ export const grassVertexShader = /* glsl */ `
   ${grassWindVertexUniforms}
 
   varying float vBladeHeight;
+  varying float vMeadowBreeze;
   varying vec3 vBladeNormal;
   varying vec3 vWorldPosition;
 
@@ -61,6 +66,7 @@ export const grassVertexShader = /* glsl */ `
     mat4 instanceWorldMatrix = modelMatrix * instanceMatrix;
     vBladeNormal = normalize(inverseTransposeMat3(mat3(instanceWorldMatrix)) * normal);
     vWorldPosition = (instanceWorldMatrix * vec4(transformed, 1.0)).xyz;
+    vMeadowBreeze = meadowWave((instanceWorldMatrix * vec4(0.0,0.0,0.0,1.0)).xz);
     vec4 worldPosition = vec4(vWorldPosition, 1.0);
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       #pragma unroll_loop_start
@@ -88,6 +94,7 @@ export const grassFragmentShader = /* glsl */ `
   uniform float uBrightness;
 
   varying float vBladeHeight;
+  varying float vMeadowBreeze;
   varying vec3 vBladeNormal;
   varying vec3 vWorldPosition;
 
@@ -123,6 +130,9 @@ export const grassFragmentShader = /* glsl */ `
     float shadowLighting = mix(0.58, 1.0, shadow);
     vec3 lit = grassColor * (diffuse * uLightColor * uLightIntensity) * shadowLighting;
     lit += uBacklightColor * uLightColor * uLightIntensity * transmission * shadow;
+    // Soft, coherent shimmer helps each gust read across the wide view.
+    float gust = smoothstep(-0.35, 0.95, vMeadowBreeze) * smoothstep(0.1, 0.85, vBladeHeight);
+    lit = mix(lit, lit * 1.13 + uBacklightColor * 0.025, gust);
     gl_FragColor = vec4(lit * uBrightness, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

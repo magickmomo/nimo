@@ -210,7 +210,15 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
 
       const floor=svg.querySelector<SVGGElement>(":scope > [data-three-ground]");
       if (!floor) return;
-      updateLayer(ground,floor.dataset.threeGround??"",()=>floor.innerHTML,
+      updateLayer(ground,floor.dataset.threeGround??"",()=>{
+        // Dress only the rasterized Three.js floor. The original/fallback SVG keeps its art.
+        const meadow=floor.cloneNode(true) as SVGGElement;
+        meadow.querySelectorAll("[data-three-flat-grass]").forEach(mark=>mark.remove());
+        meadow.querySelectorAll<SVGElement>("[data-three-meadow-color]").forEach(tile=>{
+          tile.setAttribute("fill",tile.dataset.threeMeadowColor??"");
+        });
+        return meadow.innerHTML;
+      },
         {x:0,y:0,width:map.width,height:map.height},texture=>{
           groundMesh.material.map=texture;
           groundMesh.material.needsUpdate=true;
