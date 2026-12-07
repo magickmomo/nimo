@@ -104,7 +104,7 @@ export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:stri
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to plot");
  const crop=plot.crop??"turnip", now=Date.now();
  if(!started(plot,now))throw Error("Crop is not yet ready");
- const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
+ const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Bag already full. Free a slot to harvest.");
  await db.batch([
   guard(db,key,"harvest_crop",plotId,
    "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoom,
