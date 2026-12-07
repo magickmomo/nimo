@@ -159,7 +159,8 @@ export async function tick(env: Env, experiment = false) {
   }
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&seedIds.length)gardenTools.push("plant_seed");
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready))&&room)gardenTools.push("harvest_crop");
+  // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready)))gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
     saleItems.push(...saleableCarriedItems([
       ...garden.inventory.map(i=>i.kind),

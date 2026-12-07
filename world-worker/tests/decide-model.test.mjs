@@ -141,3 +141,42 @@ test("critical fullness raises decision priority without taking away sketching o
   assert.deepEqual(payloads[0].tools,payloads[2].tools);
   assert.equal(fetchStub.mock.callCount(),3);
 });
+
+test("harvesting with a full bag explains the blocker and leaves the crop ready",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  sqlite.exec(`
+    UPDATE world_position SET x=10,y=9;
+    UPDATE garden_plots SET planted_at=1,watered_at=2 WHERE id='plot_001';
+    INSERT INTO garden_inventory(kind) VALUES('watering_can');
+    INSERT INTO world_food_inventory(fruit) VALUES('amber');
+    INSERT INTO wildflower_inventory(kind) VALUES
+      ('wildflower'),('wildflower'),('wildflower'),('wildflower'),
+      ('wildflower'),('wildflower'),('wildflower');
+  `);
+  const payloads=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payloads.push(JSON.parse(init.body));
+    return Response.json({output:[{type:"function_call",name:"harvest_crop",arguments:JSON.stringify({
+      plotId:"plot_001",goal:null,intentDisposition:"keep",
+    })}]});
+  });
+  const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",INTENTION_PROGRESS:"true"};
+  assert.equal((await tick(env,true)).status,"ok");
+  const first=JSON.parse(payloads[0].input.split("\n\n")[1]);
+  assert.equal(first.garden.inventoryUsed,9);
+  assert.ok(payloads[0].tools.find(tool=>tool.name==="harvest_crop")?.parameters.properties.plotId.enum.includes("plot_001"));
+  const plot=()=>sqlite.prepare("SELECT planted_at,watered_at FROM garden_plots WHERE id='plot_001'").get();
+  const produce=()=>sqlite.prepare("SELECT count(*) AS n FROM garden_inventory WHERE kind='crop'").get().n;
+  assert.equal(plot().watered_at,2);
+  assert.equal(produce(),0);
+  assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE content LIKE '%Bag already full. Free a slot to harvest.%'").get());
+  sqlite.exec("DELETE FROM wildflower_inventory WHERE id=(SELECT min(id) FROM wildflower_inventory)");
+  assert.equal((await tick(env,true)).status,"ok");
+  const next=JSON.parse(payloads[1].input.split("\n\n")[1]);
+  assert.equal(next.garden.inventoryUsed,8);
+  assert.ok(next.recentExperiences.some(event=>event.content.includes("Bag already full. Free a slot to harvest.")));
+  assert.equal(plot().watered_at,null);
+  assert.equal(produce(),1);
+});
