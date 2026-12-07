@@ -116,7 +116,9 @@ export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:stri
  return "Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId;
 }
 export type SaleItem=SaleableItem;
-export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string){
+export type SaleQuote = { item:SaleItem; max:number; price:number };
+export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,quantity?:number):
+ Promise<{sold:string}|{quote:SaleQuote}> {
  if(!nearObject(pos,"store_001"))throw Error("Stand next to the general store");
  if(!isSaleableItem(item))throw Error("Item is not saleable");
  const definition=itemDefinition(item);
@@ -125,17 +127,24 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string)
  // Source table and column are fixed allowlisted values from the registry,
  // never constructed from model-supplied strings.
  const {source,sourceField}=definition;
- const selected=await db.prepare("SELECT id FROM "+source+" WHERE "+sourceField+"=? ORDER BY id LIMIT 1")
-  .bind(item).first<{id:number}>();
- if(!selected)throw Error("Item not held");
+ if(quantity!==undefined&&(!Number.isInteger(quantity)||quantity<1||quantity>INVENTORY_CAPACITY))
+  throw Error("Invalid sale quantity");
+ const selected=(await db.prepare("SELECT id FROM "+source+" WHERE "+sourceField+"=? ORDER BY id LIMIT ?")
+  .bind(item,quantity??INVENTORY_CAPACITY).all<{id:number}>()).results;
+ if(!selected.length)throw Error("Item not held");
+ if(quantity===undefined&&selected.length>1)return {quote:{item,max:selected.length,price}};
+ const count=quantity??1;
+ if(selected.length!==count)throw Error("Not enough copies to sell");
+ const ids=selected.map(row=>row.id), placeholders=ids.map(()=>"?").join(",");
+ const where=sourceField+"=? AND id IN ("+placeholders+")";
  await db.batch([
   guard(db,key,"sell_item",item,
-   "EXISTS(SELECT 1 FROM "+source+" WHERE id=? AND "+sourceField+"=?) AND EXISTS(SELECT 1 FROM vending_state WHERE id=1)",
-   [selected.id,item]),
-  db.prepare("DELETE FROM "+source+" WHERE id=? AND "+sourceField+"=?").bind(selected.id,item),
-  db.prepare("UPDATE vending_state SET coins=coins+? WHERE id=1").bind(price)
+   "(SELECT COUNT(*) FROM "+source+" WHERE "+where+")=? AND EXISTS(SELECT 1 FROM vending_state WHERE id=1)",
+   [item,...ids,count]),
+  db.prepare("DELETE FROM "+source+" WHERE "+where).bind(item,...ids),
+  db.prepare("UPDATE vending_state SET coins=coins+? WHERE id=1").bind(price*count)
  ]);
- return "Sold "+item+" for "+price+" coin(s)";
+ return {sold:`Sold ${count} × ${definition.label.toLowerCase()} for ${price*count} coin(s); freed ${count} bag slot(s).`};
 }
 export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
  const packet=requestedPacket??"seed_packet";

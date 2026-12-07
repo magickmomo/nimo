@@ -1,7 +1,8 @@
 import { updateEmotions, type WorldState as BaseWorldState } from "../../../shared/world-model/world";
+import type { SaleQuote } from "../garden";
 import type { IntentionProgress } from "../intention-progress";
 
-export type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress;lastSocialDraftDay?:string};
+export type WorldState = BaseWorldState & {intentionProgress?:IntentionProgress;lastSocialDraftDay?:string;saleQuote?:SaleQuote};
 type WorldRow = { id: number; state: string; next_tick: string };
 
 export async function getWorld(db: D1Database): Promise<{ state: WorldState; next_tick: string }> {
