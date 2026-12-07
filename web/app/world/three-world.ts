@@ -4,7 +4,8 @@ import {
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
-import {disposeThreeShop, loadThreeShop, orderShop, SHOP_ID} from "./three-shop";
+import {disposeThreeShop, loadThreeShop, orderShop} from "./three-shop";
+import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 
 type Status = "loading" | "ready" | "fallback";
 type Bounds = {x:number;y:number;width:number;height:number};
@@ -70,7 +71,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const tree=makePrototypeTree();
   tree.object.visible=false;
   scene.add(tree.object);
-  const shopSelection=new Mesh(new RingGeometry(.54,.61,32),new MeshBasicMaterial({
+  const shopSelection=new Mesh(new RingGeometry(1.04,1.11,32),new MeshBasicMaterial({
     color:0xf1d58b,transparent:true,depthTest:false,depthWrite:false,
   }));
   shopSelection.rotation.x=-Math.PI/2;
@@ -207,14 +208,15 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           return;
         }
         if(id===SHOP_ID&&shop){
-          shop.position.set(Number(threeX),0,Number(threeZ));
+          const center=shopDisplayCenter(Number(threeX),Number(threeZ));
+          shop.position.set(center.x,0,center.z);
           shop.visible=true;
           orderShop(shop,order+1);
           if(node.dataset.threeSelected==="true"){
             // Preserve the SVG shop's accessible selection affordance.
             // The outline is rendered by the separately managed ground ring.
             const ring=shopSelection;
-            ring.position.set(Number(threeX),.012,Number(threeZ));
+            ring.position.set(center.x,.012,center.z);
             ring.renderOrder=order+1;
             ring.visible=true;
           }

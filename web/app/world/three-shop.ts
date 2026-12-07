@@ -3,14 +3,14 @@ import {
 } from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 
-export const SHOP_ID="store_001";
+import {SHOP_DISPLAY_HEIGHT, SHOP_DISPLAY_WIDTH} from "./three-shop-placement";
 export const SHOP_ASSET="/models/world-005/shop.glb?v=df28fff2";
 
 export function orderShop(shop:Group,order:number){
   shop.traverse(child=>{if(child instanceof Mesh)child.renderOrder=order;});
 }
 
-// Keep the model on the existing store's one-tile anchor. Match World 005's
+// Preserve the model's aspect ratio in the two-by-two display footprint. Match World 005's
 // orientation and its diffuse treatment of the original textured material.
 export async function loadThreeShop(){
   const {scene}=await new GLTFLoader().loadAsync(SHOP_ASSET);
@@ -21,7 +21,7 @@ export async function loadThreeShop(){
   scene.position.sub(new Vector3(center.x,bounds.min.y,center.z));
   shop.add(scene);
   shop.rotation.y=-Math.PI/2;
-  shop.scale.setScalar(Math.min(.96/Math.max(size.x,size.z,.001),1.55/Math.max(size.y,.001)));
+  shop.scale.setScalar(Math.min(SHOP_DISPLAY_WIDTH/Math.max(size.x,size.z,.001),SHOP_DISPLAY_HEIGHT/Math.max(size.y,.001)));
   scene.traverse(child=>{
     if(!(child instanceof Mesh))return;
     if(!child.geometry.getAttribute("normal"))child.geometry.computeVertexNormals();

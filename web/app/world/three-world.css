@@ -9,3 +9,6 @@
 .nimo-renderer-choice button{padding:4px 8px;font-size:12px}
 .nimo-renderer-choice button{border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
 @media(max-width:600px){.nimo-renderer-choice{gap:5px}}
+
+[data-three-shop-hit]{display:none}
+.nimo-map[data-world-renderer="ready"]:has(canvas[data-shop-model="model"]) [data-three-shop-hit]{display:inline}
