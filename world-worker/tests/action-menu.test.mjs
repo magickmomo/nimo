@@ -52,3 +52,18 @@ test("normal mode offers adjacent inspections and seen object notes",()=>{
  assert.deepEqual(menu.inspectDirections,["north","east"]);
  assert.deepEqual(menu.noteObjectIds,["rock_002"]);
 });
+
+test("object travel excludes all beside targets but preserves real movement and inspection",()=>{
+ const normal={mode:"normal",blockedInspectIds:["rock_002"],blockedNoteIds:[]};
+ const menuFor=ids=>buildActionMenu(normal,directions,[],objects,false,undefined,undefined,
+  undefined,undefined,undefined,undefined,undefined,undefined,undefined,false,ids);
+ const schemaFor=menu=>decisionResponseFormat(menu).json_schema.schema.properties.toolCall.anyOf;
+ const remote=menuFor(["rock_002","tree_003","store_001"]);
+ assert.deepEqual(remote.travelObjectIds,["store_001"]);
+ assert.deepEqual(remote.inspectDirections,["east"]);
+ assert.deepEqual(schemaFor(remote).find(v=>v.properties?.name?.enum?.[0]==="travel_to_object").properties.objectId.enum,["store_001"]);
+ const alreadyThere=menuFor(["rock_002","tree_003"]);
+ assert.equal(alreadyThere.tools.includes("travel_to_object"),false);
+ assert.equal(alreadyThere.tools.includes("travel_to"),true);
+ assert.equal(schemaFor(alreadyThere).some(v=>v.properties?.name?.enum?.includes("travel_to_object")),false);
+});
