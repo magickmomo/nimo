@@ -1,5 +1,6 @@
 "use client";
 
+import {ALLOTMENT_CROPS} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition,type ItemKind,inventorySlotsUsed} from "../../lib/item-registry";
 
 type Fruit = {id:number;fruit:"amber"|"blue"|"red"};
@@ -21,10 +22,15 @@ function ItemIcon({item}:{item:Item}) {
     <path d="M22 16 L29 12 M24 19 L30 16 M9 13 V9 Q9 3 15 3 Q21 3 21 10" stroke="#344f5b" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
     <path d="M14 17 V22 M11.5 19.5 H16.5" stroke="#e1f3ea" strokeWidth="1.8"/>
   </svg>;
-  if(item.kind==="seed_packet")return <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-    <path d="M7 5 H25 V28 H7Z" fill="#e4c592" stroke="#77583f" strokeWidth="1.8"/>
+  const crop=Object.values(ALLOTMENT_CROPS).find(c=>c.seed===item.kind||c.produce===item.kind);
+  if(crop?.seed===item.kind)return <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <path d="M7 5 H25 V28 H7Z" fill={item.kind==="seed_packet"?"#e4c592":crop.color} stroke="#77583f" strokeWidth="1.8"/>
     <path d="M10 10 H22" stroke="#b18e60" strokeWidth="1.5"/>
     <path d="M16 25 V17 M16 20 C10 20 10 15 10 15 C15 14 16 17 16 20 M16 18 C16 13 21 13 22 13 C22 17 19 19 16 18" stroke="#47764d" strokeWidth="1.6" fill="#75ae72" strokeLinejoin="round"/>
+  </svg>;
+  if(item.kind==="carrot"||item.kind==="tomato")return <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    {item.kind==="carrot"?<path d="M23 9 C30 13 21 20 6 28 C7 19 13 5 23 9Z" fill={crop?.color} stroke="#864932" strokeWidth="1.6"/>:<circle cx="16" cy="18" r="10" fill={crop?.color} stroke="#863c36" strokeWidth="1.6"/>}
+    <path d={item.kind==="carrot"?"M21 11 L21 4 M23 10 L28 6":"M11 11 L16 13 L21 10 M16 13 L16 6"} stroke="#537d4b" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
   </svg>;
   if(item.kind==="crop")return <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
     <path d="M16 28 V8 M16 22 L8 15 M16 16 L24 8" stroke="#527a4b" strokeWidth="2.4" fill="none"/>

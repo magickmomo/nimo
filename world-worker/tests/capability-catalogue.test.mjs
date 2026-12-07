@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import ts from "typescript";
+import {importTypeScript} from "./import-typescript.mjs";
 
-// This module deliberately depends only on type imports, so it can run in
-// isolation without a database or a Cloudflare Worker.
-const itemCode=ts.transpileModule(readFileSync(new URL("../../shared/world-model/item-registry.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const itemModule="data:text/javascript;base64,"+Buffer.from(itemCode).toString("base64");
-const source = readFileSync(new URL("../src/capability-catalogue.ts", import.meta.url), "utf8").replace('from "../../shared/world-model/item-registry";',`from "${itemModule}";`);
-const js = ts.transpileModule(source, {compilerOptions: {module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {buildCapabilityCatalogue} = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const {buildCapabilityCatalogue} = await importTypeScript(new URL("../src/capability-catalogue.ts",import.meta.url));
 
 const menu = {tools:["travel_to","write_document"],inspectDirections:[],noteObjectIds:[],pickTreeIds:[],heldFruit:[],
   vendingItemIds:[],gardenPlotIds:[],gardenTools:[],saleItems:[]};
@@ -29,13 +22,12 @@ test("separate unavailable actions remain explainable without becoming executabl
   assert.ok(planting.requirements.some(r=>r.includes("Obtain a seed packet")));
   assert.equal(selling.availableNow,false);
   assert.deepEqual(selling.requirements,["At store_001, sell one: crop = +3 coins, +1 bag slot (8 free after); blue = +1 coin, +1 bag slot (8 free after)"]);
-  assert.ok(buying.requirements.some(r=>r.includes("2 coins")));
-  assert.ok(buying.requirements.some(r=>r.includes("balance is 0")));
+  assert.ok(buying.requirements.includes("Have sufficient coins and free inventory capacity"));
   assert.deepEqual(menu.tools,["travel_to","write_document"]);
 });
 
 test("seed possession updates prerequisites without bypassing location restrictions", () => {
-  const garden = {inventory:[{id:1,kind:"seed_packet",water_units:0}],plots:[],
+  const garden = {inventory:[{id:1,kind:"carrot_seeds",water_units:0}],plots:[],
     capacity:9,inventoryUsed:1,coins:0};
   const caps = buildCapabilityCatalogue(menu,garden,{inventory:[],trees:[],capacity:9},
     {inspected:false,coins:0,items:[]},["plot_001"]);

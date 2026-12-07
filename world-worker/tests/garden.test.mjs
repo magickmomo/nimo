@@ -46,8 +46,8 @@ try:
     db.executescript("""
     CREATE TABLE garden_transactions(source_key TEXT PRIMARY KEY,action TEXT NOT NULL,detail TEXT NOT NULL);
     CREATE TABLE garden_inventory(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,water_units INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE garden_plots(id TEXT PRIMARY KEY,x INTEGER,y INTEGER,planted_at INTEGER,watered_at INTEGER);
-    INSERT INTO garden_plots VALUES('plot_001',10,10,NULL,NULL);
+    CREATE TABLE garden_plots(id TEXT PRIMARY KEY,x INTEGER,y INTEGER,planted_at INTEGER,watered_at INTEGER,crop TEXT NOT NULL DEFAULT 'turnip');
+    INSERT INTO garden_plots(id,x,y) VALUES('plot_001',10,10);
     CREATE TABLE world_food_inventory(id INTEGER PRIMARY KEY AUTOINCREMENT,fruit TEXT);
     CREATE TABLE wildflower_inventory(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT);
     CREATE TABLE vending_state(id INTEGER PRIMARY KEY,inspected_at TEXT,coins INTEGER);
@@ -145,5 +145,36 @@ test("garden guard rolls back the full batch when a precondition becomes stale",
   ]),/NOT NULL/);
   assert.equal((await h.sql("SELECT COUNT(*) AS n FROM garden_transactions"))[0].n,0);
   assert.equal((await h.sql("SELECT planted_at FROM garden_plots WHERE id='plot_001'"))[0].planted_at,null);
+ }finally{h.close();}
+});
+
+test("Nimo can choose either new seed and keep its identity through watering, harvest, and sale",async()=>{
+ const {ALLOTMENT_CROPS,allotmentGrowthMs}=await importTypeScript(new URL("../../shared/world-model/allotment-crops.ts",import.meta.url));
+ const h=sqliteHarness();
+ const well={x:10,y:6},machine={x:7,y:4},plotPos={x:9,y:10},store={x:11,y:5};
+ try {
+  await garden.takeCan(h.db,well,"can");
+  await garden.fillCan(h.db,well,"fill");
+  await garden.buySeeds(h.db,machine,"carrot-buy","carrot_seeds");
+  await garden.buySeeds(h.db,machine,"tomato-buy","tomato_seeds");
+  assert.equal((await garden.gardenSnapshot(h.db)).coins,13);
+  // Plant tomato first, despite its packet being bought second.
+  for(const [crop,coinsAfter] of [["tomato",19],["carrot",24]]){
+   const {seed,produce}=ALLOTMENT_CROPS[crop], growth=allotmentGrowthMs(crop);
+   await assert.rejects(garden.plantSeed(h.db,plotPos,"plot_001",crop+"-wrong","seed_packet"),/not held/);
+   assert.match(await garden.plantSeed(h.db,plotPos,"plot_001",crop+"-plant",seed),new RegExp(crop));
+   assert.equal((await garden.gardenSnapshot(h.db)).plots[0].crop,crop);
+   assert.match(await garden.waterPlot(h.db,plotPos,"plot_001",crop+"-water"),new RegExp(String(growth/60_000)));
+   await h.sql("UPDATE garden_plots SET watered_at=? WHERE id='plot_001'",Date.now()-300_000);
+   await assert.rejects(garden.harvestCrop(h.db,plotPos,"plot_001",crop+"-early"),/not yet ready/);
+   const {plots:[plot]}=await garden.gardenSnapshot(h.db);
+   assert.equal(garden.plotStage(plot,plot.watered_at+growth-1),"growing");
+   assert.equal(garden.plotStage(plot,plot.watered_at+growth),"ready");
+   await h.sql("UPDATE garden_plots SET watered_at=? WHERE id='plot_001'",Date.now()-growth-1000);
+   assert.match(await garden.harvestCrop(h.db,plotPos,"plot_001",crop+"-harvest"),new RegExp(produce));
+   assert.equal((await garden.gardenSnapshot(h.db)).plots[0].stage,"empty");
+   await garden.sellItem(h.db,store,produce,crop+"-sell");
+   assert.equal((await garden.gardenSnapshot(h.db)).coins,coinsAfter);
+  }
  }finally{h.close();}
 });

@@ -1,3 +1,4 @@
+import {isAllotmentSeed} from "../../shared/world-model/allotment-crops";
 import type { ActionMenu } from "./action-menu";
 import type { GardenState } from "./garden";
 import {itemDefinition,isSaleableItem} from "../../shared/world-model/item-registry";
@@ -34,7 +35,7 @@ export function buildCapabilityCatalogue(
 ): Capability[] {
   const known = new Set(knownObjectIds);
   const supplies = garden.inventory;
-  const carries = (kind: string) => supplies.some(item => item.kind === kind);
+  const hasSeed = supplies.some(item=>isAllotmentSeed(item.kind));
   const hasCan = supplies.find(item=>item.kind === "watering_can");
   const knownPlot = ["plot_001","plot_002","plot_003"].some(id=>known.has(id));
   const canSellHere=menu.tools.includes("sell_item");
@@ -43,8 +44,7 @@ export function buildCapabilityCatalogue(
     ? shopSaleHint(canSellHere?menu.saleItems:carriedKinds,garden.capacity-garden.inventoryUsed)
     : null;
   const room = garden.inventoryUsed < garden.capacity;
-  const coins = vending.coins;
-  const seedCost = vending.items.find(item=>item.id==="seed_packet")?.price;
+
   const items = [
     ["ask_oracle","Explore questions about the world beyond this one: sciences, arts, nature, cultures, technology, computing and unexpected interests",["Come within two cardinal steps of the ancient Oracle monument","The Oracle must not be processing another question"]],
     ["expand_world","Propose adding an object or changing an existing part of your world for creator review; nothing changes until implemented",["Describe the intended change and your reason"]],
@@ -72,8 +72,6 @@ export function buildCapabilityCatalogue(
     ["buy_item","Buy something from the vending machine",[
       known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",
       vending.inspected ? "Machine has been inspected" : "Inspect the machine to learn its stock and prices",
-      seedCost === undefined ? "Purchases require enough coins and inventory room" :
-        "A seed packet costs "+seedCost+" coins; current balance is "+coins,
       "Have sufficient coins and free inventory capacity",
     ]],
     ["inspect_artwork","Pay 10 coins to receive an image-based visual report for one completed drawing",["Have at least 10 coins","Choose a finished drawing that has not already been inspected","The same finished drawing can only receive one successful paid inspection"]],
@@ -91,7 +89,7 @@ export function buildCapabilityCatalogue(
     ]],
     ["plant_seed","Plant a seed packet in an empty garden plot",[
       knownPlot ? "Stand adjacent to a known empty plot" : "Find a garden plot",
-      carries("seed_packet") ? "Seed packet held" : "Obtain a seed packet first",
+      hasSeed ? "Seed packet held" : "Obtain a seed packet first",
     ]],
     ["water_plot","Water a planted, dry garden plot",[
       knownPlot ? "Stand adjacent to a known planted plot" : "Find a garden plot",

@@ -1,8 +1,10 @@
+import {allotmentGrowthMs} from "../../../shared/world-model/allotment-crops";
+
 // Server only: the agent learns hidden effects from verified outcomes, not map data.
 export type Fruit = "amber" | "blue" | "red";
 
 export const LIVE_GARDEN_RULES = {
-  cropGrowthMs: 5 * 60 * 1000,
+  cropGrowthMs: allotmentGrowthMs("turnip"),
   inventoryCapacity: 9,
   hungerPointsPerSecond: 1 / 60,
   fruit: {

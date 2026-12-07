@@ -1,3 +1,4 @@
+import type {AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import type {WorldEvent,WorldState} from "../../lib/world";
 import type {JourneyView} from "./isometric-world";
 
@@ -24,7 +25,7 @@ export type Snapshot = {
   availableTools?: string[];
   hungerRate?:number;
   vending?:{machineId:string;coins:number;inspected:boolean;items:{id:string;label:string;price:number;available:boolean;description:string}[]};
-  garden?:{coins:number;inventoryUsed:number;capacity:number;inventory:{id:number;kind:string;water_units:number}[];plots:{id:string;x:number;y:number;stage:string;ready:boolean}[]};
+  garden?:{coins:number;inventoryUsed:number;capacity:number;inventory:{id:number;kind:string;water_units:number}[];plots:{id:string;x:number;y:number;stage:string;ready:boolean;crop?:AllotmentCrop}[]};
   wildflowers?:{patches:{id:string;x:number;y:number;blooms:number}[];inventory:{id:number;kind:"wildflower"|"flower_seed"}[]};
   food?:{trees:{id:string;seen_fruit:string|null;last_seen_stock:number|null;last_inspected_at:string|null}[];inventory:{id:number;fruit:"amber"|"blue"|"red"}[];capacity:number;knowledge:{fruit:string;count:number;mean:number|null;minimum_relief:number}[]};
   position?: { x: number; y: number };

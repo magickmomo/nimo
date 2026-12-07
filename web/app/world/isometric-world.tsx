@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
+import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
@@ -39,7 +40,7 @@ function GardenNook({withNimo=false}:{withNimo?:boolean}) {
   {withNimo&&<g transform="translate(0 -10)"><SeatedCharacter/></g>}
  </g>;
 }
-function Scenery({ kind, stage, oracleActive=false }: { kind: ObjectKind; stage?:string; oracleActive?:boolean }) {
+function Scenery({ kind, stage, crop, oracleActive=false }: { kind: ObjectKind; stage?:string; crop?:AllotmentCrop; oracleActive?:boolean }) {
   if(kind==="garden_nook")return <GardenNook/>;
   if(kind==="oracle")return (
     <g aria-label="Ancient Oracle monument" className={oracleActive?"nimo-oracle-awakened":undefined}>
@@ -71,7 +72,7 @@ function Scenery({ kind, stage, oracleActive=false }: { kind: ObjectKind; stage?
       <circle cx="-9" cy="-50" r="3" fill="#82b78a" opacity=".42"/>
     </g>
   );
-  if (kind === "plot") return <g><ellipse cy="0" rx="25" ry="11" fill="#61422d" stroke="#a57847" strokeWidth="2"/><path d="M-18 0 L-8 -5 M-4 5 L6 -2 M10 5 L19 -3" stroke="#a98458" strokeWidth="2" opacity=".8"/>{stage&&stage!=="empty"&&<g><path d="M0 -4 Q-7 -18 -13 -14 Q-13 -7 0 -4 M0 -4 Q4 -22 13 -18 Q14 -10 0 -4" fill={stage==="ready"?"#70b652":"#8ab477"} stroke="#426d3d" strokeWidth="1.5"/><path d="M0 -4 V-17" stroke="#47633c" strokeWidth="2"/>{stage==="ready"&&<ellipse cy="-2" rx="7" ry="5" fill="#deb997"/>}</g>}</g>;
+  if (kind === "plot") return <g aria-label={stage&&stage!=="empty"?`${allotmentLabel(crop??"turnip")} plot: ${stage}`:"Empty allotment plot"}><ellipse cy="0" rx="25" ry="11" fill="#61422d" stroke="#a57847" strokeWidth="2"/><path d="M-18 0 L-8 -5 M-4 5 L6 -2 M10 5 L19 -3" stroke="#a98458" strokeWidth="2" opacity=".8"/>{stage&&stage!=="empty"&&<g><path d="M0 -4 Q-7 -18 -13 -14 Q-13 -7 0 -4 M0 -4 Q4 -22 13 -18 Q14 -10 0 -4" fill={stage==="ready"?"#70b652":"#8ab477"} stroke="#426d3d" strokeWidth="1.5"/><path d="M0 -4 V-17" stroke="#47633c" strokeWidth="2"/>{stage==="ready"&&<ellipse cy="-2" rx="7" ry="5" fill={crop&&crop!=="turnip"?ALLOTMENT_CROPS[crop].color:"#deb997"}/>}</g>}</g>;
   if (kind === "well") return <g><ellipse cy="3" rx="23" ry="11" fill="#344c52" opacity=".3"/><path d="M-17 -15 L-17 0 Q0 15 17 0 L17 -15" fill="#8c938d" stroke="#4d615c" strokeWidth="2"/><ellipse cy="-15" rx="17" ry="8" fill="#70b7bc" stroke="#bfc7b6" strokeWidth="5"/>
       <ellipse className="nimo-water-ripple" cy="-15" rx="9" ry="3" fill="none" stroke="#d1ede3" strokeWidth="1.4" opacity=".6"/><path d="M-16 -20 V-43 M16 -20 V-43 M-20 -43 H20" stroke="#685540" strokeWidth="5"/></g>;
   if (kind === "store") return <g><ellipse cy="2" rx="26" ry="10" fill="#152c24" opacity=".3"/><rect x="-22" y="-38" width="44" height="38" fill="#d7b78c" stroke="#7c5f48" strokeWidth="2"/><path d="M-29 -38 L0 -61 L29 -38Z" fill="#a9684f" stroke="#67473c" strokeWidth="3"/><rect x="-7" y="-25" width="14" height="25" fill="#6f8878"/><rect x="-19" y="-29" width="9" height="10" fill="#9bc4ca"/></g>;
@@ -164,7 +165,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   inventory?: ReactNode;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const canvasRef=useRef<SVGSVGElement>(null);
@@ -356,7 +357,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
-              <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage}/>}</>
+              <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
               {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"

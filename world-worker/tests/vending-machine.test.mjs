@@ -1,16 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import ts from "typescript";
+import {importTypeScript} from "./import-typescript.mjs";
 const tickSource=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
 
 const load=path=>readFileSync(new URL(path,import.meta.url),"utf8");
-const itemCode=ts.transpileModule(load("../../shared/world-model/item-registry.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const itemModule="data:text/javascript;base64,"+Buffer.from(itemCode).toString("base64");
-const moduleSource=load("../src/vending.ts").replace('from "../../shared/world-model/item-registry";',`from "${itemModule}";`);
-const executable=ts.transpileModule(moduleSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-// The vending catalogue now shares the item registry runtime values.
-const vending=await import("data:text/javascript;base64,"+Buffer.from(executable).toString("base64"));
+const moduleSource=load("../src/vending.ts");
+const vending=await importTypeScript(new URL("../src/vending.ts",import.meta.url));
 const worldMap=load("../../shared/world-model/live-garden-layout.ts");
 const index=load("../src/turn/execute-action.ts");
 const schema=load("../schema.sql");
@@ -25,7 +21,7 @@ test("machine is a blocking world object with reachable adjacent access",()=>{
   assert.equal(vending.isAdjacentToVending({x:1,y:1}),false);
 });
 test("catalog is finite and never invents coins or purchased items",()=>{
-  assert.deepEqual(vending.VENDING_ITEMS.map(item=>item.price),[2,3,5]);
+  assert.deepEqual(vending.VENDING_ITEMS.filter(item=>item.id.includes("seed")).map(item=>[item.id,item.price]),[["seed_packet",2],["carrot_seeds",3],["tomato_seeds",4]]);
   assert.equal(vending.vendingItem("sketchpad")?.price,3);
   assert.equal(vending.vendingItem("gold"),undefined);
   assert.match(schema,/INSERT OR IGNORE INTO vending_state\(id,coins\) VALUES\(1,0\)/);
@@ -55,6 +51,6 @@ test("Nimo is not told about undiscovered vending machine",()=>{
   const model=load("../src/decision/decide.ts");
   assert.doesNotMatch(model,/A vending machine, if found/);
   assert.match(model,/perception\.visibleObjects\.some\(o=>o\.id===vending\.machineId\)/);
-  assert.match(model,/vending\.inspected\?\{coins:vending\.coins,inspected:true,items:vending\.items\}/);
+  assert.match(model,/vending\.inspected\?\{coins:vending\.coins,inspected:true,items:compact\?vending\.items/);
   assert.doesNotMatch(model,/workspace, food, vending:\{machineId:vending\.machineId/);
 });

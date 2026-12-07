@@ -39,6 +39,13 @@ jobs:
           if ! jq -e 'any(.[0].results[]; .name == "budget_reserved")' <<< "$schema" >/dev/null; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/040_oracle_separate_budget.sql
           fi
+          plots="$(npx wrangler d1 execute nimo-world --remote --json --command="SELECT sql FROM sqlite_master WHERE type='table' AND name='garden_plots'")"
+          if ! jq -e '.[0].success == true and (.[0].results | length == 1)' <<< "$plots" >/dev/null; then
+            echo "Unable to verify the allotment table"; exit 1
+          fi
+          if ! jq -e '.[0].results[0].sql | contains("tomato")' <<< "$plots" >/dev/null; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/041_allotment_seed_varieties.sql
+          fi
       - name: Check production schema and deploy
         working-directory: world-worker
         env:

@@ -1,13 +1,14 @@
+import {ALLOTMENT_CROPS,allotmentCropForSeed,allotmentGrowthMs,allotmentLabel,type AllotmentCrop,type AllotmentProduce,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
 import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
 import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
 import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 
-export const GARDEN_GROW_MS = LIVE_GARDEN_RULES.cropGrowthMs;
+export const GARDEN_GROW_MS = allotmentGrowthMs("turnip");
 export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
-export type GardenKind = "seed_packet" | "watering_can" | "crop";
+export type GardenKind = AllotmentSeed | "watering_can" | AllotmentProduce;
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
-export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null};
+export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
 export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string})[];coins:number;capacity:number;inventoryUsed:number};
 export const adjacent=(a:Point,b:Point)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1;
 export const nearObject=(position:Point,id:string)=>{
@@ -15,12 +16,12 @@ export const nearObject=(position:Point,id:string)=>{
   return !!obj&&adjacent(position,obj);
 };
 export const plotStage = (plot:GardenPlot,now:number):"empty"|"dry"|"growing"|"ready"=>
- plot.planted_at===null?"empty":plot.watered_at===null?"dry":now-plot.watered_at>=GARDEN_GROW_MS?"ready":"growing";
+ plot.planted_at===null?"empty":plot.watered_at===null?"dry":now-plot.watered_at>=allotmentGrowthMs(plot.crop??"turnip")?"ready":"growing";
 const started = (plot:GardenPlot,now:number)=>plotStage(plot,now)==="ready";
 export async function gardenSnapshot(db:D1Database,now=Date.now()):Promise<GardenState>{
  const [items,plots,fruit,flowers,coins]=await Promise.all([
    db.prepare("SELECT id,kind,water_units FROM garden_inventory ORDER BY id").all<GardenItem>(),
-   db.prepare("SELECT id,x,y,planted_at,watered_at FROM garden_plots ORDER BY id").all<GardenPlot>(),
+   db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots ORDER BY id").all<GardenPlot>(),
    db.prepare("SELECT count(*) AS n FROM world_food_inventory").first<{n:number}>(),
    db.prepare("SELECT count(*) AS n FROM wildflower_inventory").first<{n:number}>(),
    db.prepare("SELECT coins FROM vending_state WHERE id=1").first<{coins:number}>()
@@ -67,23 +68,23 @@ export async function fillCan(db:D1Database,pos:Point,key:string){
  ]);
  return "Filled watering can (3 uses)";
 }
-export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string){
- const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
+export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string,packet:AllotmentSeed="seed_packet"){
+ const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at!==null)throw Error("Plot is occupied");
- const seed=await db.prepare("SELECT id FROM garden_inventory WHERE kind='seed_packet' ORDER BY id LIMIT 1").first<{id:number}>();
- if(!seed)throw Error("No seed packet held");
- const now=Date.now();
+ const seed=await db.prepare("SELECT id FROM garden_inventory WHERE kind=? ORDER BY id LIMIT 1").bind(packet).first<{id:number}>();
+ if(!seed)throw Error("Seed packet not held: "+itemDefinition(packet).label);
+ const crop=allotmentCropForSeed(packet), now=Date.now();
  await db.batch([
   guard(db,key,"plant_seed",plotId,
-   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at IS NULL) AND EXISTS(SELECT 1 FROM garden_inventory WHERE id=? AND kind='seed_packet')",[plotId,seed.id]),
-  db.prepare("UPDATE garden_plots SET planted_at=?,watered_at=NULL WHERE id=? AND planted_at IS NULL").bind(now,plotId),
-  db.prepare("DELETE FROM garden_inventory WHERE id=? AND kind='seed_packet'").bind(seed.id)
+   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at IS NULL) AND EXISTS(SELECT 1 FROM garden_inventory WHERE id=? AND kind=?)",[plotId,seed.id,packet]),
+  db.prepare("UPDATE garden_plots SET planted_at=?,watered_at=NULL,crop=? WHERE id=? AND planted_at IS NULL").bind(now,crop,plotId),
+  db.prepare("DELETE FROM garden_inventory WHERE id=? AND kind=?").bind(seed.id,packet)
  ]);
- return "Planted turnip seeds in "+plotId+"; needs water";
+ return "Planted "+itemDefinition(packet).label.toLowerCase()+" in "+plotId+"; needs water";
 }
 export async function waterPlot(db:D1Database,pos:Point,plotId:string,key:string){
- const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
+ const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at===null||plot.watered_at!==null)throw Error("Plot does not need watering");
  const can=await db.prepare("SELECT id,water_units FROM garden_inventory WHERE kind='watering_can' LIMIT 1").first<GardenItem>();
@@ -95,21 +96,23 @@ export async function waterPlot(db:D1Database,pos:Point,plotId:string,key:string
   db.prepare("UPDATE garden_plots SET watered_at=? WHERE id=? AND planted_at IS NOT NULL AND watered_at IS NULL").bind(now,plotId),
   db.prepare("UPDATE garden_inventory SET water_units=water_units-1 WHERE id=? AND kind='watering_can' AND water_units>0").bind(can.id)
  ]);
- return "Watered "+plotId+"; turnips take time to grow";
+ const crop=plot.crop??"turnip";
+ return "Watered "+plotId+"; "+allotmentLabel(crop)+" ready in "+ALLOTMENT_CROPS[crop].minutes+" minutes";
 }
 export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:string){
- const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
+ const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to plot");
- if(!started(plot,Date.now()))throw Error("Crop is not yet ready");
+ const crop=plot.crop??"turnip", now=Date.now();
+ if(!started(plot,now))throw Error("Crop is not yet ready");
  const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
  await db.batch([
   guard(db,key,"harvest_crop",plotId,
-   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND watered_at<=?) AND "+inventoryRoom,
-   [plotId,plot.planted_at!,plot.watered_at!,Date.now()-GARDEN_GROW_MS]),
-  db.prepare("UPDATE garden_plots SET planted_at=NULL,watered_at=NULL WHERE id=? AND planted_at=? AND watered_at=?").bind(plotId,plot.planted_at,plot.watered_at),
-  db.prepare("INSERT INTO garden_inventory(kind) VALUES('crop')")
+   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoom,
+   [plotId,plot.planted_at!,plot.watered_at!,crop,now-allotmentGrowthMs(crop)]),
+  db.prepare("UPDATE garden_plots SET planted_at=NULL,watered_at=NULL,crop='turnip' WHERE id=? AND planted_at=? AND watered_at=?").bind(plotId,plot.planted_at,plot.watered_at),
+  db.prepare("INSERT INTO garden_inventory(kind) VALUES(?)").bind(ALLOTMENT_CROPS[crop].produce)
  ]);
- return "Harvested one turnip from "+plotId;
+ return "Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId;
 }
 export type SaleItem=SaleableItem;
 export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string){
@@ -133,18 +136,18 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string)
  ]);
  return "Sold "+item+" for "+price+" coin(s)";
 }
-export async function buySeeds(db:D1Database,pos:Point,key:string){
+export async function buySeeds(db:D1Database,pos:Point,key:string,packet:AllotmentSeed="seed_packet"){
  if(!nearObject(pos,"vending_001"))throw Error("Stand next to vending machine");
  const vending=await db.prepare("SELECT inspected_at,coins FROM vending_state WHERE id=1").first<{inspected_at:string|null;coins:number}>();
  if(!vending?.inspected_at)throw Error("Inspect the vending machine first");
- const price=itemDefinition("seed_packet").buyPrice;
- if(vending.coins<price)throw Error("Seed packet costs "+price+" coins");
+ const {label, buyPrice:price}=itemDefinition(packet);
+ if(vending.coins<price)throw Error(label+" cost "+price+" coins");
  const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
  await db.batch([
-  guard(db,key,"buy_seeds","Seed packet for "+price+" coins",
+  guard(db,key,"buy_seeds",label+" for "+price+" coins",
    "EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?) AND "+inventoryRoom,[price]),
   db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1 AND coins>=?").bind(price,price),
-  db.prepare("INSERT INTO garden_inventory(kind) VALUES('seed_packet')")
+  db.prepare("INSERT INTO garden_inventory(kind) VALUES(?)").bind(packet)
  ]);
- return "Bought one seed packet for "+price+" coins";
+ return "Bought "+label.toLowerCase()+" for "+price+" coins";
 }
