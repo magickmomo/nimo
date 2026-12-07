@@ -91,7 +91,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="plant_seed"?{name,plotIds:menu.gardenPlotIds,seeds:menu.gardenSeedIds}:
     name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"));
+  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="SELL_QUANTITY_REQUEST"));
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.
   const priorReason=state.intentionProgress?.lastTransition?.reason;

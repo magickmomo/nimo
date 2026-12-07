@@ -58,33 +58,78 @@ test("decision boundary sends exactly the captured request and keeps visitor rep
   assert.ok(payloads.every(payload=>!JSON.stringify(payload).includes("local-fixture")));
 });
 
-test("the real turn shows sale payoff alongside the unchanged tool and settles that payoff",async t=>{
+test("shop asks how many after a duplicate offer, then sells only the chosen copies",async t=>{
   const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
   sqlite.exec(`
     UPDATE world_position SET x=11,y=5;
-    INSERT INTO garden_inventory(kind) VALUES('watering_can');
+    INSERT INTO garden_inventory(kind) VALUES('crop');
     INSERT INTO wildflower_inventory(kind) VALUES ('wildflower'),('wildflower'),('wildflower'),
-      ('wildflower'),('wildflower'),('wildflower'),('wildflower');
+      ('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower');
   `);
   const payloads=[];
+  const choices=[["sell_item",{item:"wildflower"}],["confirm_sale",{quantity:3}],["sell_item",{item:"crop"}]];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     payloads.push(JSON.parse(init.body));
-    return Response.json({output:[{type:"function_call",name:"sell_item",arguments:JSON.stringify({
-      item:"wildflower",goal:null,intentDisposition:"keep",
+    const [name,args]=choices.shift();
+    return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
+      ...args,goal:null,intentDisposition:"keep",
     })}]});
   });
-  const turn=await tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
+  const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"};
+  const countFlowers=()=>sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n;
+  const coins=()=>sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins;
+  const turn=await tick(env,true);
   assert.equal(turn.status,"ok");
-  const payload=payloads[0];
-  const context=JSON.parse(payload.input.split("\n\n")[1]);
+  assert.match(turn.toolOutcome,/How many to sell \(1–8\).*Nothing sold yet/);
+  assert.equal(countFlowers(),8);
+  assert.equal(coins(),0);
+  const context=JSON.parse(payloads[0].input.split("\n\n")[1]);
   assert.ok(context.availableActions.includes("sell_item"));
-  assert.deepEqual(context.capabilityCatalogue.find(row=>row[0]==="sell_item"),
-    ["sell_item","At store_001, sell one: wildflower = +1 coin, +1 bag slot (2 free after)"]);
-  assert.deepEqual(payload.tools.find(tool=>tool.name==="sell_item").parameters.properties.item.enum,["wildflower"]);
-  assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,1);
-  assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,6);
+  assert.match(context.capabilityCatalogue.find(row=>row[0]==="sell_item")[1],/per item:.*wildflower/);
+  assert.deepEqual(payloads[0].tools.find(tool=>tool.name==="sell_item").parameters.properties.item.enum,["crop","wildflower"]);
+  assert.ok(!payloads[0].tools.some(tool=>tool.name==="confirm_sale"));
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM garden_transactions").get().n,0);
+
+  assert.match((await tick(env,true)).toolOutcome,/Sold 3 × picked wildflower/);
+  const nextPayload=payloads[1];
+  const nextContext=JSON.parse(nextPayload.input.split("\n\n")[1]);
+  assert.deepEqual(nextContext.capabilityCatalogue.find(row=>row[0]==="sell_item"),
+    ["sell_item","Shop: how many wildflower to sell? 1–8, 1 coin(s) each."]);
+  assert.deepEqual(nextPayload.tools.find(tool=>tool.name==="confirm_sale").parameters.properties.quantity.enum,[1,2,3,4,5,6,7,8]);
+  assert.ok(!nextPayload.tools.some(tool=>tool.name==="sell_item"));
+  assert.equal(coins(),3);
+  assert.equal(countFlowers(),5);
+  assert.match((await tick(env,true)).toolOutcome,/Sold 1 × turnip/);
+  assert.ok(!payloads[2].tools.some(tool=>tool.name==="confirm_sale"));
+  assert.equal(coins(),6);
+  assert.equal(countFlowers(),5);
+  assert.equal(payloads.length,3);
+});
+
+test("walking away cancels the shop quantity choice and never sells anything",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  sqlite.exec(`UPDATE world_position SET x=11,y=5;
+    INSERT INTO wildflower_inventory(kind) VALUES ('wildflower'),('wildflower');`);
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    requests.push(JSON.parse(init.body));
+    return Response.json({output:[requests.length===1?
+      {type:"function_call",name:"sell_item",arguments:'{"item":"wildflower","goal":null,"intentDisposition":"keep"}'}:
+      {type:"function_call",name:"observe",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
+  });
+  const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"};
+  await tick(env,true);
+  sqlite.exec("UPDATE world_position SET x=0,y=0");
+  await tick(env,true);
+  assert.ok(!requests[1].tools.some(tool=>tool.name==="confirm_sale"||tool.name==="sell_item"));
+  assert.doesNotMatch(requests[1].input,/How many to sell/i);
+  assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,0);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,2);
+  assert.equal(sqlite.prepare("SELECT json_extract(state,'$.saleQuote') AS quote FROM world").get().quote,null);
 });
 
 test("a real turn beside the red tree does not offer it as a travel destination",async t=>{

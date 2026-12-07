@@ -153,6 +153,7 @@ export async function tick(env: Env, experiment = false) {
   const room=garden.inventoryUsed<garden.capacity;
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
+  let saleQuote:WorldState["saleQuote"];
   if(nearObject(position,"well_001")){
     if(!hasCan&&room)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
@@ -162,12 +163,19 @@ export async function tick(env: Env, experiment = false) {
   // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready)))gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
-    saleItems.push(...saleableCarriedItems([
+    const carried=[
       ...garden.inventory.map(i=>i.kind),
       ...food.inventory.map(i=>i.fruit),
       ...wildflowers.inventory.map(i=>i.kind)
-    ] as ItemKind[]));
-    if(saleItems.length)gardenTools.push("sell_item");
+    ] as ItemKind[];
+    saleItems.push(...saleableCarriedItems(carried));
+    // Only the next completed decision may confirm; recheck its stock and location.
+    const pendingSale=state.saleQuote;
+    if(pendingSale&&saleItems.includes(pendingSale.item)){
+      const max=Math.min(pendingSale.max,carried.filter(item=>item===pendingSale.item).length);
+      saleQuote={...pendingSale,max};
+      gardenTools.push("confirm_sale");
+    } else if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);
   const managedOracle=env.API_BUDGET_ENABLED==="true";
@@ -191,7 +199,7 @@ export async function tick(env: Env, experiment = false) {
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
   const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems,seedIds},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
@@ -297,11 +305,12 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect}=
+  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey});
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
+      : call.name==="confirm_sale" ? menu.saleQuote?.item??call.name
       : "plotId" in call ? call.plotId : "item" in call ? call.item
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
@@ -348,7 +357,7 @@ export async function tick(env: Env, experiment = false) {
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const next: WorldState = {
-    ...state, identity,
+    ...state, identity, saleQuote:newSaleQuote,
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
@@ -367,7 +376,7 @@ export async function tick(env: Env, experiment = false) {
     const outcomeStatus=toolFailed?"failed"
       : (effect?.kind==="inspection"&&effect.comparison==="unchanged")||
         (effect?.kind==="position"&&effect.destination==="already_there")?"unchanged"
-      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"?"pending"
+      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote?"pending"
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
       d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,

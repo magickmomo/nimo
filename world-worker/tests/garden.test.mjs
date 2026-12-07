@@ -178,3 +178,20 @@ test("Nimo can choose either new seed and keep its identity through watering, ha
   }
  }finally{h.close();}
 });
+
+test("the sale quantity works for separate fruit slots, rejects stale quantities, and settles once",async()=>{
+ const h=sqliteHarness(),store={x:11,y:5};
+ try {
+  for(let i=0;i<9;i++)await h.sql("INSERT INTO world_food_inventory(fruit) VALUES('amber')");
+  assert.deepEqual(await garden.sellItem(h.db,store,"amber","offer"),{quote:{item:"amber",max:9,price:1}});
+  await assert.rejects(()=>garden.sellItem(h.db,store,"amber","too-many",10),/Invalid sale quantity/);
+  await assert.rejects(()=>garden.sellItem(h.db,{x:0,y:0},"amber","away",1),/Stand next to/);
+  await h.sql("DELETE FROM world_food_inventory WHERE id=(SELECT max(id) FROM world_food_inventory)");
+  await assert.rejects(()=>garden.sellItem(h.db,store,"amber","stale",9),/Not enough copies/);
+  assert.equal((await h.sql("SELECT coins FROM vending_state WHERE id=1"))[0].coins,20);
+  assert.match((await garden.sellItem(h.db,store,"amber","confirm",3)).sold,/freed 3 bag slot/);
+  await assert.rejects(()=>garden.sellItem(h.db,store,"amber","confirm",3),/UNIQUE/);
+  assert.equal((await h.sql("SELECT coins FROM vending_state WHERE id=1"))[0].coins,23);
+  assert.equal((await h.sql("SELECT COUNT(*) AS n FROM world_food_inventory WHERE fruit='amber'"))[0].n,5);
+ }finally{h.close();}
+});

@@ -21,7 +21,7 @@ test("separate unavailable actions remain explainable without becoming executabl
   assert.equal(planting.availableNow,false);
   assert.ok(planting.requirements.some(r=>r.includes("Obtain a seed packet")));
   assert.equal(selling.availableNow,false);
-  assert.deepEqual(selling.requirements,["At store_001, sell one: crop = +3 coins, +1 bag slot (8 free after); blue = +1 coin, +1 bag slot (8 free after)"]);
+  assert.deepEqual(selling.requirements,["At store_001, per item: crop = +3 coins, +1 bag slot (8 free after); blue = +1 coin, +1 bag slot (8 free after)"]);
   assert.ok(buying.requirements.includes("Have sufficient coins and free inventory capacity"));
   assert.deepEqual(menu.tools,["travel_to","write_document"]);
 });
@@ -45,7 +45,7 @@ test("sale payoff covers all offered saleable kinds, compacts shared prices, and
   const offered={...menu,tools:["sell_item"],saleItems:["amber","wildflower","wildflower","flower_seed"]};
   assert.deepEqual(get(offered,[]),{
     action:"sell_item",availableNow:true,purpose:"Sell carried saleable items for coins",
-    requirements:["At store_001, sell one: amber/wildflower = +1 coin, +1 bag slot (2 free after)"],
+    requirements:["At store_001, per item: amber/wildflower = +1 coin, +1 bag slot (2 free after)"],
   });
   const away={...menu,heldFlowerKinds:["wildflower","flower_seed"]};
   assert.deepEqual(get(away,["store_001"]).requirements,get(offered,[]).requirements);
