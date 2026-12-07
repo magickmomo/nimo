@@ -180,3 +180,34 @@ test("harvesting with a full bag explains the blocker and leaves the crop ready"
   assert.equal(plot().watered_at,null);
   assert.equal(produce(),1);
 });
+
+test("planting offers a safe attempt without seeds, then uses the selected seed when held",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  sqlite.exec("UPDATE world_position SET x=10,y=9");
+  const payloads=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payloads.push(JSON.parse(init.body));
+    return Response.json({output:[{type:"function_call",name:"plant_seed",arguments:JSON.stringify({
+      plotId:"plot_001",...(payloads.length===2?{seed:"carrot_seeds"}:{}),goal:null,intentDisposition:"keep",
+    })}]});
+  });
+  const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",INTENTION_PROGRESS:"true"};
+  const getTool=i=>payloads[i].tools.find(tool=>tool.name==="plant_seed");
+  const plot=()=>sqlite.prepare("SELECT planted_at,watered_at,crop FROM garden_plots WHERE id='plot_001'").get();
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.ok(getTool(0)?.parameters.properties.plotId.enum.includes("plot_001"));
+  assert.equal(getTool(0).parameters.properties.seed,undefined);
+  assert.equal(plot().planted_at,null);
+  assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE content LIKE '%You need seeds in your bag to plant.%'").get());
+  sqlite.exec("INSERT INTO garden_inventory(kind) VALUES('carrot_seeds')");
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(getTool(1).parameters.properties.seed.enum,["carrot_seeds"]);
+  const next=JSON.parse(payloads[1].input.split("\n\n")[1]);
+  assert.ok(next.recentExperiences.some(event=>event.content.includes("You need seeds in your bag to plant.")));
+  assert.ok(plot().planted_at>0);
+  assert.equal(plot().watered_at,null);
+  assert.equal(plot().crop,"carrot");
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM garden_inventory WHERE kind='carrot_seeds'").get().n,0);
+});

@@ -157,7 +157,7 @@ export async function tick(env: Env, experiment = false) {
     if(!hasCan&&room)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
   }
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&seedIds.length)gardenTools.push("plant_seed");
+  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty")))gardenTools.push("plant_seed");
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
   // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
   if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready)))gardenTools.push("harvest_crop");

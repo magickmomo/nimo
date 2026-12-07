@@ -68,12 +68,13 @@ export async function fillCan(db:D1Database,pos:Point,key:string){
  ]);
  return "Filled watering can (3 uses)";
 }
-export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string,packet:AllotmentSeed="seed_packet"){
+export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string,requestedPacket?:AllotmentSeed){
+ const packet=requestedPacket??"seed_packet";
  const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at!==null)throw Error("Plot is occupied");
  const seed=await db.prepare("SELECT id FROM garden_inventory WHERE kind=? ORDER BY id LIMIT 1").bind(packet).first<{id:number}>();
- if(!seed)throw Error("Seed packet not held: "+itemDefinition(packet).label);
+ if(!seed)throw Error(requestedPacket ? "Seed packet not held: "+itemDefinition(packet).label : "You need seeds in your bag to plant.");
  const crop=allotmentCropForSeed(packet), now=Date.now();
  await db.batch([
   guard(db,key,"plant_seed",plotId,
@@ -136,7 +137,8 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string)
  ]);
  return "Sold "+item+" for "+price+" coin(s)";
 }
-export async function buySeeds(db:D1Database,pos:Point,key:string,packet:AllotmentSeed="seed_packet"){
+export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
+ const packet=requestedPacket??"seed_packet";
  if(!nearObject(pos,"vending_001"))throw Error("Stand next to vending machine");
  const vending=await db.prepare("SELECT inspected_at,coins FROM vending_state WHERE id=1").first<{inspected_at:string|null;coins:number}>();
  if(!vending?.inspected_at)throw Error("Inspect the vending machine first");
