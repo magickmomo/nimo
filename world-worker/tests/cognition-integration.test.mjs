@@ -193,11 +193,13 @@ test("Nimo receives measured movement and inspection effects without being force
   assert.equal(last().effect.comparison,"unchanged");
   assert.equal(last().status,"unchanged");
 
-  action=["travel_to_object",{objectId:"tree_001"}];
-  for(let i=0;i<6;i++)await tick();
-  assert.equal(last().effect.destination,"already_there");
-  assert.deepEqual(last().effect.from,last().effect.to);
-  assert.equal(last().status,"unchanged");
+  // Repeat valid but familiar moves now that beside-object no-ops are not offered.
+  for(let i=0;i<6;i++){
+    action=["travel_to",i%2===0?{x:5,y:5}:{x:2,y:3}];
+    await tick();
+    assert.equal(last().effect.destination,"revisit");
+    assert.notDeepEqual(last().effect.from,last().effect.to);
+  }
   assert.equal(progress().familiarExplorationAttempts,7);
   assert.equal(progress().attempts.length,5);
 

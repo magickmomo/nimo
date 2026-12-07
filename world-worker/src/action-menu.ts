@@ -56,8 +56,12 @@ export function buildActionMenu(
   const noteObjectIds = [...new Set(seenObjectIds)]
     .filter(id=>knownIds.has(id) && !priority.blockedNoteIds.includes(id))
     .sort();
+  // Object travel chooses a cardinally adjacent tile. If we are already
+  // beside the object it would choose the current tile and do nothing.
+  const adjacentObjectIds = new Set(directions.map(d=>d.objectId));
+  const travelTargets = travelObjectIds.filter(id=>!adjacentObjectIds.has(id));
   const tools = ["write_document","travel_to","expand_world","read_document","search_memory"];
-  if(travelObjectIds.length)tools.push("travel_to_object");
+  if(travelTargets.length)tools.push("travel_to_object");
   if(inspectDirections.length) tools.push("inspect");
   if(noteObjectIds.length) tools.push("remember_object");
   const pickTreeIds=food.inventory.length<food.capacity ? adjacentTreeIds.filter(id=>food.trees.some(t=>t.id===id && (t.last_seen_stock??0)>0)) : [];
@@ -76,7 +80,7 @@ export function buildActionMenu(
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
-  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,gardenTools:garden.tools,saleItems:garden.saleItems,projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds};
+  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,gardenTools:garden.tools,saleItems:garden.saleItems,projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
 }
 
 export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):ActionMenu {

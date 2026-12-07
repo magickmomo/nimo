@@ -86,3 +86,23 @@ test("the real turn shows sale payoff alongside the unchanged tool and settles t
   assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,1);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,6);
 });
+
+test("a real turn beside the red tree does not offer it as a travel destination",async t=>{
+  const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
+  const {DB,sqlite}=isolatedWorld();
+  const {tick}=await loadWorldWorker();
+  sqlite.exec("UPDATE world_position SET x=7,y=5");
+  let payload;
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payload=JSON.parse(init.body);
+    return Response.json({output:[{type:"function_call",name:"observe",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
+  });
+  const turn=await tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
+  assert.equal(turn.status,"ok");
+  const context=JSON.parse(payload.input.split("\n\n")[1]);
+  assert.ok(context.perception.directions.some(d=>d.objectId==="tree_003"&&d.canInspect));
+  const targets=payload.tools.find(tool=>tool.name==="travel_to_object").parameters.properties.objectId.enum;
+  assert.ok(!targets.includes("tree_003"));
+  assert.ok(targets.includes("store_001"));
+  assert.ok(payload.tools.some(tool=>tool.name==="travel_to"));
+});
