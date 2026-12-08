@@ -51,7 +51,7 @@ function makeInk(){
     shader.vertexShader=shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       vec3 modelScale = vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));
-      transformed += normal * 0.017 / max(modelScale,vec3(0.001));
+      transformed += normal * 0.026 / max(modelScale,vec3(0.001));
     `);
   };
   ink.customProgramCacheKey=()=>"garden-ink-hull-v1";
