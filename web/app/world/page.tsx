@@ -41,7 +41,7 @@ export default function World() {
         Unable to load Nimo’s Garden. <button type="button" onClick={retryOpening}>Retry</button>
       </section> : <div inert={opening} className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
-          <WorldStage data={data} isOwner={isOwner} clock={clock} onMapReady={onMapReady} activityLive={!error&&!data.offline}/>
+          <WorldStage data={data} isOwner={isOwner} clock={clock} onMapReady={onMapReady} activityLive={!error&&!data.offline} journalEvents={journal.journalEvents}/>
         </div>
         <WorldJournalPanel data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
           onClose={()=>setMobilePanelOpen(false)} refresh={refresh} journal={journal}/>

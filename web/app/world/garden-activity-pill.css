@@ -1,0 +1,15 @@
+.garden-activity-disclosure{position:relative;max-width:100%;pointer-events:auto}
+.garden-activity-disclosure .nimo-activity-pill{pointer-events:auto;cursor:pointer;font-family:inherit}
+.garden-activity-disclosure .nimo-activity-pill:hover{border-color:#94bca4}
+.garden-activity-disclosure .nimo-activity-pill:focus-visible{outline:2px solid #c7dcb0;outline-offset:2px}
+.garden-activity-chevron{color:#b2d1b9;flex:none}
+.nimo-activity-pill[aria-expanded="true"] .garden-activity-chevron{transform:rotate(180deg)}
+.garden-highlight-card{
+  position:absolute;bottom:calc(100% + 9px);left:50%;width:min(270px,calc(100vw - 38px));transform:translateX(-50%);
+  box-sizing:border-box;padding:13px 15px;border:1px solid #74937a85;border-radius:14px;
+  background:#1d3028f5;box-shadow:0 8px 24px #0006;color:#f0f7f2;
+}
+.garden-highlight-card h2{margin:0;color:#b8d6b7;font-size:11px;letter-spacing:.07em}
+.garden-highlight-card p{margin:7px 0 0;font-size:15px;line-height:1.3}
+.garden-highlight-card small{display:block;margin-top:7px;color:#c3d1c3;font-size:11px}
+.garden-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

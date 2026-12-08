@@ -164,12 +164,12 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
@@ -418,10 +418,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             {three.status==="fallback"?"3D unavailable. Showing original map.":"Loading 3D view…"}
           </span>
         </div>}
-        {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
-          <span className="nimo-activity-dot" aria-hidden="true" />
-          <span>{moving && !sleeping ? "Nimo is walking" : activityLabel}</span>
-        </div>}
+        {renderActivity?.(moving&&!sleeping)}
         <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
           <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
           <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>

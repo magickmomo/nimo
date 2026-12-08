@@ -5,10 +5,12 @@ import WorldObjectCard, {type ObjectView} from "./world-object-card";
 import IsometricWorld from "./isometric-world";
 import WorldInventory from "./world-inventory";
 import {worldActivityLabel} from "./world-activity-status";
+import GardenActivityPill from "./garden-activity-pill";
+import type {WorldEvent} from "../../lib/world";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,isOwner,clock,activityLive,onMapReady}:{
-  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean; onMapReady:()=>void;
+export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,journalEvents}:{
+  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean; onMapReady:()=>void; journalEvents:readonly WorldEvent[];
 }) {
   const [selection,setSelection]=useState<{id:string;view:ObjectView}|null>(null);
   const state = data?.world.state;
@@ -56,7 +58,9 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady}:
         </div>}
       <div className="nimo-game-stage">
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
+          onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
+            activityLive={activityLive} now={clock} events={data.events} journalEvents={journalEvents}
+            markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
           objectCard={selection&&<WorldObjectCard data={data} selection={selection}
             onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>
