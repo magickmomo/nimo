@@ -1,3 +1,4 @@
+import {failureReason} from "../decision/decision-failure";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
@@ -297,10 +298,11 @@ export async function tick(env: Env, experiment = false) {
       const message=menu.tools.includes(DRAFT_ACTION)
         ? "Model decision failed (private draft option was offered)"
         : error instanceof Error ? error.message : String(error);
-      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
+      const reasonCode=failureReason(error);
+      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }

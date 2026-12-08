@@ -1,6 +1,7 @@
+import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
-import {budgetFetch,type BudgetEnv} from "../api-budget";
+import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
@@ -211,12 +212,17 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(60000),
+  }).catch((error:unknown)=>{
+    if(error instanceof BudgetBlocked)throw error;
+    throw new DecisionFailure("provider_request_failed",error instanceof Error?error.message:String(error));
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-    throw new Error(`Model ${model} returned HTTP ${res.status}: ${(detail?.error?.message || "unknown model error").slice(0, 250)}`);
+    throw new DecisionFailure("provider_http_error",`Model ${model} returned HTTP ${res.status}: ${(detail?.error?.message || "unknown model error").slice(0, 250)}`);
   }
-  const data = await res.json() as {
+  const data = await res.json().catch((error:unknown)=>{
+    throw new DecisionFailure("provider_response_invalid",error instanceof Error?error.message:String(error));
+  }) as {
     choices?: { message?: { content?: string } }[];
     output?: { type?:string;name?:string;arguments?:string;content?: { type?: string; text?: string }[] }[];
     incomplete_details?: { reason?: string };
@@ -228,42 +234,48 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       completion_tokens_details?:{reasoning_tokens?:number};
     };
   };
+  if(!data||typeof data!=="object"||(data.output!==undefined&&!Array.isArray(data.output)))
+    throw new DecisionFailure("provider_response_invalid","Unexpected provider response shape");
   if(data.usage)onUsage({
     input_tokens:data.usage.input_tokens??data.usage.prompt_tokens??0,
     cached_input_tokens:data.usage.input_tokens_details?.cached_tokens??data.usage.prompt_tokens_details?.cached_tokens??0,
     output_tokens:data.usage.output_tokens??data.usage.completion_tokens??0,
     reasoning_tokens:data.usage.output_tokens_details?.reasoning_tokens??data.usage.completion_tokens_details?.reasoning_tokens??0,
   });
-  const calls=data.output?.filter(o=>o.type==="function_call")??[];
-  if(reasoningModel&&calls.length!==1)throw Error("Expected exactly one function call");
+  const calls=data.output?.filter(o=>o?.type==="function_call")??[];
+  if(reasoningModel&&calls.length!==1)throw new DecisionFailure(calls.length?"multiple_tool_calls":"missing_tool_call","Expected exactly one function call");
   if(reasoningModel&&calls[0].name===sequenceToolName){
-    if(!planTool)throw Error("Action sequences unavailable");
-    return sequenceDecision(JSON.parse(calls[0].arguments??"{}"),menu,state.currentGoal);
+    if(!planTool)throw new DecisionFailure("plan_unavailable","Action sequences unavailable");
+    return sequenceDecision(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")),menu,state.currentGoal);
   }
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   const raw = reasoningModel
-    ? (()=>{const call=calls[0];const args=JSON.parse(call.arguments??"{}");const {intentDisposition,text,replyIntent,goal,...parameters}=args;
+    ? (()=>{const call=calls[0];const args=decisionStage("tool_arguments_invalid",()=>{
+      const value=JSON.parse(call.arguments??"{}");
+      if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Tool arguments must be an object");
+      return value;
+    });const {intentDisposition,text,replyIntent,goal,...parameters}=args;
       if(intentionProgress&&call.name==="update_intention"){
-        if(pendingMessage)throw Error("Intention updates are unavailable during a visitor reply");
+        if(pendingMessage)throw new DecisionFailure("intention_update_invalid","Intention updates are unavailable during a visitor reply");
         const offeredIds=new Set([...offeredExperienceIds,...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
         const verifiedIds=new Set(history.filter(e=>offeredIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id));
-        intentionUpdate=validateIntention(args,state.currentGoal,verifiedIds);
+        intentionUpdate=decisionStage("intention_update_invalid",()=>validateIntention(args,state.currentGoal,verifiedIds));
         return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
           identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"});
       }
       if(structuredThinking&&call.name==="think"){
-        if(pendingMessage)throw Error("THINK unavailable during a visitor reply");
-        structuredThought=validateThought(args,eligibleThoughtEvidence);
+        if(pendingMessage)throw new DecisionFailure("structured_thought_invalid","THINK unavailable during a visitor reply");
+        structuredThought=decisionStage("structured_thought_invalid",()=>validateThought(args,eligibleThoughtEvidence));
       }
       const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
       return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
+  if (!raw) throw new DecisionFailure("decision_empty","Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
   let parsed: unknown;
   try { parsed = JSON.parse(raw); }
   catch (error) {
-    throw new Error(`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
+    throw new DecisionFailure("decision_json_invalid",`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
   }
   // Keep a bounded record of what the model *actually attempted* when a
   // structured response fails validation, rather than hiding its chosen action.
@@ -278,7 +290,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     }).slice(0, 1600);
   };
   const invalid = (reason: string): never => {
-    throw new Error(`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
+    throw new DecisionFailure("decision_validation_failed",`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);

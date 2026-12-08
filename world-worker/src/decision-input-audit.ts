@@ -1,3 +1,4 @@
+import type {DecisionFailureCode} from "./decision/decision-failure";
 /** Lossless decision-input audit in the existing private R2 archive bucket.
  * No new D1 reads, writes, rows, or migrations. Never insert this large payload
  * into action_trace metadata: D1 row-written billing scales with stored bytes.
@@ -8,7 +9,7 @@ export type DecisionInputAudit={
   capturedAt:string;
   // Exact request body sent to the model, excluding Authorization headers.
   request:unknown;
-  outcome:{status:"selected";decision:unknown}|{status:"failed";error:string};
+  outcome:{status:"selected";decision:unknown}|{status:"failed";error:string;reasonCode?:DecisionFailureCode};
 };
 export const decisionAuditKey=(capturedAt:string,traceId:number):string=>{
   if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(capturedAt)||

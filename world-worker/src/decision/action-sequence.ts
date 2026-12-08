@@ -1,3 +1,4 @@
+import {DecisionFailure,decisionStage} from "./decision-failure";
 import type {ActionMenu} from "../action-menu";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 
@@ -50,23 +51,23 @@ export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
 export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null){
   const {first,next}=(input??{}) as {first?:unknown;next?:unknown};
   const initial=typeof first==="string"?firstChoices(menu).get(first):undefined;
-  if(!initial)throw Error("First plan step is not available");
-  if(!Array.isArray(next)||next.length>=STRICT_MAX)throw Error("Plan must have 1–3 steps");
+  if(!initial)throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
+  if(!Array.isArray(next)||next.length>=STRICT_MAX)throw new DecisionFailure("plan_length_invalid","Plan must have 1–3 steps");
   const steps=[initial,...next];
   const plan=steps.map((step:unknown)=>{
-    if(!step||typeof step!=="object"||Array.isArray(step))throw Error("Invalid plan step");
+    if(!step||typeof step!=="object"||Array.isArray(step))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
     const {action,target,seed}=step as Record<string,unknown>;
     const i=actions.findIndex(a=>a===action);
     if(i<0||typeof target!=="string"||target.length>80||!target||
-      (seed!==null&&(action!=="plant_seed"||typeof seed!=="string")))throw Error("Invalid plan step");
+      (seed!==null&&(action!=="plant_seed"||typeof seed!=="string")))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
     const name=actions[i];
-    if(name==="confirm_sale"&&!/^[1-9]$/.test(target))throw Error("Invalid sale quantity");
+    if(name==="confirm_sale"&&!/^[1-9]$/.test(target))throw new DecisionFailure("plan_step_invalid","Invalid sale quantity");
     const field=targets[i];
-    if(field===null&&target!=="well_001")throw Error("Invalid watering can target");
+    if(field===null&&target!=="well_001")throw new DecisionFailure("plan_step_invalid","Invalid watering can target");
     const tool={name,...(field===null?{}:{[field]:name==="confirm_sale"?Number(target):target}),...(seed===null?{}:{seed})};
-    return validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!;
+    return decisionStage("plan_step_invalid",()=>validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!);
   });
-  if(!canRunStep(plan[0],menu))throw Error("First plan step is not available");
+  if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
   return {...actionDecision(plan[0],goal),sequenceTail:plan.slice(1)};
 }
 
