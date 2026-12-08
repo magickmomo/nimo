@@ -289,7 +289,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     showGrid,oracleActive,moving?route.map(p=>`${p.x}:${p.y}`).join(","):"",
   ].join("|") : undefined;
   return (
-    <div className="nimo-map" data-world-renderer={three.optedIn?(three.active?three.status:"svg"):undefined}>
+    <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
       <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
@@ -400,10 +400,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           {inventory}
         </div>}
        <div className="nimo-map-status-stack">
-        {three.optedIn&&<div className="nimo-renderer-choice">
-          <span role="status" className="nimo-renderer-status">{!three.active?"Original SVG":three.status==="ready"?"Three.js preview":
-            three.status==="fallback"?"WebGL unavailable · Original SVG":"Starting Three.js…"}</span>
-          <button type="button" onClick={three.toggle}>{three.active?"Use original map":"Use Three.js"}</button>
+        {three.active&&three.status!=="ready"&&<div className="nimo-renderer-choice">
+          <span role="status" className="nimo-renderer-status">
+            {three.status==="fallback"?"3D unavailable. Showing original map.":"Loading 3D view…"}
+          </span>
         </div>}
         {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
           <span className="nimo-activity-dot" aria-hidden="true" />
