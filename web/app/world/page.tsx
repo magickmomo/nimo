@@ -26,7 +26,7 @@ export default function World() {
     <div className="world-page world-dashboard" data-opening={opening}>
       {opening&&<section className="garden-opening-screen" role="status" aria-live="polite">
         <span className="world-loading-spinner" aria-hidden="true"/>
-        <h1>Loading Nimo’s Garden…</h1>
+        <strong>Loading Nimo’s Garden…</strong>
       </section>}
       <WorldPanelControls isOwner={isOwner} opening={opening} onReady={onControlsReady} sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
         toggleSidebar={()=>setSidebarVisible(value=>!value)} toggleMobilePanel={()=>setMobilePanelOpen(value=>!value)}>

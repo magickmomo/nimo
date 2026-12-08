@@ -6,8 +6,8 @@ import type {MapProjection} from "./three-world-projection";
 
 type Status="loading"|"ready"|"fallback";
 
-// This only touches the view: one opt-in renderer shares the original SVG's
-// camera, art, movement and hit targets. The default never loads Three.js.
+// Both renderers share the SVG’s camera, movement and hit targets.
+// An explicit original-map choice skips loading the Three.js renderer.
 export function useThreeWorld(svg:RefObject<SVGSVGElement|null>,projection:MapProjection){
   const host=useRef<HTMLDivElement>(null);
   const mounted=useRef<{sync():void;dispose():void}|null>(null);
