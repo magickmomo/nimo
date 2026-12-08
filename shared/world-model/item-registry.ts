@@ -15,6 +15,7 @@ export const ITEM_REGISTRY={
   carrot:{label:"Carrot",category:"produce",slotCost:1,saleValue:5,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["sell_item"]},
   tomato:{label:"Tomato",category:"produce",slotCost:1,saleValue:6,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["sell_item"]},
   watering_can:{label:"Watering can",category:"tool",slotCost:1,saleValue:null,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["fill_can","water_plot"]},
+  mining_helmet:{label:"Mining helmet",category:"wearable",slotCost:0,saleValue:null,buyPrice:50,source:null,sourceField:null,actions:[]},
   sketchpad:{label:"Small sketchpad",category:"unlock",slotCost:0,saleValue:null,buyPrice:3,source:null,sourceField:null,actions:["start_sketch","draw_strokes","finish_sketch"]},
   mystery_box:{label:"Mysterious box",category:"future",slotCost:0,saleValue:null,buyPrice:5,source:null,sourceField:null,actions:[]}
 } as const;

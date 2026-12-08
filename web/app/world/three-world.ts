@@ -13,6 +13,7 @@ import {WORLD_OBJECTS} from "../../lib/world-map";
 import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDisplayPoint,facingAngle,oracleDisplayCenter} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
+import {loadThreeNimo} from "./three-nimo";
 import {makeLiveGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
@@ -118,8 +119,6 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   groundMesh.visible=false;
   backdrop.add(groundMesh);
 
-  // This group accepts Three.Object3D as well as sprites; a later prototype can
-  // substitute a model for a billboard at the same (tileX, 0, tileZ) anchor.
   const entities=new Map<string,Asset>();
   const ground:Layer={key:"",generation:0,pending:false};
   let ready=false, stopped=false, failed=false, raf=0, w=0, h=0;
@@ -146,9 +145,21 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     sync();
   }).catch(()=>{if(!stopped&&!failed)canvas.dataset.shopModel="fallback";});
 
-  function draw() {
+  let nimo:Awaited<ReturnType<typeof loadThreeNimo>>;
+  canvas.dataset.nimoModel="sprite";
+  void loadThreeNimo(toneRamp,()=>stopped||failed,queueDraw).then(model=>{
+    if(!model)return;
+    if(stopped||failed){model.dispose();return;}
+    nimo=model;
+    scene.add(model.object);
+    canvas.dataset.nimoModel="ready";
+    sync();
+  }).catch(()=>{if(!stopped&&!failed)canvas.dataset.nimoModel="fallback";});
+
+  function draw(timestamp:number) {
     if (stopped || failed || !w || !h) return;
     try {
+      nimo?.pose(timestamp/1000,reducedMotion.matches);
       renderer.clear();
       renderer.render(backdrop,backdropCamera);
       renderer.clearDepth();
@@ -165,7 +176,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     // Preserve event-driven redraws, but pace wind at 20 fps desktop/15 mobile.
     const windDue=ready&&!reducedMotion.matches&&timestamp-lastWindFrame>=(compact?66:49);
     if(windDue){grass.layer.update(timestamp/1000);lastWindFrame=timestamp;}
-    if(windDue||invalidated){invalidated=false;draw();}
+    if(windDue||invalidated){invalidated=false;draw(timestamp);}
     if(ready&&!reducedMotion.matches&&!failed)raf=requestAnimationFrame(animate);
   }
   let invalidated=false;
@@ -258,11 +269,22 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       trees.forEach(({model})=>{model.object.visible=false;});
       furnishings.forEach(({object})=>{object.visible=false;});
       if(shop)shop.visible=false;
+      if(nimo)nimo.object.visible=false;
+      canvas.dataset.nimoPose="sprite";
+      delete canvas.dataset.nimoHelmet;
       shopFooting.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
         const {threeEntity:id,threeX,threeZ,threeFruit:fruit}=node.dataset;
         if (!id) return;
         const x=Number(threeX),z=Number(threeZ),drawOrder=order*2+1;
+        if(nimo&&node.dataset.threeNimo){
+          const mode=node.dataset.threeNimo;
+          nimo.place(x,z,mode,Number(node.dataset.threeStride??0),Number(node.dataset.threeLift??0),
+            Number(node.dataset.threeHeading??0),node.dataset.threeNimoGlow==="true",node.dataset.threeNimoHelmet==="true",drawOrder);
+          canvas.dataset.nimoPose=mode;
+          canvas.dataset.nimoHelmet=node.dataset.threeNimoHelmet==="true"?"worn":"off";
+          return;
+        }
         let art:SVGGElement=node;
         let anchor={x,y:0,z};
         if(fruit==="amber"||fruit==="blue"||fruit==="red"){
@@ -370,6 +392,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       trees.forEach(({model})=>model.dispose());
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
+      nimo?.dispose();
       shopFooting.dispose();
       toneRamp.dispose();
       sun.dispose();

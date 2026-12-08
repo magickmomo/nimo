@@ -7,7 +7,7 @@ import type { ModelDecision } from "../decision/decide";
 import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
 import { inspectFruit, pickFruit, eatFruit, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
-import { inspectVending, attemptPurchase, type vendingSnapshot } from "../vending";
+import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
 import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, nearObject, type SaleQuote } from "../garden";
@@ -295,6 +295,7 @@ export async function executeAction(env: Env, {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
         const itemId=call.itemId;
         const purchase=await traced(env.DB,"vending",`Attempt to buy ${itemId}`,async()=>{
+          if(itemId==="mining_helmet")return buyMiningHelmet(env.DB,position);
           if(isAllotmentSeed(itemId)||itemId==="sketchpad"){
             const price=itemDefinition(itemId).buyPrice;
             const message=isAllotmentSeed(itemId)

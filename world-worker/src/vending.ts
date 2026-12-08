@@ -1,21 +1,30 @@
 import type {Point} from "../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
+import {transactionGuardSql} from "./garden";
+import {itemDefinition} from "../../shared/world-model/item-registry";
 export {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
 
 /** Physical vending state, not a suggested quest or prompt reward. */
 export const VENDING_MACHINE_ID="vending_001";
 export type VendingItemId=typeof VENDING_ITEMS[number]["id"];
+// A permanent purchase receipt doubles as the equipment unlock. The join
+// hits the ledger's primary key and adds no extra snapshot request.
+const HELMET_RECEIPT="equipment:mining_helmet";
 const MACHINE_POSITION:Point={x:7,y:3};
 export function isAdjacentToVending(position:Point) {
   return Math.abs(position.x-MACHINE_POSITION.x)+Math.abs(position.y-MACHINE_POSITION.y)===1;
 }
 export function vendingItem(id:string){return VENDING_ITEMS.find(item=>item.id===id);}
 export async function vendingSnapshot(db:D1Database) {
-  const state=await db.prepare("SELECT coins,inspected_at FROM vending_state WHERE id=1").first<{coins:number;inspected_at:string|null}>();
+  const state=await db.prepare(`SELECT v.coins,v.inspected_at,t.source_key IS NOT NULL AS helmet
+    FROM vending_state v LEFT JOIN garden_transactions t ON t.source_key=? WHERE v.id=1`)
+    .bind(HELMET_RECEIPT).first<{coins:number;inspected_at:string|null;helmet:number}>();
   if(!state)throw Error("Vending migration is missing");
   return {machineId:VENDING_MACHINE_ID,coins:state.coins,
     inspected:state.inspected_at!==null,
-    items:state.inspected_at!==null?VENDING_ITEMS:[],
+    miningHelmetEquipped:!!state.helmet,
+    items:state.inspected_at!==null?VENDING_ITEMS.map(item=>item.id==="mining_helmet"&&state.helmet
+      ? {...item,available:false,description:"Already owned and worn."}:item):[],
   };
 }
 export async function inspectVending(db:D1Database) {
@@ -23,6 +32,25 @@ export async function inspectVending(db:D1Database) {
   const state=await vendingSnapshot(db);
   return state;
 }
+export async function buyMiningHelmet(db:D1Database,position:Point){
+  if(!isAdjacentToVending(position))throw Error("Stand beside the machine to buy an item");
+  const item={id:"mining_helmet" as const,price:itemDefinition("mining_helmet").buyPrice};
+  const state=await vendingSnapshot(db);
+  if(!state.inspected)throw Error("Inspect the vending machine before buying anything");
+  if(state.miningHelmetEquipped)return {item,coins:state.coins,success:false,firstAttempt:false,message:"Already wearing the mining helmet. No coins deducted."};
+  if(state.coins<item.price)return {item,coins:state.coins,success:false,firstAttempt:false,
+    message:`PURCHASE FAILED: Mining helmet costs ${item.price} coins. Balance: ${state.coins}; save ${item.price-state.coins} more.`};
+  const funded="EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?)";
+  // Same atomic D1 batch: the unique receipt prevents a second debit, and
+  // the guard rechecks funding at the point of purchase, not just in the menu.
+  await db.batch([
+    db.prepare(transactionGuardSql(funded)).bind(HELMET_RECEIPT,item.price,"buy_mining_helmet","Mining helmet equipped"),
+    db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1").bind(item.price),
+  ]);
+  return {item,coins:state.coins-item.price,success:true,firstAttempt:true,
+    message:`Bought and put on the mining helmet for ${item.price} coins.`};
+}
+
 export async function attemptPurchase(db:D1Database,position:Point,itemId:string,sourceKey:string) {
   if(!isAdjacentToVending(position))throw Error("Stand beside the machine to buy an item");
   const item=vendingItem(itemId);

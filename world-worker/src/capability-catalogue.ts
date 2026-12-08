@@ -81,7 +81,7 @@ export function buildCapabilityCatalogue(
     ["buy_item","Buy something from the vending machine",[
       known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",
       vending.inspected ? "Machine has been inspected" : "Inspect the machine to learn its stock and prices",
-      "Have sufficient coins and free inventory capacity",
+      "Have enough coins; bag items also need free space",
     ]],
     ["inspect_artwork","Pay 10 coins to receive an image-based visual report for one completed drawing",["Have at least 10 coins","Choose a finished drawing that has not already been inspected","The same finished drawing can only receive one successful paid inspection"]],
     ["start_sketch","Begin a new drawing in your sketchbook",["Purchase the reusable sketchpad at the vending machine","Finish an existing sketch before opening another"]],
