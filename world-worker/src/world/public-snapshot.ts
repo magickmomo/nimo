@@ -4,6 +4,7 @@ import { getWorld } from "./read-world";
 import { getPosition } from "./position";
 import { environmentMemory } from "./environment-memory";
 import { autonomousEnabled, manualAutonomousEnabled } from "./world-control";
+import { readGardenMilestone } from "../journal/garden-highlight";
 import { publicEvents } from "../journal/events";
 import { foodView } from "../food";
 import { gardenSnapshot } from "../garden";
@@ -13,7 +14,7 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown,markerEnabled=false):Promise<Record<string,unknown>> {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false):Promise<Record<string,unknown>> {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
   delete world.state.saleQuote;
@@ -23,7 +24,8 @@ export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown,m
   return {
     ...(markerEnabled?{discoveryMarker:visibleMarker(await readMarker(db))}:{}),
     world,events:await publicEvents(db),position:await getPosition(db),
-    journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),
+    gardenMilestone:cached ? cached.gardenMilestone??null : await readGardenMilestone(db),
+    journey:await journeySnapshot(db),environmentMemory:cached?.environmentMemory??await environmentMemory(db),
     objects:await objectMemory(db),food:await foodView(db),
     vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
     wildflowers:await wildflowerSnapshot(db),

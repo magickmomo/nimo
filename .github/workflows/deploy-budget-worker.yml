@@ -31,6 +31,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx wrangler d1 execute nimo-world --remote --file=migrations/037_journal_time_index.sql
+          npx wrangler d1 execute nimo-world --remote --file=migrations/043_garden_highlight.sql
           npx wrangler d1 execute nimo-world --remote --file=migrations/039_social_drafts.sql
           schema="$(npx wrangler d1 execute nimo-world --remote --json --command="PRAGMA table_info(oracle_queries)")"
           if ! jq -e '.[0].success == true and (.[0].results | length > 0)' <<< "$schema" >/dev/null; then
