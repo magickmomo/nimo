@@ -11,7 +11,6 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
-import {meadowGroundColor} from "./three-meadow-palette";
 import "./three-world.css";
 
 const HW = 29;
@@ -258,7 +257,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   // Follow the drawn character, including the interpolated journey and bench pose.
   const focalPoint=project(seated&&nook?nook:current);
   const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
-    zoomIn,zoomOut,canZoomIn,canZoomOut}=useWorldCamera(focalPoint,seated,BASE_WIDTH,BASE_HEIGHT);
+    zoomIn,zoomOut,canZoomIn,canZoomOut,pinchHandlers}=useWorldCamera(
+      focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,
+    );
   useLayoutEffect(()=>{
     if(!inventoryOpen)return;
     const place=()=>{
@@ -302,7 +303,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
+      <svg ref={canvasRef} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -310,7 +311,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </linearGradient>
         </defs>
         <GroundLayer revision={terrainRevision}>
-        <ellipse cx={ORIGIN_X} cy={ORIGIN_Y + (SIZE-1)*HH} rx={SIZE*HW - 10} ry={SIZE*HH - 10} fill="#071a18" opacity=".35"/>
+        <ellipse data-three-flat-shadow="" cx={ORIGIN_X} cy={ORIGIN_Y + (SIZE-1)*HH} rx={SIZE*HW - 10} ry={SIZE*HH - 10} fill="#071a18" opacity=".35"/>
         {tiles.map(tile => {
           const p = project(tile);
           const tileKey = `${tile.x}:${tile.y}`;
@@ -323,7 +324,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             <g key={`tile-${tile.x}-${tile.y}`} transform={`translate(${p.x} ${p.y})`}>
               <polygon points={points}
                 fill={grass}
-                data-three-meadow-color={three.active?meadowGroundColor(tile.x,tile.y):undefined}
+                data-three-tile={three.active?true:undefined}
                 stroke={showGrid ? "#e2d19c" : "none"} strokeWidth={showGrid ? 1 : 0} />
               <path data-three-flat-grass="" d={detail > .5 ? "M-17 0 l4 -3 m17 11 l3 -4 m7 -10 l4 -3" : "M-11 -5 l3 -4 m14 9 l3 -4 m-6 12 l2 -3"}
                 stroke="#648f5d" strokeWidth="1.15" strokeLinecap="round" fill="none" opacity=".52"/>
