@@ -67,6 +67,7 @@ const DEFAULT_OPTIONS: Omit<NormalizedGrassLayerRendererOptions, 'surface'> = {
     lean: 0.08,
   },
   wind: {
+    localSway: false,
     strength: 0.14,
     speed: 1.3,
     frequency: 0.55,
@@ -98,6 +99,7 @@ type GrassUniforms = {
   uWindFrequency: THREE.IUniform<number>
   uWindTurbulence: THREE.IUniform<number>
   uWindLean: THREE.IUniform<number>
+  uLocalSway: THREE.IUniform<boolean>
   uWindDirection: THREE.IUniform<THREE.Vector2>
   uGrassBottom: THREE.IUniform<THREE.Color>
   uGrassTop: THREE.IUniform<THREE.Color>
@@ -143,6 +145,7 @@ function validateOptions(options: NormalizedGrassLayerRendererOptions): void {
   }
   if (!Number.isFinite(blade.lean)) throw new RangeError('Grass blade lean must be finite.')
   const { wind, lighting } = options
+  if (typeof wind.localSway !== 'boolean') throw new RangeError('Local grass sway must be a boolean.')
   if (!finiteNonNegative(wind.strength))
     throw new RangeError('Grass wind strength must be finite and nonnegative.')
   if (!finiteNonNegative(wind.speed))
@@ -376,6 +379,7 @@ export class GrassLayer extends THREE.Group {
       uWindFrequency: { value: 0 },
       uWindTurbulence: { value: 0 },
       uWindLean: { value: 0 },
+      uLocalSway: { value: false },
       uWindDirection: { value: new THREE.Vector2() },
       uGrassBottom: { value: colors.bottom.clone() },
       uGrassTop: { value: colors.top.clone() },
@@ -491,6 +495,7 @@ export class GrassLayer extends THREE.Group {
     this.uniforms.uWindFrequency.value = wind.frequency
     this.uniforms.uWindTurbulence.value = wind.turbulence
     this.uniforms.uWindLean.value = wind.lean
+    this.uniforms.uLocalSway.value = wind.localSway
     this.uniforms.uGrassBottom.value.copy(colors.bottom)
     this.uniforms.uGrassTop.value.copy(colors.top)
     this.uniforms.uBacklightColor.value.copy(colors.backlight)

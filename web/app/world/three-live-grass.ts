@@ -34,7 +34,7 @@ export function makeLiveGrass(compact:boolean){
     coverage:{sample},
     blade:{minWidth:.068,maxWidth:.130,minHeight:.24,maxHeight:.49,lean:.16,segments:3},
     colors:{bottom:GRASS_PALETTE[1],top:GRASS_PALETTE[3],backlight:GRASS_PALETTE[4]},
-    wind:{strength:.21,speed:.83,frequency:.7,turbulence:.085,lean:.10,direction:38},lighting:{backlightStrength:.58},
+    wind:{localSway:true,strength:.106,speed:.92,frequency:.95,turbulence:.24,lean:.045,direction:38},lighting:{backlightStrength:.58},
   });
   return {
     layer,

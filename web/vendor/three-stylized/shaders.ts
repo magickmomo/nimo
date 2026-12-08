@@ -6,6 +6,7 @@ export const grassWindVertexUniforms = /* glsl */ `
   uniform float uWindFrequency;
   uniform float uWindTurbulence;
   uniform float uWindLean;
+  uniform bool uLocalSway;
   uniform vec2 uWindDirection;
 `
 
@@ -24,15 +25,48 @@ export const grassWindVertexTransform = /* glsl */ `
     return sin(dot(position, uWindDirection) * uWindFrequency - uTime * uWindSpeed);
   }
 
+  // Stable local phases: interpolate between nearby clumps and offset every
+  // blade a little, rather than running a wavefront over the whole ground.
+  float grassPhaseHash(vec2 point) {
+    vec2 p = fract(point * vec2(0.1031, 0.11369));
+    p += dot(p, p.yx + 19.19);
+    return fract((p.x + p.y) * p.x);
+  }
+
+  vec2 localGrassWind(vec2 position) {
+    vec2 cellPosition = position * max(uWindFrequency, 0.001);
+    vec2 cell = floor(cellPosition);
+    vec2 f = fract(cellPosition);
+    f = f * f * (3.0 - 2.0 * f);
+    float phase = mix(
+      mix(grassPhaseHash(cell), grassPhaseHash(cell + vec2(1.0, 0.0)), f.x),
+      mix(grassPhaseHash(cell + vec2(0.0, 1.0)), grassPhaseHash(cell + 1.0), f.x),
+      f.y
+    ) * 6.28318;
+    float blade = grassPhaseHash(position * 19.7 + vec2(6.13, 11.74));
+    float time = uTime * uWindSpeed;
+    float gust = sin(time + phase + (blade - 0.5) * 1.35);
+    float leaf = sin(time * (1.54 + blade * 0.42) - phase * 0.5 + blade * 6.28318);
+    vec2 perpendicular = vec2(-uWindDirection.y, uWindDirection.x);
+    return uWindDirection * (uWindLean + (gust * 0.69 + leaf * 0.18) * uWindStrength)
+      + perpendicular * (leaf * uWindStrength * uWindTurbulence);
+  }
+
   vec3 deformGrassBlade(vec3 transformed) {
     mat4 instanceWorldMatrix = modelMatrix * instanceMatrix;
     vec3 baseWorldPosition = (instanceWorldMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     float bladeHeight = uv.y;
-    float primaryWave = meadowWave(baseWorldPosition.xz);
-    vec2 perpendicular = vec2(-uWindDirection.y, uWindDirection.x);
-    float secondaryWave = sin(dot(baseWorldPosition.xz, perpendicular) * uWindFrequency * 1.7 + uTime * uWindSpeed * 0.73) * uWindTurbulence;
+    vec2 wind;
+    if (uLocalSway) {
+      wind = localGrassWind(baseWorldPosition.xz);
+    } else {
+      float primaryWave = meadowWave(baseWorldPosition.xz);
+      vec2 perpendicular = vec2(-uWindDirection.y, uWindDirection.x);
+      float secondaryWave = sin(dot(baseWorldPosition.xz, perpendicular) * uWindFrequency * 1.7 + uTime * uWindSpeed * 0.73) * uWindTurbulence;
+      wind = uWindDirection * ((primaryWave + secondaryWave) * uWindStrength + uWindLean);
+    }
     float tipMask = bladeHeight * bladeHeight;
-    vec3 worldWind = vec3(uWindDirection.x, 0.0, uWindDirection.y) * ((primaryWave + secondaryWave) * uWindStrength + uWindLean);
+    vec3 worldWind = vec3(wind.x, 0.0, wind.y);
 
     // The instance matrix contains a random Y rotation and non-uniform scale.
     // Projecting onto its world axes converts the coherent world wind to blade-local space.
@@ -66,7 +100,7 @@ export const grassVertexShader = /* glsl */ `
     mat4 instanceWorldMatrix = modelMatrix * instanceMatrix;
     vBladeNormal = normalize(inverseTransposeMat3(mat3(instanceWorldMatrix)) * normal);
     vWorldPosition = (instanceWorldMatrix * vec4(transformed, 1.0)).xyz;
-    vMeadowBreeze = meadowWave((instanceWorldMatrix * vec4(0.0,0.0,0.0,1.0)).xz);
+    vMeadowBreeze = uLocalSway ? -1.0 : meadowWave((instanceWorldMatrix * vec4(0.0,0.0,0.0,1.0)).xz);
     vec4 worldPosition = vec4(vWorldPosition, 1.0);
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       #pragma unroll_loop_start

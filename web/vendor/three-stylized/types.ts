@@ -48,6 +48,8 @@ export interface GrassBladeOptions {
 }
 
 export interface GrassWindOptions {
+  /** Stagger small clumps and disable moving highlights across the field. */
+  localSway?: boolean
   strength?: number
   speed?: number
   frequency?: number
@@ -121,6 +123,7 @@ export interface NormalizedGrassBladeOptions {
 }
 
 export interface NormalizedGrassWindOptions {
+  localSway: boolean
   strength: number
   speed: number
   frequency: number
@@ -196,6 +199,7 @@ export interface ReadonlyNormalizedGrassBladeOptions {
 }
 
 export interface ReadonlyNormalizedGrassWindOptions {
+  readonly localSway: boolean
   readonly strength: number
   readonly speed: number
   readonly frequency: number
