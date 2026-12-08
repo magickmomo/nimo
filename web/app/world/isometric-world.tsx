@@ -161,13 +161,16 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory }: {
-  inventory?: ReactNode;
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard }: {
+  inventory?: ReactNode; objectCard?: ReactNode;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
+  const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
+  const stopPress=()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);};
+  useEffect(()=>()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);},[]);
   const canvasRef=useRef<SVGSVGElement>(null);
   const three=useThreeWorld(canvasRef,MAP_PROJECTION);
   const popupRef=useRef<HTMLDivElement>(null);
@@ -341,6 +344,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           }).join(" "):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
+          const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-entity={three.active?sprite.id:undefined}
@@ -348,12 +352,26 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-z={three.active?sprite.y:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
+            data-garden-object={objectTrigger?sprite.id:undefined}
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
             aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
-            onClick={inventoryTrigger||selectable?activate:undefined}
-            onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}}:undefined}
+            onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
+            onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
+            onPointerDown={objectTrigger?e=>{
+              stopPress();press.current=null;
+              if(e.pointerType!=="touch"&&e.pointerType!=="pen")return;
+              const hold={x:e.clientX,y:e.clientY,opened:false,timer:0};
+              hold.timer=window.setTimeout(()=>{hold.opened=true;onSelectObject?.(sprite.id,true);},480);
+              press.current=hold;
+            }:undefined}
+            onPointerMove={objectTrigger?e=>{
+              if(press.current&&Math.hypot(e.clientX-press.current.x,e.clientY-press.current.y)>10)stopPress();
+            }:undefined}
+            onPointerUp={objectTrigger?stopPress:undefined} onPointerCancel={objectTrigger?stopPress:undefined}
+            onPointerLeave={objectTrigger?stopPress:undefined}
+            onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
@@ -368,6 +386,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </g>;
         })}
       </svg>
+        {objectCard}
         {inventoryOpen&&inventory&&<div ref={popupRef} className="nimo-inventory-popup" style={popupPosition} role="region" aria-label="Nimo’s bag">
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
           {inventory}

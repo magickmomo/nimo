@@ -30,7 +30,7 @@ test("experience telemetry is persisted idempotently without touching motivation
   assert.doesNotMatch(evalCode,/updateEmotions/);
 });
 test("experience telemetry remains accessible in the Worker, but not the simplified main dashboard",()=>{
-  const dashboardSources=["page.tsx","use-world-snapshot.ts","world-stage.tsx","world-panel-controls.tsx","world-details-drawer.tsx","world-journal-panel.tsx"]
+  const dashboardSources=["page.tsx","use-world-snapshot.ts","world-stage.tsx","world-panel-controls.tsx","world-object-card.tsx","world-journal-panel.tsx"]
   .map(name=>read("../../web/app/world/"+name)).join("\n");
   const journal=read("../../web/app/world/world-journal-panel.tsx");
   assert.match(routerSource,/path === "\/experience"/);

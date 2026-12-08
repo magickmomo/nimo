@@ -8,16 +8,7 @@ export function useWorldSnapshot() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [initialLoading,setInitialLoading]=useState(true);
-  const [pendingRequests,setPendingRequests]=useState(0);
-  const refreshRequestCount=useCallback(async()=>{
-    try{const response=await fetch("/api/world/requests",{cache:"no-store"});
-      if(!response.ok)return;
-      const data=await response.json() as {pending?:number};
-      setPendingRequests(Math.max(0,Number(data.pending)||0));
-    }catch{/* Notification is best effort; inbox displays fetch errors. */}
-  },[]);
   const [error, setError] = useState("");
-  const [settingRate,setSettingRate]=useState(false);
   const [clock, setClock] = useState(Date.now());
   const fullSnapshotKey=useRef<string|null>(null);
   const lastFullAttempt=useRef(0);
@@ -70,7 +61,6 @@ export function useWorldSnapshot() {
       .then(async response => {
         const body = await response.json() as { authenticated?: boolean };
         setIsOwner(Boolean(body.authenticated));
-        if(body.authenticated)void refreshRequestCount();
       }).catch(() => setIsOwner(false))
       .finally(() => { void refresh(); });
     const refreshOwnerSession = () => {
@@ -78,7 +68,6 @@ export function useWorldSnapshot() {
         .then(async response => {
           const body = await response.json() as { authenticated?: boolean };
           setIsOwner(Boolean(body.authenticated));
-          if (body.authenticated) void refreshRequestCount();
         }).catch(() => setIsOwner(false));
     };
     const refreshOnVisible = () => {
@@ -91,36 +80,15 @@ export function useWorldSnapshot() {
     document.addEventListener("visibilitychange", refreshOnVisible);
     window.addEventListener("focus", refreshOnFocus);
     const liveInterval = window.setInterval(() => { void refreshLive(); }, 10000);
-    const requestInterval=window.setInterval(()=>{
-      if(document.visibilityState==="visible")void refreshRequestCount();
-    },30000);
     // Clock-only updates don't touch Cloudflare at all.
     const clockInterval = window.setInterval(() => setClock(Date.now()), 1000);
     return () => {
       document.removeEventListener("visibilitychange", refreshOnVisible);
       window.removeEventListener("focus", refreshOnFocus);
       window.clearInterval(liveInterval);
-      window.clearInterval(requestInterval);
       window.clearInterval(clockInterval);
     };
-  }, [refresh, refreshLive, refreshRequestCount]);
-  async function changeRate(value:number) {
-    if(settingRate)return;
-    setSettingRate(true);
-    try{
-      const response=await fetch("/api/world/hunger-rate",{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({rate:value}),
-      });
-      const body=await response.json() as {hungerRate?:number;error?:string};
-      if(!response.ok)throw Error(body.error||"Could not update hunger rate");
-      setData(old=>old?{...old,hungerRate:body.hungerRate}:old);
-      setError("");
-    }catch(err){setError(err instanceof Error?err.message:"Unable to update hunger rate");}
-    finally{setSettingRate(false);}
-  }
-
+  }, [refresh, refreshLive]);
   const retry=()=>{setInitialLoading(true);void refresh();};
-  return {data,isOwner,initialLoading,pendingRequests,refreshRequestCount,
-    error,refresh,retry,clock,settingRate,changeRate};
+  return {data,isOwner,initialLoading,error,refresh,retry,clock};
 }

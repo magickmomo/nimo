@@ -21,6 +21,7 @@ export type Snapshot = {
   events: WorldEvent[];
   documents?: { path: string; content: string; revision: number; updated_at: string }[];
   autonomousEnabled?: boolean;
+  manualAutonomousEnabled?:boolean;
   scheduledAsleep?:boolean;
   availableTools?: string[];
   hungerRate?:number;
