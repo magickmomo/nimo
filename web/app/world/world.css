@@ -1791,3 +1791,16 @@ body:has(.world-dashboard) .site-header .garden-renderer-toggle[aria-pressed="tr
   body:has(.world-dashboard) .site-account-nav{gap:5px}
   body:has(.world-dashboard) .site-header .site-owner-link{padding:6px 8px;font-size:13px}
 }
+
+/* Keep the map laid out behind an opaque cover so Three can draw its first frame. */
+.garden-opening-screen{
+  position:fixed;inset:0;z-index:1000;display:grid;align-content:center;justify-items:center;
+  gap:16px;padding:24px;background:#202321;color:#e4e6df;text-align:center;
+}
+.garden-opening-screen h1{font-size:clamp(22px,4vw,32px);margin:0}
+.garden-opening-screen .world-loading-spinner{border-color:#454f47;border-top-color:#a7bc88}
+body:has(.world-dashboard[data-opening="true"]) .site-header,
+.world-dashboard[data-opening="true"]>.world-topbar,
+.world-dashboard[data-opening="true"]>.world-warning,
+.world-dashboard[data-opening="true"]>.world-card{visibility:hidden;pointer-events:none}
+.world-dashboard[data-opening="true"]>.world-layout{opacity:0;pointer-events:none}

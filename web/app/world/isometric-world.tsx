@@ -1,5 +1,6 @@
 "use client";
 
+import {usesThreeRenderer} from "../../lib/garden-renderer";
 import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -164,7 +165,8 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+  onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
@@ -176,6 +178,13 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   useEffect(()=>()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);},[]);
   const canvasRef=useRef<SVGSVGElement>(null);
   const three=useThreeWorld(canvasRef,MAP_PROJECTION);
+  useEffect(()=>{
+    if(!onInitialFrame)return;
+    // A 3D deep link can hydrate as SVG before its client preference is read.
+    if(usesThreeRenderer(window.location.search)&&
+      (!three.active||three.status==="loading"))return;
+    onInitialFrame();
+  },[onInitialFrame,three.active,three.status]);
   const popupRef=useRef<HTMLDivElement>(null);
   const [popupPosition,setPopupPosition]=useState({left:0,top:0});
   useEffect(()=>{

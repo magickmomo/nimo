@@ -2,11 +2,13 @@
 
 import {useCallback,useEffect,useRef,useState} from "react";
 import {shouldRefreshFullSnapshot,snapshotRefreshKey} from "../../lib/world-snapshot-refresh";
+import {readGardenAccount} from "../../lib/garden-account";
 import type {Snapshot} from "./world-snapshot";
 
 export function useWorldSnapshot() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [isOwner, setIsOwner] = useState(false);
+  const [accountReady,setAccountReady]=useState(false);
   const [initialLoading,setInitialLoading]=useState(true);
   const [error, setError] = useState("");
   const [clock, setClock] = useState(Date.now());
@@ -18,7 +20,7 @@ export function useWorldSnapshot() {
     lastFullAttempt.current=Date.now();
     const request=(async()=>{
       try {
-        const res = await fetch("/api/world", { cache: "no-store" });
+        const res = await fetch("/api/world", { cache: "no-store", signal:AbortSignal.timeout(22000) });
         const body = await res.json() as Snapshot & {error?:string};
         if (!res.ok) throw new Error(body.error || "Cannot load world");
         fullSnapshotKey.current=snapshotRefreshKey(body);
@@ -55,21 +57,15 @@ export function useWorldSnapshot() {
   }, [refresh]);
 
   useEffect(() => {
-    // Owner-only controls are merely hidden here; mutation and data APIs
-    // independently enforce authentication on the server.
-    void fetch("/api/world/session", { cache: "no-store" })
-      .then(async response => {
-        const body = await response.json() as { authenticated?: boolean };
-        setIsOwner(Boolean(body.authenticated));
-      }).catch(() => setIsOwner(false))
-      .finally(() => { void refresh(); });
-    const refreshOwnerSession = () => {
-      void fetch("/api/world/session", { cache: "no-store" })
-        .then(async response => {
-          const body = await response.json() as { authenticated?: boolean };
-          setIsOwner(Boolean(body.authenticated));
-        }).catch(() => setIsOwner(false));
+    // Map and account requests can settle in parallel. The server still gates private data.
+    let active=true;
+    const refreshOwnerSession=()=>{
+      void readGardenAccount().then(({session})=>{
+        if(active){setIsOwner(Boolean(session?.authenticated));setAccountReady(true);}
+      });
     };
+    refreshOwnerSession();
+    void refresh();
     const refreshOnVisible = () => {
       if (document.visibilityState === "visible") {
         refreshOwnerSession();
@@ -83,6 +79,7 @@ export function useWorldSnapshot() {
     // Clock-only updates don't touch Cloudflare at all.
     const clockInterval = window.setInterval(() => setClock(Date.now()), 1000);
     return () => {
+      active=false;
       document.removeEventListener("visibilitychange", refreshOnVisible);
       window.removeEventListener("focus", refreshOnFocus);
       window.clearInterval(liveInterval);
@@ -90,5 +87,5 @@ export function useWorldSnapshot() {
     };
   }, [refresh, refreshLive]);
   const retry=()=>{setInitialLoading(true);void refresh();};
-  return {data,isOwner,initialLoading,error,refresh,retry,clock};
+  return {data,isOwner,accountReady,initialLoading,error,refresh,retry,clock};
 }

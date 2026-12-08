@@ -7,8 +7,8 @@ import WorldInventory from "./world-inventory";
 import {worldActivityLabel} from "./world-activity-status";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,isOwner,clock,activityLive}:{
-  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean;
+export default function WorldStage({data,isOwner,clock,activityLive,onMapReady}:{
+  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean; onMapReady:()=>void;
 }) {
   const [selection,setSelection]=useState<{id:string;view:ObjectView}|null>(null);
   const state = data?.world.state;
@@ -56,7 +56,7 @@ export default function WorldStage({data,isOwner,clock,activityLive}:{
         </div>}
       <div className="nimo-game-stage">
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
+          onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
           objectCard={selection&&<WorldObjectCard data={data} selection={selection}
             onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>

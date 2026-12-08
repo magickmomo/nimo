@@ -3,15 +3,14 @@
 import {useEffect, useState} from "react";
 import {usePathname} from "next/navigation";
 import GardenRendererToggle from "./world/garden-renderer-toggle";
+import {readGardenAccount,type GardenSession} from "../lib/garden-account";
 import {signOutOwner} from "../lib/owner-signout";
 
 export const refreshRequestsBadgeEvent="nimo:refresh-requests-badge";
 
-type OwnerSession = {authenticated:boolean; passwordSession:boolean};
-
 export default function AdminSettingsLink() {
   const pathname = usePathname();
-  const [session, setSession] = useState<OwnerSession | null>(null);
+  const [session, setSession] = useState<GardenSession | null>(null);
   const [pendingRequests,setPendingRequests]=useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,8 +21,16 @@ export default function AdminSettingsLink() {
       request?.abort();
       const controller = new AbortController();
       request = controller;
+      if(pathname==="/world"){
+        void readGardenAccount().then(({session,pending})=>{
+          if(controller.signal.aborted)return;
+          setSession(session);
+          setPendingRequests(pending);
+        });
+        return;
+      }
       void fetch("/api/world/session", {cache:"no-store", signal:controller.signal})
-        .then(async response => response.ok ? await response.json() as OwnerSession : null)
+        .then(async response => response.ok ? await response.json() as GardenSession : null)
         .then(result => { if (!controller.signal.aborted) setSession(result); })
         .catch(() => { if (!controller.signal.aborted) setSession(null); });
     }
@@ -35,7 +42,7 @@ export default function AdminSettingsLink() {
       window.removeEventListener("focus", check);
       window.removeEventListener("pageshow", check);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(()=>{
     if(!session?.authenticated||!(pathname==="/world"||pathname.startsWith("/world/settings")))return;
@@ -50,7 +57,7 @@ export default function AdminSettingsLink() {
         .then(result=>{if(!controller.signal.aborted)setPendingRequests(Math.max(0,Number(result?.pending)||0));})
         .catch(()=>{});
     };
-    load();
+    if(pathname!=="/world")load();
     const timer=window.setInterval(load,30_000);
     document.addEventListener("visibilitychange",load);
     window.addEventListener(refreshRequestsBadgeEvent,load);
