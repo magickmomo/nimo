@@ -268,8 +268,8 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
           identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"});
       }
       if(structuredThinking&&call.name==="think"){
-        if(pendingMessage)throw new DecisionFailure("structured_thought_invalid","THINK unavailable during a visitor reply");
-        structuredThought=decisionStage("structured_thought_invalid",()=>validateThought(args,eligibleThoughtEvidence));
+        if(pendingMessage)throw new DecisionFailure("structured_thought_unavailable","THINK unavailable during a visitor reply");
+        structuredThought=validateThought(args,eligibleThoughtEvidence);
       }
       const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
       return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
