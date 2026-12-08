@@ -2,6 +2,7 @@
 
 import {useEffect, useState} from "react";
 import {usePathname} from "next/navigation";
+import GardenRendererToggle from "./world/garden-renderer-toggle";
 import {signOutOwner} from "../lib/owner-signout";
 
 export const refreshRequestsBadgeEvent="nimo:refresh-requests-badge";
@@ -75,7 +76,8 @@ export default function AdminSettingsLink() {
   }
 
   if (!session?.authenticated && pathname === "/login") return null;
-  return <nav className="site-account-nav" aria-label="Account navigation">
+  return <nav className="site-account-nav" aria-label={pathname==="/world"?"Garden and account controls":"Account navigation"}>
+    {pathname==="/world"&&<GardenRendererToggle/>}
     {session?.authenticated ? <>
       <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings{pendingRequests>0&&(pathname==="/world"||pathname.startsWith("/world/settings"))&&
         <span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests>99?"99+":pendingRequests}</span>}</a>

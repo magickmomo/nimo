@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from "react";
+import {useGardenRendererChoice} from "./use-garden-renderer-choice";
 import type {MapProjection} from "./three-world-projection";
 
 type Status="loading"|"ready"|"fallback";
@@ -10,16 +11,13 @@ type Status="loading"|"ready"|"fallback";
 export function useThreeWorld(svg:RefObject<SVGSVGElement|null>,projection:MapProjection){
   const host=useRef<HTMLDivElement>(null);
   const mounted=useRef<{sync():void;dispose():void}|null>(null);
-  const [optedIn,setOptedIn]=useState(false);
-  const [active,setActive]=useState(false);
+  const active=useGardenRendererChoice();
   const [status,setStatus]=useState<Status>("loading");
   useEffect(()=>{
-    if(new URLSearchParams(window.location.search).get("renderer")!=="three")return;
-    setOptedIn(true);
-    setActive(true);
-  },[]);
-  useEffect(()=>{
-    if(!active)return;
+    if(!active){
+      setStatus("loading");
+      return;
+    }
     let cancelled=false;
     void import("./three-world").then(({mountThreeWorld})=>{
       if(cancelled||!host.current||!svg.current)return;
@@ -34,8 +32,5 @@ export function useThreeWorld(svg:RefObject<SVGSVGElement|null>,projection:MapPr
     };
   },[active,projection,svg]);
   useLayoutEffect(()=>{mounted.current?.sync();});
-  return {host,optedIn,active,status,toggle(){
-    setStatus("loading");
-    setActive(value=>!value);
-  }};
+  return {host,active,status};
 }
