@@ -37,18 +37,18 @@ test("seed possession updates prerequisites without bypassing location restricti
 });
 
 
-test("sale payoff covers all offered saleable kinds, compacts shared prices, and excludes supplies",()=>{
+test("shop menu lists only executable, held kinds with counts and exact prices",()=>{
   const garden={inventory:[{id:1,kind:"watering_can",water_units:3}],plots:[],capacity:9,inventoryUsed:8,coins:0};
   const food={inventory:[{fruit:"amber"}],trees:[],capacity:9};
   const vending={inspected:true,coins:0,items:[]};
   const get=(menu,known)=>buildCapabilityCatalogue(menu,garden,food,vending,known).find(row=>row.action==="sell_item");
-  const offered={...menu,tools:["sell_item"],saleItems:["amber","wildflower","wildflower","flower_seed"]};
+  const offered={...menu,tools:["sell_item"],saleItems:["crop","amber","wildflower","flower_seed","tomato"],saleCounts:new Map([["crop",2],["amber",1],["wildflower",4],["flower_seed",1]])};
   assert.deepEqual(get(offered,[]),{
     action:"sell_item",availableNow:true,purpose:"Sell carried saleable items for coins",
-    requirements:["At store_001, per item: amber/wildflower = +1 coin, +1 bag slot (2 free after)"],
+    requirements:["Shop (coins each): crop ×2 at 3; amber ×1 at 1; wildflower ×4 at 1"],
   });
   const away={...menu,heldFlowerKinds:["wildflower","flower_seed"]};
-  assert.deepEqual(get(away,["store_001"]).requirements,get(offered,[]).requirements);
+  assert.deepEqual(get(away,["store_001"]).requirements,["At store_001, per item: amber/wildflower = +1 coin, +1 bag slot (2 free after)"]);
   assert.equal(get(away,["store_001"]).availableNow,false);
   assert.deepEqual(get(away,[]).requirements,["Find the general store"]);
 });

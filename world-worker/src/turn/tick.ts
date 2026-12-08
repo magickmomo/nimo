@@ -157,6 +157,7 @@ export async function tick(env: Env, experiment = false) {
   const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
+  const saleCounts=new Map<string,number>();
   let saleQuote:WorldState["saleQuote"];
   if(nearObject(position,"well_001")){
     if(!hasCan)gardenTools.push("take_can");
@@ -175,10 +176,11 @@ export async function tick(env: Env, experiment = false) {
       ...wildflowers.inventory.map(i=>i.kind)
     ] as ItemKind[];
     saleItems.push(...saleableCarriedItems(carried));
+    for(const kind of carried)saleCounts.set(kind,(saleCounts.get(kind)??0)+1);
     // Only the next completed decision may confirm; recheck its stock and location.
     const pendingSale=state.saleQuote;
     if(pendingSale&&saleItems.includes(pendingSale.item)){
-      const max=Math.min(pendingSale.max,carried.filter(item=>item===pendingSale.item).length);
+      const max=Math.min(pendingSale.max,saleCounts.get(pendingSale.item)??0);
       saleQuote={...pendingSale,max};
       gardenTools.push("confirm_sale","cancel_sale");
     } else if(saleItems.length)gardenTools.push("sell_item");
@@ -205,7 +207,7 @@ export async function tick(env: Env, experiment = false) {
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
   const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleCounts,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},

@@ -15,7 +15,7 @@ export type Capability = {
 };
 
 /** One compact row for the carried items the shop buys, using the same
- * registry as transaction execution. Group identical effects to save space. */
+ * registry as transaction execution. Away from the shop, group identical effects. */
 function shopSaleHint(kinds:readonly string[],freeSlots:number):string|null {
   const groups=new Map<string,string[]>();
   for(const kind of new Set(kinds.filter(isSaleableItem))){
@@ -24,6 +24,14 @@ function shopSaleHint(kinds:readonly string[],freeSlots:number):string|null {
     groups.set(effect,[...(groups.get(effect)??[]),kind]);
   }
   return groups.size ? "At store_001, per item: "+[...groups].map(([effect,items])=>items.join("/")+" = "+effect).join("; ") : null;
+}
+
+function shopInventory(menu:ActionMenu):string|null {
+  const rows=menu.saleItems.filter(isSaleableItem).flatMap(kind=>{
+    const held=menu.saleCounts?.get(kind)??0;
+    return held>0 ? [`${kind} ×${held} at ${itemDefinition(kind).saleValue}`] : [];
+  });
+  return rows.length ? "Shop (coins each): "+rows.join("; ") : null;
 }
 
 export function buildCapabilityCatalogue(
@@ -41,9 +49,9 @@ export function buildCapabilityCatalogue(
   const canSellHere=menu.tools.includes("sell_item");
   const carriedKinds=[...supplies.map(i=>i.kind),...food.inventory.map(i=>i.fruit),...(menu.heldFlowerKinds??[])];
   const quote=menu.saleQuote;
-  const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max} or cancel. ${quote.price} coin(s) each.`:(canSellHere||known.has("store_001"))
-    ? shopSaleHint(canSellHere?menu.saleItems:carriedKinds,garden.capacity-garden.inventoryUsed)
-    : null;
+  const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max} or cancel. ${quote.price} coin(s) each.`:canSellHere
+    ? shopInventory(menu)
+    : known.has("store_001")?shopSaleHint(carriedKinds,garden.capacity-garden.inventoryUsed):null;
   const room = garden.inventoryUsed < garden.capacity;
 
   const items = [
