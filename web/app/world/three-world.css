@@ -19,3 +19,6 @@
 
 /* Map gestures stay on the drawing; page controls keep native touch behaviour. */
 .nimo-map-canvas{touch-action:none}
+
+[data-three-model-hit]{display:none}
+.nimo-map[data-world-renderer="ready"] [data-three-model-hit]{display:inline}

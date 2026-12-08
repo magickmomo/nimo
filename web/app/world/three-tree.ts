@@ -5,10 +5,28 @@ import {
 
 export const PROTOTYPE_TREE_ID = "tree_005";
 
-export function makePrototypeTree() {
+const FRUIT_PALETTES={
+  amber:[0xe89726,0xf4ad38,0xe28a1c],
+  blue:[0x3384e0,0x4a98ee,0x3075d5],
+  red:[0xd44048,0xe75657,0xc7333b],
+} as const;
+
+export type TreeFruit=keyof typeof FRUIT_PALETTES;
+
+export function makeFruitTree(id:string,fruitKind:TreeFruit) {
   const group=new Group();
-  group.name=PROTOTYPE_TREE_ID;
-  group.userData.kind="prototype-tree-mesh";
+  group.name=id;
+  group.userData.kind="fruit-tree-mesh";
+  group.userData.fruit=fruitKind;
+  const seed=[...id].reduce((sum,char)=>(Math.imul(31,sum)+char.charCodeAt(0))>>>0,0);
+  // Keep the blue prototype silhouette intact; vary its neighbours subtly within one tile.
+  const height=id===PROTOTYPE_TREE_ID?1:.95+(seed%9)*.0125;
+  const sway=id===PROTOTYPE_TREE_ID?0:(seed%5-2)*.018;
+  const place=(mesh:Mesh,x:number,y:number,z:number)=>{
+    mesh.position.set(x+sway*y,y*height,z);
+    mesh.scale.y*=height;
+    group.add(mesh);
+  };
   const earth=new MeshBasicMaterial({color:0x142d22,opacity:.31,transparent:true,depthWrite:false});
   const selection=new MeshBasicMaterial({color:0xf1d58b,transparent:true,depthWrite:false});
   const shadow=new Mesh(new CircleGeometry(.59,24),earth);
@@ -25,13 +43,11 @@ export function makePrototypeTree() {
 
   const bark=new MeshLambertMaterial({color:0x77543a,flatShading:true,transparent:true});
   const trunk=new Mesh(new CylinderGeometry(.087,.135,1.04,7),bark);
-  trunk.position.y=.52;
-  group.add(trunk);
+  place(trunk,0,.52,0);
   for(const direction of [-1,1]){
     const branch=new Mesh(new CylinderGeometry(.036,.061,.53,6),bark);
-    branch.position.set(direction*.15,.80,direction*.04);
     branch.rotation.z=direction*-.68;
-    group.add(branch);
+    place(branch,direction*.15,.80,direction*.04);
   }
 
   const leaves=[
@@ -44,31 +60,28 @@ export function makePrototypeTree() {
   for(const leaf of leaves){
     const canopy=new Mesh(new IcosahedronGeometry(leaf.r,1),
       new MeshLambertMaterial({color:leaf.color,flatShading:true,transparent:true}));
-    canopy.position.set(leaf.x,leaf.y,leaf.z);
     canopy.rotation.set(.18,leaf.x*4,.11);
     canopy.scale.set(1,1.08,.92);
-    group.add(canopy);
+    place(canopy,leaf.x,leaf.y,leaf.z);
   }
-  // These are a visual marker for the tree, not an inventory/stock display.
+  // These identify the fruit variety, not the changing harvestable stock.
   const fruits=[
-    {x:-.13,y:1.32,z:.49,r:.105,tall:1.20,lean:-.24,color:0x3384e0},
-    {x:.185,y:1.73,z:.305,r:.082,tall:1.10,lean:.18,color:0x4a98ee},
-    {x:.53,y:1.53,z:.035,r:.122,tall:1.13,lean:.30,color:0x3075d5},
+    {x:-.13,y:1.32,z:.49,r:.105,tall:1.20,lean:-.24},
+    {x:.185,y:1.73,z:.305,r:.082,tall:1.10,lean:.18},
+    {x:.53,y:1.53,z:.035,r:.122,tall:1.13,lean:.30},
   ];
-  for (const {x,y,z,r,tall,lean,color} of fruits) {
-    const material=new MeshLambertMaterial({color,transparent:true});
+  for (const [index,{x,y,z,r,tall,lean}] of fruits.entries()) {
+    const material=new MeshLambertMaterial({color:FRUIT_PALETTES[fruitKind][index],transparent:true});
     const fruit=new Mesh(new SphereGeometry(r,14,10),material);
-    fruit.name="decorative-blue-fruit";
-    fruit.position.set(x,y,z);
+    fruit.name=`decorative-${fruitKind}-fruit`;
     fruit.scale.set(1,tall,.94);
     fruit.rotation.z=lean;
-    group.add(fruit);
+    place(fruit,x,y,z);
 
     const stemLength=r*.95;
     const stem=new Mesh(new CylinderGeometry(.011,.013,stemLength,5),bark);
-    stem.position.set(x-lean*.04,y+r*tall+stemLength*.25,z-.023);
     stem.rotation.set(-.34,0,lean);
-    group.add(stem);
+    place(stem,x-lean*.04,y+r*tall+stemLength*.25,z-.023);
   }
   return {
     object:group,
@@ -81,4 +94,8 @@ export function makePrototypeTree() {
       materials.forEach(material=>material.dispose());
     },
   };
+}
+
+export function makePrototypeTree() {
+  return makeFruitTree(PROTOTYPE_TREE_ID,"blue");
 }

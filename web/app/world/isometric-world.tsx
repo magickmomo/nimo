@@ -11,6 +11,7 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
+import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,benchCenter,gardenTreeFruit} from "./three-garden-placement";
 import "./three-world.css";
 
 const HW = 29;
@@ -40,7 +41,7 @@ function GardenNook({withNimo=false}:{withNimo?:boolean}) {
   <path d="M-18 -18 H18 M-20 -6 H20" stroke="#d3aa76" strokeWidth="1.5"/>
   <rect x="-24" y="-7" width="48" height="6" rx="2" fill="#bb905e" stroke="#71553e" strokeWidth="1.5"/>
   <path d="M-17 0 V7 M17 0 V7" stroke="#71553e" strokeWidth="3" strokeLinecap="round"/>
-  {withNimo&&<g transform="translate(0 -10)"><SeatedCharacter/></g>}
+  {withNimo&&<g data-three-seated="" transform="translate(0 -10)"><SeatedCharacter/></g>}
  </g>;
 }
 function Scenery({ kind, stage, crop, oracleActive=false }: { kind: ObjectKind; stage?:string; crop?:AllotmentCrop; oracleActive?:boolean }) {
@@ -164,12 +165,12 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
+  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
@@ -255,7 +256,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const route=journey?.path??[];
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
-  const focalPoint=project(seated&&nook?nook:current);
+  const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
+  const focalPoint=project(benchFocus?{x:benchFocus.x,y:benchFocus.z}:seated&&nook?nook:current);
   const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
     zoomIn,zoomOut,canZoomIn,canZoomOut,pinchHandlers}=useWorldCamera(
       focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,
@@ -357,11 +359,18 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             const point=project({x:shopPlacement.x+x,y:shopPlacement.z+z});
             return `${point.x-p.x},${point.y-p.y-2}`;
           }).join(" "):null;
+          const bench=three.active&&sprite.id===BENCH_ID?benchCenter(sprite.x,sprite.y):null;
+          const benchHit=bench?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
+            const point=project({x:bench.x+x*BENCH_WIDTH/2,y:bench.z+z*BENCH_DEPTH/2});
+            return `${point.x-p.x},${point.y-p.y-8}`;
+          }).join(" "):null;
+          const fruit=three.active&&sprite.kind==="tree"?gardenTreeFruit(sprite.id,fruitTrees.find(t=>t.id===sprite.id)?.seen_fruit):undefined;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
+            data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
             data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
@@ -398,9 +407,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
                 <path d="M-5 -11 L-1 -16 L4 -17 L7 -12 L4 -9 L-3 -9Z" fill="#c7b685" stroke="#686954"/>
               </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
+              {fruit&&<ellipse data-three-model-hit aria-hidden="true" cx="0" cy="-47" rx="29" ry="29" fill="transparent"/>}
+              {benchHit&&<polygon data-three-model-hit aria-hidden="true" points={benchHit} stroke="transparent" strokeWidth="18" fill="transparent"/>}
               {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"
-                transform={`translate(${shopCentre.x-p.x} ${shopCentre.y-p.y-2})`}
+                transform={`translate(${shopCentre.x-p.x} ${shopCentre.y-p.y-2}) scale(1.5)`}
                 d="M-52 -6 L-42 -57 L-20 -84 L1 -98 L36 -79 L54 -37 L53 -2 L14 24 L-20 20Z"/>}
               <title>{`View details for ${sprite.id}`}</title>
             </>}

@@ -3,7 +3,9 @@ import {
   Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
-import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
+import {makeFruitTree} from "./three-tree";
+import {makeGardenWell,makeGardenBench} from "./three-garden-props";
+import {BENCH_ID,WELL_ID,benchCenter} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {makeLiveGrass} from "./three-live-grass";
@@ -76,9 +78,10 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   grassScene.add(grass.layer);
   let inView=true;
   let lastWindFrame=0;
-  const tree=makePrototypeTree();
-  tree.object.visible=false;
-  scene.add(tree.object);
+  const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
+  const well=makeGardenWell(),bench=makeGardenBench();
+  const furnishings=new Map([[WELL_ID,well],[BENCH_ID,bench]]);
+  furnishings.forEach(({object})=>{object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
   shopFooting.object.visible=false;
   scene.add(shopFooting.object);
@@ -235,25 +238,46 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       })));
       canvas.dataset.grassBlades=String(grass.layer.bladeCount);
       const seen=new Set<string>();
-      tree.object.visible=false;
+      trees.forEach(({model})=>{model.object.visible=false;});
+      furnishings.forEach(({object})=>{object.visible=false;});
       if(shop)shop.visible=false;
       shopFooting.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
-        const {threeEntity:id,threeX,threeZ}=node.dataset;
+        const {threeEntity:id,threeX,threeZ,threeFruit:fruit}=node.dataset;
         if (!id) return;
-        if (id===PROTOTYPE_TREE_ID) {
-          tree.object.position.set(Number(threeX),0,Number(threeZ));
-          tree.object.visible=true;
-          tree.select(node.dataset.threeSelected==="true");
-          // Keep mixed sprites and meshes in the same SVG painter order.
-          tree.object.children.forEach(mesh=>{mesh.renderOrder=order+1;});
+        const x=Number(threeX),z=Number(threeZ),drawOrder=order*2+1;
+        let art:SVGGElement=node;
+        let anchor={x,y:0,z};
+        if(fruit==="amber"||fruit==="blue"||fruit==="red"){
+          let tree=trees.get(id);
+          if(tree?.fruit!==fruit){
+            if(tree){scene.remove(tree.model.object);tree.model.dispose();}
+            tree={fruit,model:makeFruitTree(id,fruit)};
+            trees.set(id,tree);scene.add(tree.model.object);
+          }
+          tree.model.object.position.set(x,0,z);
+          tree.model.object.visible=true;
+          tree.model.select(node.dataset.threeSelected==="true");
+          orderShop(tree.model.object,drawOrder);
           return;
+        }
+        const furnishing=furnishings.get(id);
+        if(furnishing){
+          const center=id===BENCH_ID?benchCenter(x,z):{x,z};
+          furnishing.object.position.set(center.x,0,center.z);
+          furnishing.object.visible=true;
+          furnishing.select(node.dataset.threeSelected==="true");
+          orderShop(furnishing.object,drawOrder);
+          const seated=node.querySelector<SVGGElement>("[data-three-seated]");
+          if(!seated)return;
+          art=seated;
+          anchor={x:center.x,y:.25,z:center.z+.11};
         }
         if(id===SHOP_ID&&shop){
           const center=shopDisplayCenter(Number(threeX),Number(threeZ));
           shop.position.set(center.x,0,center.z);
           shop.visible=true;
-          orderShop(shop,order+1);
+          orderShop(shop,drawOrder);
           shopFooting.object.position.set(center.x,0,center.z);
           shopFooting.object.visible=true;
           shopFooting.select(node.dataset.threeSelected==="true");
@@ -270,11 +294,11 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           entities.set(id,asset);
         }
         const sprite=asset.object;
-        sprite.position.set(Number(threeX),0,Number(threeZ));
-        sprite.renderOrder=order+1;
-        const key=node.innerHTML;
+        sprite.position.set(anchor.x,anchor.y,anchor.z);
+        sprite.renderOrder=drawOrder+1;
+        const key=art.innerHTML;
         if (key===asset.key) return;
-        const bounds=node.getBBox();
+        const bounds=art.getBBox();
         const pad=8;
         const frame={x:bounds.x-pad,y:bounds.y-pad,width:bounds.width+2*pad,height:bounds.height+2*pad};
         updateLayer(asset,key,()=>key,frame,texture=>{
@@ -285,6 +309,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           sprite.visible=true;
         });
       });
+      canvas.dataset.fruitTrees=[...trees].filter(([,t])=>t.model.object.visible)
+        .map(([id,t])=>id+":"+t.fruit).sort().join(",");
+      canvas.dataset.gardenProps=[...furnishings].filter(([,p])=>p.object.visible).map(([id])=>id).join(",");
       for(const [id,asset] of entities){
         if(seen.has(id))continue;
         asset.generation++;
@@ -315,7 +342,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         asset.texture?.dispose();
         asset.object.material.dispose();
       }
-      tree.dispose();
+      trees.forEach(({model})=>model.dispose());
+      furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
       shopFooting.dispose();
       ground.texture?.dispose();

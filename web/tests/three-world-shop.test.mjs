@@ -15,22 +15,24 @@ test("Three.js uses the unchanged World 005 shop model at the existing store",()
 });
 
 
-test("the enlarged shop stays centred on the visual three-by-two footprint",async()=>{
+test("the enlarged shop stays centred on the visual five-by-three footprint",async()=>{
   const placement=readFileSync(new URL("../app/world/three-shop-placement.ts",import.meta.url),"utf8");
   const compiled=ts.transpileModule(placement,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
   const {SHOP_ID,SHOP_DISPLAY_WIDTH,SHOP_DISPLAY_DEPTH,SHOP_DISPLAY_HEIGHT,shopDisplayCenter,shopDisplayCorners,shopDisplayScale}=
     await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
   assert.equal(SHOP_ID,"store_001");
-  assert.equal(SHOP_DISPLAY_WIDTH,2.92);
-  assert.equal(SHOP_DISPLAY_DEPTH,1.92);
-  assert.equal(SHOP_DISPLAY_HEIGHT,3.10);
-  assert.deepEqual(shopDisplayCenter(11,4),{x:12,z:3.5});
+  assert.equal(SHOP_DISPLAY_WIDTH,4.92);
+  assert.equal(SHOP_DISPLAY_DEPTH,2.92);
+  assert.equal(SHOP_DISPLAY_HEIGHT,4.65);
+  assert.deepEqual(shopDisplayCenter(11,4),{x:13,z:3});
   const corners=shopDisplayCorners();
-  assert.deepEqual(corners,[{x:-1.46,z:-.96},{x:1.46,z:-.96},{x:1.46,z:.96},{x:-1.46,z:.96}]);
+  assert.deepEqual(corners,[{x:-2.46,z:-1.46},{x:2.46,z:-1.46},{x:2.46,z:1.46},{x:-2.46,z:1.46}]);
   const dimensions={x:.7975,y:.9479,z:.9913};
   const scale=shopDisplayScale(dimensions);
-  assert.ok(dimensions.x*scale<=1.92 && dimensions.z*scale<=2.92);
-  assert.ok(dimensions.z*scale>2.3,"Shop mesh widens while keeping its proportions");
+  assert.ok(dimensions.x*scale<=2.92 && dimensions.z*scale<=4.92);
+  assert.ok(dimensions.z*scale>3.5,"Shop mesh widens while keeping its proportions");
   const layout=readFileSync(new URL("../../shared/world-model/live-garden-layout.ts",import.meta.url),"utf8");
-  for(const [x,y] of [[11,3],[12,3],[13,3],[12,4],[13,4]])assert.doesNotMatch(layout,new RegExp(`x:${x},y:${y},`));
+  assert.match(layout,/id:"store_001",x:11,y:4/);
+  assert.doesNotMatch(layout,/footprints:[^\n]*store_001/);
+  assert.ok(shopDisplayCenter(11,4).x+corners[1].x<=15.5);
 });

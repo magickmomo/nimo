@@ -10,7 +10,7 @@ export function orderShop(shop:Group,order:number){
   shop.traverse(child=>{if(child instanceof Mesh)child.renderOrder=order;});
 }
 
-// Preserve the model's aspect ratio in the three-by-two display footprint. Match World 005's
+// Preserve the model's aspect ratio in the five-by-three display footprint. Match World 005's
 // orientation and its diffuse treatment of the original textured material.
 export async function loadThreeShop(){
   const {scene}=await new GLTFLoader().loadAsync(SHOP_ASSET);
