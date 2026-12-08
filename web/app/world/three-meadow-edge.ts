@@ -4,14 +4,13 @@ import type {MapProjection} from "./three-world-projection";
 export const MEADOW_TEXTURE_BLEED=108;
 const center=(WORLD_SIZE-1)/2;
 
-/** Signed distance to a rounded, slightly uneven meadow, in world tiles. */
+/** Signed distance to a rounded meadow, in world tiles. */
 export function meadowEdgeDistance(x:number,z:number){
-  const radius=1.85;
+  const radius=1.6;
   const half=WORLD_SIZE/2+.74;
   const dx=Math.abs(x-center)-half+radius;
   const dz=Math.abs(z-center)-half+radius;
-  const rounded=Math.hypot(Math.max(dx,0),Math.max(dz,0))+Math.min(Math.max(dx,dz),0)-radius;
-  return rounded+.22*Math.sin(x*1.23+z*.78)+.15*Math.cos(x*.71-z*1.46);
+  return Math.hypot(Math.max(dx,0),Math.max(dz,0))+Math.min(Math.max(dx,dz),0)-radius;
 }
 
 export function meadowEdgeCoverage(x:number,z:number){
@@ -40,12 +39,12 @@ export function meadowBackdrop(map:MapProjection){
       <stop stop-color="#719a53"/><stop offset=".48" stop-color="#89ad60"/><stop offset="1" stop-color="#658e51"/>
     </linearGradient>
     <filter id="three-meadow-haze" x="-20%" y="-30%" width="140%" height="160%">
-      <feGaussianBlur stdDeviation="13"/>
+      <feGaussianBlur stdDeviation="9"/>
     </filter>
     <filter id="three-meadow-feather" x="-20%" y="-30%" width="140%" height="160%">
-      <feGaussianBlur stdDeviation="7"/>
+      <feGaussianBlur stdDeviation="4.5"/>
     </filter>
   </defs>
-  <polygon points="${meadowOutline(map,.88)}" fill="#4d7351" opacity=".36" filter="url(#three-meadow-haze)"/>
+  <polygon points="${meadowOutline(map,.55)}" fill="#4d7351" opacity=".20" filter="url(#three-meadow-haze)"/>
   <polygon points="${meadowOutline(map,.10)}" fill="url(#three-meadow-floor)" filter="url(#three-meadow-feather)"/>`;
 }
