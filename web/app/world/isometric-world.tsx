@@ -134,11 +134,11 @@ function Wildflowers({blooms}:{blooms:number}) {
 }
 
 function HelmetSprite(){
- return <g aria-hidden="true" fill="#d99c47" stroke="#92603f" strokeWidth="1.2">
-  <path d="M-14 -32 Q-13 -44 0 -44 Q13 -44 14 -32 Z"/>
-  <rect x="-16" y="-33" width="32" height="3.5" rx="1.7"/>
-  <circle cy="-36" r="4.1" fill="#534762" stroke="#92603f"/>
-  <circle cy="-36" r="2.65" fill="#fff1bd" stroke="none"/>
+ return <g aria-hidden="true" fill="#83a891" stroke="#536d5c" strokeWidth="1.2">
+  <path d="M-12 -36 Q-11 -47 0 -47 Q11 -47 12 -36 Z"/>
+  <rect x="-14" y="-38" width="28" height="3.5" rx="1.7" fill="#8d6445" stroke="#6c573d"/>
+  <circle cy="-40" r="3.8" fill="#b68b50" stroke="#7f5b36"/>
+  <circle cy="-40" r="2.35" fill="#fff1bd" stroke="none"/>
  </g>;
 }
 

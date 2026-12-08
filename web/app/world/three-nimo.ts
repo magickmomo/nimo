@@ -2,13 +2,14 @@ import {CircleGeometry, Group, Mesh, MeshBasicMaterial, type DataTexture} from "
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
+import {loadMiningHelmet} from "./three-mining-helmet";
 
 const ASSET="/models/world-005/nimo.glb?v=mining-helmet";
 const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
 // the gait phase, and the renderer's existing wind frames supply idle time.
-export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
+export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requestDraw:()=>void){
   const {scene}=await new GLTFLoader().loadAsync(ASSET);
   if(isDisposed()){disposeThreeShop(scene);return;}
   const shell=scene.getObjectByName("Shell");
@@ -47,7 +48,27 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
   oracleGlow.visible=false;
   object.add(shadow,oracleGlow);
   object.visible=false;
-  let walking=false;
+  let walking=false,wearsHelmet=false,helmetLoading=false,disposed=false;
+  let mintHelmet:Group|undefined;
+  let modelOrder=0;
+
+  const showHelmet=(equipped:boolean)=>{
+    wearsHelmet=equipped;
+    helmet.visible=equipped&&!mintHelmet;
+    if(mintHelmet){mintHelmet.visible=equipped;return;}
+    if(!equipped||helmetLoading)return;
+    helmetLoading=true;
+    void loadMiningHelmet().then(model=>{
+      if(disposed||isDisposed()){disposeThreeShop(model);return;}
+      illustrateGardenProp(model,ramp);
+      shell.add(model);
+      orderShop(model,modelOrder);
+      mintHelmet=model;
+      showHelmet(wearsHelmet);
+      requestDraw();
+    }).catch(()=>{/* The built-in helmet stays visible if the download fails. */});
+  };
+
   let stride=0,bob=0;
 
   const pose=(time:number,still:boolean)=>{
@@ -72,11 +93,13 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
       // from the fixed isometric camera, even at the normal overview zoom.
       pivot.rotation.y=FRONT+(walking?heading*.51:0);
       oracleGlow.visible=glow;
-      helmet.visible=wearsHelmet;
+      modelOrder=order;
+      showHelmet(wearsHelmet);
       orderShop(pivot,order);
       object.visible=true;
     },
     dispose(){
+      disposed=true;
       disposeThreeShop(pivot);
       shadow.geometry.dispose();
       shadow.material.dispose();

@@ -147,7 +147,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
 
   let nimo:Awaited<ReturnType<typeof loadThreeNimo>>;
   canvas.dataset.nimoModel="sprite";
-  void loadThreeNimo(toneRamp,()=>stopped||failed).then(model=>{
+  void loadThreeNimo(toneRamp,()=>stopped||failed,queueDraw).then(model=>{
     if(!model)return;
     if(stopped||failed){model.dispose();return;}
     nimo=model;
