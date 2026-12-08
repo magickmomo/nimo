@@ -5,8 +5,9 @@ import WorldMessagesPanel from "./world-messages-panel";
 import WorldProjectsPanel from "./world-projects-panel";
 import WorldOraclePanel from "./world-oracle-panel";
 
-export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOpen,toggleSidebar,toggleMobilePanel,children}:{
+export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOpen,opening,onReady,toggleSidebar,toggleMobilePanel,children}:{
   isOwner:boolean; sidebarVisible:boolean; mobilePanelOpen:boolean;
+  opening:boolean; onReady:()=>void;
   toggleSidebar:()=>void; toggleMobilePanel:()=>void; children:ReactNode;
 }) {
   const [messagesOpen,setMessagesOpen]=useState(false);
@@ -17,10 +18,10 @@ export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOp
   const closeMessages=useCallback(()=>setMessagesOpen(false),[]);
   const closeProjects=useCallback(()=>setProjectsOpen(false),[]);
   const closeOracle=useCallback(()=>setOracleOpen(false),[]);
-  const refreshOracleQuota=useCallback(async()=>{
-    if(document.visibilityState!=="visible")return;
+  const refreshOracleQuota=useCallback(async (first=false)=>{
+    if(!first&&document.visibilityState!=="visible")return;
     try{
-      const response=await fetch("/api/world/oracle/quota",{cache:"no-store"});
+      const response=await fetch("/api/world/oracle/quota",{cache:"no-store",signal:AbortSignal.timeout(7000)});
       if(!response.ok)throw Error("Quota unavailable");
       const body=await response.json() as {remaining:number;limit:number};
       if(!Number.isFinite(body.remaining)||body.limit!==3)throw Error("Invalid quota");
@@ -28,14 +29,14 @@ export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOp
     }catch{setOracleQuota(null);}
   },[]);
   useEffect(()=>{
-    void refreshOracleQuota();
+    void refreshOracleQuota(true).finally(onReady);
     const timer=window.setInterval(()=>{void refreshOracleQuota();},5*60_000);
     const onVisible=()=>{if(document.visibilityState==="visible")void refreshOracleQuota();};
     document.addEventListener("visibilitychange",onVisible);
     return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
-  },[refreshOracleQuota]);
+  },[refreshOracleQuota,onReady]);
   return <>
-      <div className="world-topbar">
+      <div className="world-topbar" inert={opening}>
         {isOwner&&<button type="button" className="world-messages-link" onClick={()=>setMessagesOpen(true)}>Messages</button>}
         <button type="button" className="world-messages-link" onClick={()=>setProjectsOpen(true)}>Projects</button>
         <a className="world-messages-link" href="/artworks">Artworks</a>

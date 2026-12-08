@@ -31,6 +31,7 @@ export function useWorldJournal(isOwner:boolean) {
   const [journalCursor,setJournalCursor]=useState<number|null>(null);
   const [journalUntil,setJournalUntil]=useState<string|null>(null);
   const [journalHasMore,setJournalHasMore]=useState(false);
+  const [firstPageReady,setFirstPageReady]=useState(false);
   const [journalLoading,setJournalLoading]=useState(false);
   const [journalError,setJournalError]=useState("");
   const [experiment,setExperiment]=useState<ExperimentStatus|null>(null);
@@ -47,7 +48,7 @@ export function useWorldJournal(isOwner:boolean) {
       params.set("until",journalUntil);
     }
     try{
-      const response=await fetch("/api/world/journal?"+params.toString(),{cache:"no-store"});
+      const response=await fetch("/api/world/journal?"+params.toString(),{cache:"no-store",signal:AbortSignal.timeout(7000)});
       const body=await response.json() as Partial<JournalResult>&{error?:string};
       if(!response.ok)throw Error(body.error||"Could not load journal");
       if(requestId!==journalRequest.current)return;
@@ -59,7 +60,7 @@ export function useWorldJournal(isOwner:boolean) {
     }catch(err){
       if(requestId===journalRequest.current)setJournalError(err instanceof Error?err.message:"Could not load journal");
     }finally{
-      if(requestId===journalRequest.current)setJournalLoading(false);
+      if(requestId===journalRequest.current){setJournalLoading(false);setFirstPageReady(true);}
     }
   }
 
@@ -155,7 +156,7 @@ export function useWorldJournal(isOwner:boolean) {
     // The session cookie is set in the completed sign-in response.
     await exportWorld(pendingExportPath);
   }
-  return {archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,journalLoading,journalError,
+  return {firstPageReady,archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,journalLoading,journalError,
     journalHasMore,loadJournal,experiment,experimentError,exporting,exportLoginRequired,exportToken,
     setExportToken,exportError,exportWorld,signInForExport};
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import {useState} from "react";
+import {useCallback,useEffect,useState} from "react";
 import "./world.css";
 import "./world-artworks.css";
 import WorldStage from "./world-stage";
@@ -9,13 +9,26 @@ import WorldPanelControls from "./world-panel-controls";
 import {useWorldSnapshot} from "./use-world-snapshot";
 
 export default function World() {
-  const {data,isOwner,initialLoading,error,refresh,retry,clock}=useWorldSnapshot();
+  const {data,isOwner,accountReady,initialLoading,error,refresh,retry,clock}=useWorldSnapshot();
   const journal=useWorldJournal(isOwner);
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
+  const [controlsReady,setControlsReady]=useState(false);
+  const [mapReady,setMapReady]=useState(false);
+  const [opened,setOpened]=useState(false);
+  const onControlsReady=useCallback(()=>setControlsReady(true),[]);
+  const onMapReady=useCallback(()=>setMapReady(true),[]);
+  const settled=!initialLoading&&accountReady&&controlsReady&&(!data||(mapReady&&journal.firstPageReady));
+  const opening=!opened&&!settled;
+  useEffect(()=>{if(settled)setOpened(true);},[settled]);
+  function retryOpening(){setOpened(false);setMapReady(false);retry();}
   return (
-    <div className="world-page world-dashboard">
-      <WorldPanelControls isOwner={isOwner} sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
+    <div className="world-page world-dashboard" data-opening={opening}>
+      {opening&&<section className="garden-opening-screen" role="status" aria-live="polite">
+        <span className="world-loading-spinner" aria-hidden="true"/>
+        <h1>Loading Nimo’s Garden…</h1>
+      </section>}
+      <WorldPanelControls isOwner={isOwner} opening={opening} onReady={onControlsReady} sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
         toggleSidebar={()=>setSidebarVisible(value=>!value)} toggleMobilePanel={()=>setMobilePanelOpen(value=>!value)}>
         {error && <div className="world-warning" role="status">{error}</div>}
         {data?.offline && <div className="world-warning world-offline-warning" role="status">
@@ -24,13 +37,11 @@ export default function World() {
           His position, meters and actions aren't updating. Live updates resume when the database recovers.
         </div>}
       </WorldPanelControls>
-      {initialLoading && !data ? <section className="world-loading" role="status" aria-live="polite">
-        <span className="world-loading-spinner" aria-hidden="true"/>
-        <strong>Loading Nimo’s Garden…</strong>
-        <p className="meta">Fetching his latest position and state.</p>
-      </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s Garden. <button type="button" onClick={retry}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
+      {!data ? !initialLoading&&<section className="world-card" inert={opening} role="status">
+        Unable to load Nimo’s Garden. <button type="button" onClick={retryOpening}>Retry</button>
+      </section> : <div inert={opening} className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
-          <WorldStage data={data} isOwner={isOwner} clock={clock} activityLive={!error&&!data.offline}/>
+          <WorldStage data={data} isOwner={isOwner} clock={clock} onMapReady={onMapReady} activityLive={!error&&!data.offline}/>
         </div>
         <WorldJournalPanel data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
           onClose={()=>setMobilePanelOpen(false)} refresh={refresh} journal={journal}/>
