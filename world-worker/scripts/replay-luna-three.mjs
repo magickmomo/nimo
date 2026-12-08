@@ -60,6 +60,7 @@ const rows=[];
 for(const scenario of ["empty_can"]){
   sim=Date.parse(seedTime)+30_000;
   const {DB,sqlite}=fixture(scenario);
+  if(!offline)sqlite.exec("DELETE FROM garden_inventory WHERE kind='watering_can'; UPDATE world SET state=json_set(state,'$.currentGoal','Get a watering can from the well and fill it','$.intentionProgress',NULL);");
   const env={DB,OPENAI_API_KEY:offline?"offline":process.env.OPENAI_API_KEY,OPENAI_MODEL:"gpt-6-luna",
     ACTION_SEQUENCES:"true",FAST_ACTION_QUEUE:"true",COMPACT_CONTEXT:"true",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true"};
   globalThis.fetch=async(url,init)=>{
@@ -70,7 +71,7 @@ for(const scenario of ["empty_can"]){
     if(!offline){
       p.tool_choice={type:"function",name:"plan_actions"};
       const [instructions,...context]=p.input.split("\n\n");
-      p.input=[instructions+"\nFor this isolated capability test, the test case is to return to the dry plot with a refilled watering can from the nearby well. Stop this plan upon arriving back at the plot, before any attempt to water. Use the available game actions, and use each of the three slots if required.",...context].join("\n\n");
+      p.input=[instructions+"\nFor this isolated capability test, the test goal is to go to the well and acquire a full watering can. Nimo has no watering can in his bag yet. Stop the plan once the can is filled. Use the available game actions, and use each of the three slots if required.",...context].join("\n\n");
     }
     const body=JSON.stringify(p);
     const est=encoder.encode(body).length+384;
