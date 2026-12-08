@@ -1,0 +1,92 @@
+"use client";
+
+import {useEffect,useRef} from "react";
+import {objectById,observableProperties} from "../../../shared/world-model/world-map";
+import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
+import {objectOptions,saleShelf} from "./world-object-options";
+import type {Snapshot} from "./world-snapshot";
+import "./world-object-card.css";
+
+export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit";
+const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
+  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",oracle:"Oracle"};
+
+export default function WorldObjectCard({data,selection,onView,onClose}:{
+  data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
+}){
+  const {id,view}=selection;
+  const object=objectById(id);
+  const detail=data.objects?.find(o=>o.id===id);
+  const tree=data.food?.trees.find(t=>t.id===id);
+  const panel=useRef<HTMLElement>(null);
+  const closeRef=useRef(onClose);
+  useEffect(()=>{closeRef.current=onClose;},[onClose]);
+  useEffect(()=>{
+    function escape(e:KeyboardEvent){
+      if(e.key!=="Escape")return;
+      closeRef.current();
+      document.querySelector<SVGElement>(`[data-garden-object="${CSS.escape(id)}"]`)?.focus();
+    }
+    function outside(e:PointerEvent){
+      const target=e.target;
+      if(target instanceof Element&&!panel.current?.contains(target)&&!target.closest("[data-garden-object]"))closeRef.current();
+    }
+    document.addEventListener("keydown",escape);
+    document.addEventListener("pointerdown",outside);
+    return()=>{document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",outside);};
+  },[id]);
+  useEffect(()=>{if(view!=="card")panel.current?.querySelector<HTMLButtonElement>("[data-object-first]")?.focus({preventScroll:true});},[view,id]);
+  if(!object)return null;
+  const name=detail?.label||names[object.kind];
+  const stock=object.kind==="store"||object.kind==="machine";
+  const primary:ObjectView=stock?"stock":object.kind==="tree"?"fruit":"options";
+  const primaryLabel=object.kind==="store"?"See what it buys":object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
+  const options=objectOptions(data,object);
+  const shelves=data.vending?.items.length?data.vending.items:VENDING_ITEMS;
+  const latest=detail?.observations[0];
+  const isOpen=view!=="card"&&view!=="menu";
+  return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
+    <header>
+      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":"In the garden"}</small><h2>{name}</h2></div>
+      <div className="garden-object-controls">
+        <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>⋯</button>
+        <button type="button" aria-label="Close object card" onClick={onClose}>×</button>
+      </div>
+    </header>
+    {view==="card"&&<div className="garden-object-summary">
+      <button type="button" onClick={()=>onView(primary)}>{primaryLabel} <span aria-hidden="true">›</span></button>
+      {primary!=="options"&&<button type="button" onClick={()=>onView("options")}>Nimo’s options</button>}
+    </div>}
+    {view==="menu"&&<div className="garden-object-menu" aria-label="Object actions">
+      <button type="button" data-object-first onClick={()=>onView(primary)}>{primaryLabel} <span aria-hidden="true">›</span></button>
+      <button type="button" onClick={()=>onView("inspect")}>Inspect <span aria-hidden="true">›</span></button>
+      {primary!=="options"&&<button type="button" onClick={()=>onView("options")}>Nimo’s options <span aria-hidden="true">›</span></button>}
+    </div>}
+    {isOpen&&<div className="garden-object-body">
+      <button type="button" data-object-first className="garden-object-back" onClick={()=>onView("menu")}>‹ Object menu</button>
+      {view==="inspect"&&<div className="garden-object-note">
+        <p>{observableProperties(object).appearance}</p>
+        {latest&&<p><strong>Last inspected by Nimo</strong><br/><time dateTime={latest.at}>{new Date(latest.at).toLocaleString()}</time>{latest.comparison&&<> · {latest.comparison}</>}
+          {latest.properties.appearance!==observableProperties(object).appearance&&latest.properties.appearance&&<><br/>{latest.properties.appearance}</>}</p>}
+        {detail?.note&&<p><strong>Nimo’s note</strong><br/>{detail.note}</p>}
+      </div>}
+      {view==="fruit"&&<p>{tree?.seen_fruit?
+        <>Nimo last saw {tree.last_seen_stock??"an unknown number of"} {tree.seen_fruit} fruit. This isn’t live stock.</>:
+        <>Nimo hasn’t recorded fruit on this tree yet.</>}</p>}
+      {view==="stock"&&(object.kind==="store"?<>
+        <p>The shop buys from Nimo rather than selling stock.</p>
+        <ul className="garden-object-shelf">{saleShelf(data).map(item=>
+          <li key={item.id}><strong>{item.label}</strong><span>{item.price} coin{item.price===1?"":"s"} each{item.count? ` · ${item.count} held`:""}</span></li>)}</ul>
+      </>:<>
+        {!data.vending?.inspected&&<p>Nimo still needs to inspect the machine before buying.</p>}
+        <ul className="garden-object-shelf">{shelves.map(item=>
+          <li key={item.id}><strong>{item.label}</strong><span>{item.available?`${item.price} coins`:"Coming soon"}</span><small>{item.description}</small></li>)}</ul>
+      </>)}
+      {(view==="options"||view==="stock"||view==="fruit")&&<section className="garden-object-action-list" aria-label="Nimo’s options">
+        <h3>Nimo’s options</h3>
+        <ul>{options.map(option=><li key={option.action}><span>{option.action}</span><small>{option.reason??"Can try now"}</small></li>)}</ul>
+        <p>Read-only. Based on this snapshot, not his next decision.</p>
+      </section>}
+    </div>}
+  </aside>;
+}

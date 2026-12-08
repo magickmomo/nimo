@@ -1,0 +1,38 @@
+.garden-object-card{
+  position:absolute;z-index:6;left:clamp(10px,2vw,24px);bottom:54px;
+  width:min(330px,calc(100% - 112px));max-height:calc(100% - 76px);
+  display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;
+  color:#eef3e8;background:#1b3029ee;border:1px solid #a9c7a85e;border-radius:21px;
+  box-shadow:0 12px 35px #101d1a66;backdrop-filter:blur(14px);font-size:13px;line-height:1.45;
+}
+.garden-object-card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 12px 8px 15px}
+.garden-object-card header small{color:#b8cdbb;font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.garden-object-card h2{margin:0;color:#f6f0d9;font-size:20px;line-height:1.15;overflow-wrap:anywhere}
+.garden-object-controls{display:flex;gap:4px;flex:none}
+.garden-object-card button{cursor:pointer;color:inherit;background:#d8ebcc0d;border:1px solid #c0dabe33;border-radius:10px;font:inherit}
+.garden-object-card button:hover,.garden-object-card button:focus-visible{background:#d8ebcc25}
+.garden-object-card button:focus-visible{outline:2px solid #efdb9d;outline-offset:1px}
+.garden-object-controls button{width:34px;height:34px;font-size:20px;line-height:1}
+.garden-object-summary,.garden-object-menu{display:flex;gap:6px;padding:3px 12px 12px 15px}
+.garden-object-summary{flex-wrap:wrap}
+.garden-object-menu{flex-direction:column}
+.garden-object-summary button,.garden-object-menu button{min-height:34px;padding:5px 9px;text-align:left}
+.garden-object-menu button{display:flex;justify-content:space-between}
+.garden-object-body{overflow:auto;overscroll-behavior:contain;padding:1px 13px 13px 15px}
+.garden-object-body p{margin:8px 0;color:#d8e4d6}
+.garden-object-card .garden-object-back{border:0;background:none;padding:4px 0;color:#efdb9d}
+.garden-object-shelf,.garden-object-action-list ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.garden-object-shelf li,.garden-object-action-list li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px;padding:6px 8px;background:#d8ebcc0f;border-radius:8px}
+.garden-object-shelf li>small{flex-basis:100%;color:#c4d5c6}
+.garden-object-shelf li>span{color:#f1dca5}
+.garden-object-action-list h3{margin:11px 0 4px;font-size:13px;color:#f6f0d9}
+.garden-object-action-list p,.garden-object-action-list li small{color:#c6d8c6;font-size:11px}
+.nimo-map[data-world-renderer] .garden-object-card{bottom:90px;max-height:calc(100% - 106px)}
+@media(max-width:600px){
+  .garden-object-card{width:auto;left:9px;right:57px;bottom:49px;max-height:min(62%,calc(100% - 65px));border-radius:17px}
+  .garden-object-controls button{width:42px;height:42px}
+  .garden-object-summary button,.garden-object-menu button{min-height:40px}
+  .nimo-map[data-world-renderer] .garden-object-card{bottom:84px}
+}
+
+.nimo-map [data-garden-object]{-webkit-touch-callout:none;user-select:none}

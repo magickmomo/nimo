@@ -57,7 +57,7 @@ export default function WorldPanelControls({data,isOwner,pendingRequests,refresh
         <a className="world-messages-link" href="/artworks">Artworks</a>
         <button type="button" className="world-messages-link" onClick={()=>{void refreshOracleQuota();setOracleOpen(true);}}>Oracle</button>
         {oracleQuota && <span className="world-oracle-quota" title={`Free Oracle questions remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}. Resets at midnight UTC.`} aria-label={`Free Oracle questions remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}`}>{oracleQuota.remaining}/{oracleQuota.limit}</span>}
-        <button type="button" className="world-messages-link world-details-toggle" onClick={toggleDetails} aria-expanded={detailsOpen}>Details</button>
+        {isOwner&&<button type="button" className="world-messages-link world-details-toggle" onClick={toggleDetails} aria-expanded={detailsOpen}>Diagnostics</button>}
         <button type="button" className="world-messages-link world-sidebar-toggle" onClick={toggleSidebar} aria-expanded={sidebarVisible}>{sidebarVisible?"Hide journal":"Show journal"}</button>
         <button type="button" className="world-messages-link world-mobile-panel-toggle" onClick={toggleMobilePanel} aria-expanded={mobilePanelOpen}>{mobilePanelOpen?"Close journal":"Journal & status"}</button>
       </div>

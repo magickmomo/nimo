@@ -16,7 +16,6 @@ export default function World() {
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
   const [detailsOpen,setDetailsOpen]=useState(false);
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   return (
     <div className="world-page world-dashboard">
       <WorldPanelControls data={data} isOwner={isOwner} pendingRequests={pendingRequests} refresh={refresh}
@@ -36,9 +35,8 @@ export default function World() {
         <p className="meta">Fetching his latest position and state.</p>
       </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s Garden. <button type="button" onClick={retry}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
-          <WorldStage data={data} isOwner={isOwner} clock={clock} activityLive={!error&&!data.offline} selectedObjectId={selectedObjectId}
-            onSelectObject={id=>{setSelectedObjectId(id);setDetailsOpen(true);}}/>
-          <WorldDetailsDrawer data={data} isOwner={isOwner} selectedObjectId={selectedObjectId} open={detailsOpen}
+          <WorldStage data={data} isOwner={isOwner} clock={clock} activityLive={!error&&!data.offline}/>
+          <WorldDetailsDrawer data={data} isOwner={isOwner} open={detailsOpen}
             onClose={()=>setDetailsOpen(false)} clock={clock} settingRate={settingRate} changeRate={changeRate}/>
         </div>
         <WorldJournalPanel data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
