@@ -22,6 +22,7 @@ export type ActionMenu = {
   gardenSeedIds?: readonly string[];
   gardenTools: string[];
   saleItems: string[];
+  saleCounts?: ReadonlyMap<string,number>;
   saleQuote?: SaleQuote;
   projectIds: number[];
   sketchIds: number[];
@@ -47,7 +48,7 @@ export function buildActionMenu(
   food: {trees:{id:string;last_seen_stock:number|null}[];inventory:{fruit:"amber"|"blue"|"red"}[];capacity:number}={trees:[],inventory:[],capacity:9},
   adjacentTreeIds: readonly string[] = [],
   vending:{adjacent:boolean;inspected:boolean;itemIds:string[]}={adjacent:false,inspected:false,itemIds:[]},
-  garden:{plotIds:string[];tools:string[];saleItems:string[];saleQuote?:SaleQuote;waterPlotIds?:readonly string[];plantPlotIds?:readonly string[];harvestPlotIds?:readonly string[];seedIds?:readonly string[]}={plotIds:[],tools:[],saleItems:[]},
+  garden:{plotIds:string[];tools:string[];saleItems:string[];saleCounts?:ReadonlyMap<string,number>;saleQuote?:SaleQuote;waterPlotIds?:readonly string[];plantPlotIds?:readonly string[];harvestPlotIds?:readonly string[];seedIds?:readonly string[]}={plotIds:[],tools:[],saleItems:[]},
   projects:{canCreate:boolean;editableIds:number[]}={canCreate:false,editableIds:[]},
   sketchbook:{owned:boolean;activeId:number|null}={owned:false,activeId:null},
   oracle:{adjacent:boolean;busy:boolean;coins:number;free?:boolean}={adjacent:false,busy:false,coins:0},
@@ -90,7 +91,7 @@ export function buildActionMenu(
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
-  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
+  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
 }
 
 export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):ActionMenu {

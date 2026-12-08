@@ -87,7 +87,8 @@ test("shop asks how many after a duplicate offer, then sells only the chosen cop
   assert.equal(coins(),0);
   const context=JSON.parse(payloads[0].input.split("\n\n")[1]);
   assert.ok(context.availableActions.includes("sell_item"));
-  assert.match(context.capabilityCatalogue.find(row=>row[0]==="sell_item")[1],/per item:.*wildflower/);
+  assert.deepEqual(context.capabilityCatalogue.find(row=>row[0]==="sell_item"),
+    ["sell_item","Shop (coins each): crop ×1 at 3; wildflower ×8 at 1"]);
   assert.deepEqual(payloads[0].tools.find(tool=>tool.name==="sell_item").parameters.properties.item.enum,["crop","wildflower"]);
   assert.ok(!payloads[0].tools.some(tool=>tool.name==="confirm_sale"));
   assert.equal(sqlite.prepare("SELECT count(*) n FROM garden_transactions").get().n,0);
@@ -103,6 +104,9 @@ test("shop asks how many after a duplicate offer, then sells only the chosen cop
   assert.equal(countFlowers(),5);
   assert.match((await tick(env,true)).toolOutcome,/Sold 1 × turnip/);
   assert.ok(!payloads[2].tools.some(tool=>tool.name==="confirm_sale"));
+  const afterSale=JSON.parse(payloads[2].input.split("\n\n")[1]);
+  assert.deepEqual(afterSale.capabilityCatalogue.find(row=>row[0]==="sell_item"),
+    ["sell_item","Shop (coins each): crop ×1 at 3; wildflower ×5 at 1"]);
   assert.equal(coins(),6);
   assert.equal(countFlowers(),5);
   assert.equal(payloads.length,3);
@@ -126,7 +130,7 @@ test("walking away cancels the shop quantity choice and never sells anything",as
   sqlite.exec("UPDATE world_position SET x=0,y=0");
   await tick(env,true);
   assert.ok(!requests[1].tools.some(tool=>["confirm_sale","cancel_sale","sell_item"].includes(tool.name)));
-  assert.doesNotMatch(requests[1].input,/How many to sell/i);
+  assert.doesNotMatch(requests[1].input,/How many to sell|Shop \(coins each\)/i);
   assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,0);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,2);
   assert.equal(sqlite.prepare("SELECT json_extract(state,'$.saleQuote') AS quote FROM world").get().quote,null);
