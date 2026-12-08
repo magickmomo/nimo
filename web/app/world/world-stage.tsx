@@ -56,7 +56,7 @@ export default function WorldStage({data,isOwner,clock,activityLive}:{
         </div>}
       <div className="nimo-game-stage">
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
+          discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
           objectCard={selection&&<WorldObjectCard data={data} selection={selection}
             onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>

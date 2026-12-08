@@ -1,6 +1,8 @@
 import type { SaleQuote } from "./garden";
 import type { PriorityPolicy } from "./priority-policy";
 
+export const PROPOSE_MARKER="propose_discovery_marker";
+export const INSPECT_MARKER="inspect_discovery_marker";
 export const DRAFT_ACTION = "draft_social_post" as const;
 
 type Direction = "north" | "south" | "east" | "west";
@@ -30,6 +32,7 @@ export type ActionMenu = {
   restAtNook:boolean;
   socialDraftSketchIds?:readonly number[];
   travelObjectIds?:string[];
+  discoveryMarker?:{status:"placed"|"awaiting_approval";at:{x:number;y:number}};
 };
 const dir = (d:string):d is Direction => ["north","south","east","west"].includes(d);
 
@@ -105,6 +108,8 @@ const obj=(properties:Record<string,unknown>)=>({
 export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false) {
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
+    if(menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
+    if(menu.tools.includes(INSPECT_MARKER))variants.push(obj({name:{type:"string",enum:[INSPECT_MARKER]}}));
     if(menu.tools.includes("read_document"))variants.push(obj({name:{type:"string",enum:["read_document"]},path:string(44)}));
     if(menu.tools.includes("search_memory"))variants.push(obj({name:{type:"string",enum:["search_memory"]},query:string(200)}));
     if(menu.restAtNook)variants.push(obj({name:{type:"string",enum:["rest"]}}));

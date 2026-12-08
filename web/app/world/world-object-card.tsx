@@ -1,5 +1,6 @@
 "use client";
 
+import {DISCOVERY_MARKER_ID} from "../../../shared/world-model/discovery-marker";
 import {useEffect,useRef} from "react";
 import {objectById,observableProperties} from "../../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
@@ -36,6 +37,19 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
     return()=>{document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",outside);};
   },[id]);
   useEffect(()=>{if(view!=="card")panel.current?.querySelector<HTMLButtonElement>("[data-object-first]")?.focus({preventScroll:true});},[view,id]);
+  if(id===DISCOVERY_MARKER_ID&&data.discoveryMarker){
+    const marker=data.discoveryMarker;
+    return <aside ref={panel} className="garden-object-card" aria-label="Discovery marker">
+      <header>
+        <div><small>Field notes</small><h2>Discovery marker</h2></div>
+        <div className="garden-object-controls"><button type="button" aria-label="Close object card" onClick={onClose}>×</button></div>
+      </header>
+      <div className="garden-object-body">
+        <p>A small cairn at ({marker.x+1}, {marker.y+1}), proposed by Nimo.</p>
+        <blockquote>{marker.note}</blockquote>
+      </div>
+    </aside>;
+  }
   if(!object)return null;
   const name=detail?.label||names[object.kind];
   const stock=object.kind==="store"||object.kind==="machine";

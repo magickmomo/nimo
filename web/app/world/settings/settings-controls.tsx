@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { signOutOwner } from "../../../lib/owner-signout";
 
 import type {Snapshot} from "../world-snapshot";
+import SettingsDiscoveryMarker from "./settings-discovery-marker";
 import SettingsDiagnostics from "./settings-diagnostics";
 import SettingsOwnerTools from "./settings-owner-tools";
 
@@ -99,6 +100,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         {notice && <p role="status">{notice}</p>}
       </div>
       <SettingsOwnerTools snapshot={snapshot} onRefresh={()=>refresh(true)}/>
+      <SettingsDiscoveryMarker/>
       <SettingsDiagnostics data={snapshot} onRateChanged={rate=>setSnapshot(s=>s&&({...s,hungerRate:rate}))}/>
       <div className="world-card">
         <h2>Social drafts</h2>

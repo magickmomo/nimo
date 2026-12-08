@@ -1,3 +1,4 @@
+import {ownerMarker,reviewMarker} from "../world/discovery-marker";
 import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
 import { budgetSnapshot, memoryBudgetSnapshot } from "../api-budget";
 import { cachedWorldSnapshot, saveWorldSnapshot } from "../world-snapshot-cache";
@@ -73,6 +74,19 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       return new Response(JSON.stringify({enabled,drafts:enabled?await listSocialDrafts(env.DB):[]}),{
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store"}
       });
+    }
+    if (path === "/discovery-marker") {
+      if(env.DISCOVERY_MARKER_ENABLED!=="true")return json({enabled:false,proposal:null,marker:null});
+      if(request.method==="GET")return json({enabled:true,...await ownerMarker(env.DB)});
+      if(request.method==="POST"){
+        const b=await request.json().catch(()=>null) as {id?:unknown;review?:unknown}|null;
+        if(!b||typeof b.id!=="string"||!/^[a-f0-9-]{36}$/.test(b.id)||!["approve","decline"].includes(String(b.review)))
+          return json({error:"Choose approve or decline for a valid proposal"},400);
+        if(!await reviewMarker(env.DB,b.id,b.review==="approve",new Date()))
+          return json({error:"This proposal is no longer available, or a patch now occupies that tile."},409);
+        return json({enabled:true,...await ownerMarker(env.DB)});
+      }
+      return json({error:"Method not allowed"},405);
     }
     if (path === "/action-queue" && request.method === "GET") {
       if(env.ACTION_SEQUENCES!=="true")return json({enabled:false,remaining:[],lastPlan:null});
@@ -218,7 +232,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const terrain=age>=0&&age<11*60_000?recent?.snapshot.environmentMemory:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,terrain);
+        const publicSnapshot=await publicWorldSnapshot(env.DB,terrain,env.DISCOVERY_MARKER_ENABLED==="true");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!terrain)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
