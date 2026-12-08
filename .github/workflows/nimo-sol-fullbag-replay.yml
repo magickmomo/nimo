@@ -1,0 +1,42 @@
+name: Isolated Nimo Sol full-bag replay
+on:
+  push:
+    branches: ['experiment/wired-sol-fullbag-50']
+    paths: ['.github/workflows/nimo-sol-fullbag-replay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-single-sol-fullbag-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Run approved Nimo Sol full-bag replay once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Existing API secret scope, not a deployment or database selection.
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install runner dependencies
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/nimo-tokenizer" --no-audit --no-fund js-tiktoken@1.0.21
+          printf 'REPLAY_TOKENIZER=%s\n' "$RUNNER_TEMP/nimo-tokenizer/node_modules/js-tiktoken" >> "$GITHUB_ENV"
+      - name: Verify the two identical starting contexts without spending
+        run: node world-worker/scripts/full-bag-sol-replay.mjs "$RUNNER_TEMP/nimo-sol-smoke.json" --offline
+      - name: Replay 25 turns per matched copy; at most one Sol call
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/full-bag-sol-replay.mjs "$RUNNER_TEMP/nimo-sol-result.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nimo-sol-fullbag-redacted
+          path: ${{ runner.temp }}/nimo-sol-result.json
+          if-no-files-found: ignore
+          retention-days: 7
