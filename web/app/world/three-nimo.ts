@@ -3,7 +3,7 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
 
-const ASSET="/models/world-005/nimo.glb?v=round";
+const ASSET="/models/world-005/nimo.glb?v=longer-legs";
 const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies

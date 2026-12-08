@@ -80,7 +80,8 @@ glass = color("Indigo face", "38354E")
 amber = color("Soft golden eyes", "F6E5A6", .45)
 root = group("Nimo")
 root.scale = (.84, .84, .84)
-body = group("Shell", (0, 0, .21), root)
+leg_extension = .14
+body = group("Shell", (0, 0, .21 + leg_extension), root)
 rounded("Outer shell", body, (0, 0, .405), (.66, .55, .71), .239, cream)
 face_panel("Face rim", body, (0, -.239, .468), .502, .362, .119, .135, plum)
 face_panel("Face inset", body, (0, -.295, .473), .455, .311, .047, .116, glass)
@@ -88,10 +89,10 @@ face_panel("Face inset", body, (0, -.295, .473), .455, .311, .047, .116, glass)
 for sign, side in ((-1, "L"), (1, "R")):
     eye("Eye_" + side, body, (sign * .103, -.32, .484), amber)
     for row, y, w in (("Front", -.15, .159), ("Hind", .155, .183)):
-        foot = group("Leg_" + row + "_" + side, (sign * w, y, .245), root)
-        rounded("Leg " + row + " " + side, foot, (0, 0, -.083),
-                (.102, .111, .209), .048, plum)
-        rounded("Foot " + row + " " + side, foot, (0, -.035, -.199),
+        foot = group("Leg_" + row + "_" + side, (sign * w, y, .245 + leg_extension), root)
+        rounded("Leg " + row + " " + side, foot, (0, 0, -.083 - leg_extension / 2),
+                (.102, .111, .209 + leg_extension), .048, plum)
+        rounded("Foot " + row + " " + side, foot, (0, -.035, -.199 - leg_extension),
                 (.122, .162, .092), .045, plum)
 
 output = Path(__file__).resolve().parents[1] / "public/models/world-005/nimo.glb"
