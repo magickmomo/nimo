@@ -3,14 +3,15 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
 
-const {unpackGalleryInk}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
+const {GALLERY_WALL,unpackGalleryInk}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
 const {galleryWallSnapshot,listGalleryChoices}=await importTypeScript(new URL("../src/gallery-wall.ts",import.meta.url));
 
 test("Nimo can choose paper, draw a brush curve, review, revise and hang his own finished art",async t=>{
   t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-08T12:00:00.000Z")});
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
-  sqlite.exec("UPDATE world_position SET x=6,y=12; INSERT INTO nimo_sketchbook VALUES(1,'2026-12-08','test')");
+  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(GALLERY_WALL.x,GALLERY_WALL.y+1);
+  sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-08','test')");
   const requestList=[];
   const mark={color:"#f1cf90",width:5,points:[[10,40],[60,5],[100,40]],media:"brush",shape:"curve"};
   const away=await listGalleryChoices(DB,{x:0,y:0});
