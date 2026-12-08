@@ -5,12 +5,12 @@ import {
 
 type XY = readonly [number,number];
 
-/** The old watchstone’s face looks diagonally across the garden, towards the isometric camera. */
-export function makeGardenOracle(){
+/** The old watchstone’s face can be aimed along a world-space heading. */
+export function makeGardenOracle(heading=Math.PI/4){
   const object=new Group();
   object.name="ancient garden Oracle";
   const face=new Group();
-  face.rotation.y=Math.PI/4;
+  face.rotation.y=heading;
   object.add(face);
 
   function mesh(geometry:BufferGeometry,material:Material,x=0,y=0,z=0){

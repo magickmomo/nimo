@@ -43,7 +43,8 @@ test("all five trees match the world's fruit varieties and can use an observed o
 
 const {makeGardenOracle}=await load("../app/world/three-oracle.ts");
 const {makeGardenRock,makeGardenVending}=await load("../app/world/three-rock-and-vending.ts");
-const {oracleDisplayCenter}=await load("../app/world/three-garden-placement.ts");
+const {oracleDisplayCenter,facingAngle}=await load("../app/world/three-garden-placement.ts");
+const shopPlacement=await load("../app/world/three-shop-placement.ts");
 
 test("the bespoke Oracle stays in its existing footprint and brightens on approach",()=>{
   const oracle=makeGardenOracle();
@@ -68,4 +69,16 @@ test("the 3D rocks and vending machine fit their original single-tile anchors",(
     assert.ok(bounds.x<1.25&&bounds.z<1.25&&bounds.y>.2);
     prop.select(true);prop.select(false);prop.dispose();
   }
+});
+
+
+test("vending faces the shop center and the Oracle uses the same heading",()=>{
+  const {shopDisplayCenter}=shopPlacement;
+  const angle=facingAngle({x:7,z:3},shopDisplayCenter(11,4));
+  const oracle=makeGardenOracle(angle),vending=makeGardenVending(angle);
+  const oracleFront=new Vector3(0,0,1).applyEuler(oracle.object.children[0].rotation);
+  const vendingFront=new Vector3(0,0,1).applyEuler(vending.object.rotation);
+  assert.ok(oracleFront.distanceTo(vendingFront)<1e-9);
+  assert.ok(vendingFront.distanceTo(new Vector3(1,0,0))<1e-9);
+  oracle.dispose();vending.dispose();
 });

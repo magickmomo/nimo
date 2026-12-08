@@ -3,6 +3,11 @@ export const WELL_ID="well_001";
 export const ORACLE_ID="oracle_001";
 export const VENDING_ID="vending_001";
 
+export function facingAngle(from:{x:number;z:number},to:{x:number;z:number}){
+  // Both models' unrotated fronts point along positive Z.
+  return Math.atan2(to.x-from.x,to.z-from.z);
+}
+
 // Centre the artwork on the Oracle’s existing two-by-two simulation footprint.
 export function oracleDisplayCenter(x:number,z:number){return {x:x+.5,z:z+.5};}
 export const BENCH_WIDTH=1.92;

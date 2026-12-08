@@ -100,7 +100,7 @@ function clippedRectangle(width:number,height:number,corner:number){
 }
 
 /** A compact enamel machine with a display, controls and a separate collection hatch. */
-export function makeGardenVending() {
+export function makeGardenVending(heading=Math.PI*.15) {
   const model=scenery("garden vending machine",.42,.40);
   const {mesh}=model;
   const box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number)=>
@@ -140,6 +140,6 @@ export function makeGardenVending() {
   panel(dark,0,.323,.350,.496,.150,.016,.027).name="pickup-hatch";
   box(0x4d6b62,0,.369,.363,.392,.020,.011);
   box(0x7d9988,0,.255,.360,.444,.014,.017);
-  model.object.rotation.y=Math.PI*.15;
+  model.object.rotation.y=heading;
   return model;
 }

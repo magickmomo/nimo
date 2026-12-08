@@ -8,7 +8,7 @@ import {makeGardenWell,makeGardenBench} from "./three-garden-props";
 import {makeGardenOracle} from "./three-oracle";
 import {makeGardenRock,makeGardenVending} from "./three-rock-and-vending";
 import {WORLD_OBJECTS} from "../../lib/world-map";
-import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDisplayPoint,oracleDisplayCenter} from "./three-garden-placement";
+import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDisplayPoint,facingAngle,oracleDisplayCenter} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {makeLiveGrass} from "./three-live-grass";
@@ -85,7 +85,12 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
   const well=makeGardenWell(),bench=makeGardenBench();
   bench.object.rotation.y=BENCH_ROTATION;
-  const oracle=makeGardenOracle(),vending=makeGardenVending();
+  const shopAnchor=WORLD_OBJECTS.find(o=>o.id===SHOP_ID);
+  const vendingAnchor=WORLD_OBJECTS.find(o=>o.id===VENDING_ID);
+  const shopHeading=shopAnchor&&vendingAnchor
+    ? facingAngle({x:vendingAnchor.x,z:vendingAnchor.y},shopDisplayCenter(shopAnchor.x,shopAnchor.y))
+    : Math.PI/2;
+  const oracle=makeGardenOracle(shopHeading),vending=makeGardenVending(shopHeading);
   const rocks=WORLD_OBJECTS.filter(o=>o.kind==="rock").map(o=>[o.id,makeGardenRock(o.id)] as const);
   const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
   furnishings.forEach(({object})=>{object.visible=false;scene.add(object);});
