@@ -3,6 +3,7 @@ import {createRequire} from "node:module";
 import {isolatedWorld,loadWorldWorker} from "./isolated-world.mjs";
 const scenarios={
   full_bag:{goal:"Gather fruit for future food needs.",action:"pick_fruit",failure:"WRITE FAILED: Your bag is full. Free one slot to pick fruit."},
+  seed_money:{goal:"Sell both carried turnips at the shop and go to the vending machine to buy seeds.",action:"sell_item",failure:"The bag holds two turnips for sale."},
   empty_can:{goal:"Water the dry turnip plot.",action:"water_plot",failure:"WRITE FAILED: Your watering can is empty. Refill it at the well."},
 };
 const seedTime="2026-12-08T06:37:32.797Z";
@@ -28,6 +29,13 @@ function fixture(scenario){
       UPDATE garden_inventory SET water_units=0;`);
     sqlite.prepare("UPDATE garden_plots SET crop='turnip',planted_at=?,watered_at=NULL WHERE id='plot_001'").run(stamp-60_000);
   }
+  if(scenario==="seed_money"){
+    sqlite.exec(`UPDATE world_position SET x=11,y=3;
+      DELETE FROM world_food_inventory;
+      DELETE FROM wildflower_inventory;
+      DELETE FROM garden_inventory;
+      INSERT INTO garden_inventory(kind) VALUES ('crop'),('crop');`);
+  }
   const attempts=Array.from({length:5},(_,i)=>{
     const r=sqlite.prepare("INSERT INTO events(created_at,kind,content,action) VALUES(?,'tool',?,'WRITE_ERROR')")
       .run(new RealDate(stamp-30_000*(5-i)).toISOString(),failure);
@@ -49,7 +57,7 @@ let attempted=0,reserved=0,sim=Date.parse(seedTime)+30_000;
 let choice=null, succeeded=null, metered=0, maxTokens=0;
 globalThis.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[sim]));}static now(){return sim;}};
 const rows=[];
-for(const scenario of ["empty_can","empty_can","full_bag"]){
+for(const scenario of offline?["empty_can"]:["seed_money","empty_can"]){
   sim=Date.parse(seedTime)+30_000;
   const {DB,sqlite}=fixture(scenario);
   const env={DB,OPENAI_API_KEY:offline?"offline":process.env.OPENAI_API_KEY,OPENAI_MODEL:"gpt-6-luna",
@@ -62,7 +70,7 @@ for(const scenario of ["empty_can","empty_can","full_bag"]){
     if(!offline){
       p.tool_choice={type:"function",name:"plan_actions"};
       const [instructions,...context]=p.input.split("\n\n");
-      p.input=[instructions+"\nFor this isolated capability test, if three related actions would advance the current goal, use all three slots. Do not pad with pointless or duplicate actions.",...context].join("\n\n");
+      p.input=[instructions+"\nFor this isolated capability test, if three related actions would advance the current goal, use all three slots. Do not pad with pointless or duplicate actions. Using an object requires standing beside that object; only travel changes your position.",...context].join("\n\n");
     }
     const body=JSON.stringify(p);
     const est=encoder.encode(body).length+384;
@@ -81,7 +89,8 @@ for(const scenario of ["empty_can","empty_can","full_bag"]){
     assert.ok(payload.usage.input_tokens<=6000&&metered<=reserved,"Provider result outside bound");
     const fn=payload.output?.find(x=>x.type==="function_call");
     let a=null;try{a=JSON.parse(fn?.arguments??"null")}catch{}
-    choice={name:fn?.name??null,length:fn?.name==="plan_actions"&&Array.isArray(a?.next)?1+a.next.length:null};
+    choice={name:fn?.name??null,length:fn?.name==="plan_actions"&&Array.isArray(a?.next)?1+a.next.length:null,
+      steps:fn?.name==="plan_actions"&&Array.isArray(a?.next)?[String(a.first).slice(0,80),...a.next.map(s=>String(s.action).slice(0,40))]:null};
     return response;
   };
   const read=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
