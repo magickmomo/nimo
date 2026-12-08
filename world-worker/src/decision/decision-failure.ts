@@ -3,7 +3,8 @@ export type DecisionFailureCode =
   | "provider_request_failed" | "provider_http_error" | "provider_response_invalid"
   | "missing_tool_call" | "multiple_tool_calls" | "tool_arguments_invalid"
   | "plan_unavailable" | "plan_first_step_unavailable" | "plan_length_invalid" | "plan_step_invalid"
-  | "structured_thought_invalid" | "intention_update_invalid"
+  | "structured_thought_invalid" | "structured_thought_invalid_fields" | "structured_thought_invalid_text"
+  | "structured_thought_invalid_evidence" | "structured_thought_unavailable" | "intention_update_invalid"
   | "decision_empty" | "decision_json_invalid" | "decision_validation_failed"
   | "decision_internal_error";
 
