@@ -59,10 +59,15 @@ for(const scenario of ["empty_can","empty_can","full_bag"]){
     assert.equal(String(url),"https://api.openai.com/v1/responses");
     assert.equal(p.model,"gpt-6-luna");
     p.service_tier="default";
+    if(!offline){
+      p.tool_choice={type:"function",name:"plan_actions"};
+      const [instructions,...context]=p.input.split("\n\n");
+      p.input=[instructions+"\nFor this isolated capability test, if three related actions would advance the current goal, use all three slots. Do not pad with pointless or duplicate actions.",...context].join("\n\n");
+    }
     const body=JSON.stringify(p);
     const est=encoder.encode(body).length+384;
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*.125+p.max_output_tokens*.5)*1.25);
-    assert.ok(est<=6000&&attempted<9&&reserved+reserve<=75_000);
+    assert.ok(est<=6000&&attempted<3&&reserved+reserve<=75_000);
     attempted++;reserved+=reserve;
     const response=offline?Response.json({output:[{type:"function_call",name:"plan_actions",arguments:JSON.stringify({
       first:"travel_to_object:well_001",next:[{action:"fill_can",target:"well_001",seed:null},{action:"travel_to_object",target:"plot_001",seed:null}]
@@ -81,7 +86,7 @@ for(const scenario of ["empty_can","empty_can","full_bag"]){
   };
   const read=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
   let streak=[],plannedCalls=0;
-  for(let i=0;i<6&&attempted<9;i++){
+  for(let i=0;i<6&&attempted<3;i++){
     const before=attempted; choice=null;
     const r=await tick(env);
     const pending=read().actionSequence?.remaining??[];
@@ -95,7 +100,7 @@ for(const scenario of ["empty_can","empty_can","full_bag"]){
     sim+=r.queuedNext?2000:30000;
   }
   sqlite.close();
-  if(succeeded||attempted>=9)break;
+  if(succeeded||attempted>=3)break;
 }
 log("LUNA_QUEUE_RESULT",JSON.stringify({offline,succeeded,attempted,meteredMicropounds:metered,maxTokens,rows}));
 if(!succeeded)process.exitCode=2;

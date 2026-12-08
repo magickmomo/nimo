@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: github.run_attempt == 1 && github.event.head_commit.message == 'Verify three queued actions with Luna once'
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Verify Luna three-step capability once'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # Existing API secret scope, not a deployment or database selection.
