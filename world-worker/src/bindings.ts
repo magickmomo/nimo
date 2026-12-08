@@ -16,5 +16,7 @@ export type Env = BudgetEnv & {
   STRUCTURED_THINKING?: string;
   SOCIAL_DRAFTS_ENABLED?: string;
   INTENTION_PROGRESS?: string;
+  ACTION_SEQUENCES?: string;
+  STALL_PLANNER?: string;
   WORLD_INTERNAL_SECRET: string;
 };
