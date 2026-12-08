@@ -7,9 +7,8 @@ test("public garden menu keeps visitor views and does not mount private tools",(
   const controls=read("world/world-panel-controls.tsx");
   for(const name of ["Projects","Artworks","Oracle","Hide journal","Show journal","Journal & status"])assert.ok(controls.includes(name));
   assert.doesNotMatch(controls,/toggleDetails|world-details-toggle|WorldMessagesPanel|WorldMemoriesPanel|WorldNotesPanel|WorldRequestsPanel/);
-  assert.match(read("world/page.tsx"),/onSelectObject=\{setSelectedObjectId\}/);
-  const object=read("world/world-details-drawer.tsx");
-  assert.match(object,/if\(!selectedObjectId\)return null/);
+  assert.match(read("world/world-stage.tsx"),/<WorldObjectCard/);
+  const object=read("world/world-object-card.tsx");
   assert.doesNotMatch(object,/ActionQueuePanel|hunger-rate|\/api\/world\/budget/);
 });
 

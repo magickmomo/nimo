@@ -1,13 +1,16 @@
 "use client";
 
+import {useState} from "react";
+import WorldObjectCard, {type ObjectView} from "./world-object-card";
 import IsometricWorld from "./isometric-world";
 import WorldInventory from "./world-inventory";
 import {worldActivityLabel} from "./world-activity-status";
 import type {Snapshot} from "./world-snapshot";
 
-export default function WorldStage({data,isOwner,clock,activityLive,selectedObjectId,onSelectObject}:{
-  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean; selectedObjectId:string|null; onSelectObject:(id:string)=>void;
+export default function WorldStage({data,isOwner,clock,activityLive}:{
+  data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean;
 }) {
+  const [selection,setSelection]=useState<{id:string;view:ObjectView}|null>(null);
   const state = data?.world.state;
   const fruitItems=data?.food?.inventory??[];
   const supplyItems=data?.garden?.inventory??[];
@@ -53,7 +56,9 @@ export default function WorldStage({data,isOwner,clock,activityLive,selectedObje
         </div>}
       <div className="nimo-game-stage">
         <IsometricWorld inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data?.autonomousEnabled===false}
-          showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selectedObjectId} onSelectObject={onSelectObject} />
+          showMapDiagnostics={isOwner} activityLabel={activityLabel} activityLive={activityLive} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
+          objectCard={selection&&<WorldObjectCard data={data} selection={selection}
+            onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>
   </>;
 }

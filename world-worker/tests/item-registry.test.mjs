@@ -52,6 +52,6 @@ test("worker action gating and UI are backed by the same registry",()=>{
  assert.match(garden,/db\.prepare\("DELETE FROM "\+source/);
  assert.match(schema,/isSaleableItem\(tool\.item\)/);
  assert.match(ui,/itemDefinition\(item\.registryKind\)\.saleValue/);
- const vending=readFileSync(new URL("../src/vending.ts",import.meta.url),"utf8");
+ const vending=readFileSync(new URL("../../shared/world-model/vending-catalogue.ts",import.meta.url),"utf8");
  assert.match(vending,/itemDefinition\(id\)\.buyPrice/);
 });

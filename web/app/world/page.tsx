@@ -4,7 +4,6 @@ import {useState} from "react";
 import "./world.css";
 import "./world-artworks.css";
 import WorldStage from "./world-stage";
-import WorldDetailsDrawer from "./world-details-drawer";
 import WorldJournalPanel, {useWorldJournal} from "./world-journal-panel";
 import WorldPanelControls from "./world-panel-controls";
 import {useWorldSnapshot} from "./use-world-snapshot";
@@ -14,7 +13,6 @@ export default function World() {
   const journal=useWorldJournal(isOwner);
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   return (
     <div className="world-page world-dashboard">
       <WorldPanelControls sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
@@ -32,10 +30,7 @@ export default function World() {
         <p className="meta">Fetching his latest position and state.</p>
       </section> : !data ? <section className="world-card" role="status">Unable to load Nimo’s Garden. <button type="button" onClick={retry}>Retry</button></section> : <div className={`world-layout${sidebarVisible?"":" is-sidebar-collapsed"}`}>
         <div className="world-main">
-          <WorldStage data={data} isOwner={isOwner} clock={clock} activityLive={!error&&!data.offline} selectedObjectId={selectedObjectId}
-            onSelectObject={setSelectedObjectId}/>
-          <WorldDetailsDrawer data={data} selectedObjectId={selectedObjectId}
-            onClose={()=>setSelectedObjectId(null)}/>
+          <WorldStage data={data} isOwner={isOwner} clock={clock} activityLive={!error&&!data.offline}/>
         </div>
         <WorldJournalPanel data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
           onClose={()=>setMobilePanelOpen(false)} refresh={refresh} journal={journal}/>
