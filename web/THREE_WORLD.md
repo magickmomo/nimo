@@ -1,8 +1,9 @@
-# Optional Three.js view
+# Three.js garden view
 
-Open `/world?renderer=three` to compare renderers. **Use original map** returns
-to SVG without reloading, and **Use Three.js** switches back. Plain `/world`
-stays on SVG. If WebGL is unavailable, SVG remains visible and interactive.
+The garden opens in 3D at `/world`. Select **3D view** in the header to switch
+between Three.js and the original SVG without reloading. A link with
+`?renderer=svg` opens the original map. Existing `?renderer=three` links
+still work. If WebGL cannot start, SVG remains visible and interactive.
 
 Both modes use the same live snapshots, SVG hit targets and camera controls.
 Nothing changes Nimo's state, navigation or actions. The preview retains the

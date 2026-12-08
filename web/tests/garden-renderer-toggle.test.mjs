@@ -7,13 +7,14 @@ const compiled=ts.transpileModule(read("../lib/garden-renderer.ts"),{
   compilerOptions:{module:ts.ModuleKind.ESNext}
 }).outputText;
 const {gardenRendererUrl,usesThreeRenderer}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
-test("original view is default; opt-in URLs work and switching preserves unrelated query and anchors",()=>{
-  assert.equal(usesThreeRenderer(""),false);
-  assert.equal(usesThreeRenderer("?renderer=other"),false);
+test("3D is default; explicit original-map links work and unrelated URL fields survive",()=>{
+  assert.equal(usesThreeRenderer(""),true);
+  assert.equal(usesThreeRenderer("?renderer=svg"),false);
+  assert.equal(usesThreeRenderer("?renderer=other"),true);
   assert.equal(usesThreeRenderer("?renderer=three"),true);
   const before="https://nimos.garden/world?sample=1#map";
-  assert.equal(gardenRendererUrl(before,true),"/world?sample=1&renderer=three#map");
-  assert.equal(gardenRendererUrl(before.replace("#","&renderer=three#"),false),"/world?sample=1#map");
+  assert.equal(gardenRendererUrl(before,false),"/world?sample=1&renderer=svg#map");
+  assert.equal(gardenRendererUrl(before.replace("#","&renderer=svg#"),true),"/world?sample=1#map");
 });
 test("3D toggle lives in the garden header for both signed-out users and admins",()=>{
   const header=read("../app/admin-settings-link.tsx");
