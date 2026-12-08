@@ -394,7 +394,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
-            data-three-nimo={three.active&&sprite.kind==="nimo"&&!sleeping?(moving?"walk":"idle"):undefined}
+            data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
             data-three-heading={three.active&&sprite.kind==="nimo"&&moving?heading:undefined}

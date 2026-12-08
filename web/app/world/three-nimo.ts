@@ -2,6 +2,7 @@ import {CircleGeometry, Group, Mesh, MeshBasicMaterial, type DataTexture} from "
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
+import {makeNimoSleep} from "./three-nimo-sleep";
 import {loadMiningHelmet} from "./three-mining-helmet";
 
 const ASSET="/models/world-005/nimo.glb?v=mining-helmet";
@@ -14,9 +15,10 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   if(isDisposed()){disposeThreeShop(scene);return;}
   const shell=scene.getObjectByName("Shell");
   const helmet=scene.getObjectByName("MiningHelmet");
+  const leftEye=scene.getObjectByName("Eye_L"),rightEye=scene.getObjectByName("Eye_R");
   const frontLeft=scene.getObjectByName("Leg_Front_L"),frontRight=scene.getObjectByName("Leg_Front_R");
   const hindLeft=scene.getObjectByName("Leg_Hind_L"),hindRight=scene.getObjectByName("Leg_Hind_R");
-  if(!shell||!helmet||!frontLeft||!frontRight||!hindLeft||!hindRight){
+  if(!shell||!helmet||!leftEye||!rightEye||!frontLeft||!frontRight||!hindLeft||!hindRight){
     disposeThreeShop(scene);
     throw new Error("Incomplete Nimo model");
   }
@@ -46,9 +48,10 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   oracleGlow.position.y=.022;
   oracleGlow.scale.set(1.55,1.1,1);
   oracleGlow.visible=false;
-  object.add(shadow,oracleGlow);
+  const sleep=makeNimoSleep(shell,[leftEye,rightEye]);
+  object.add(shadow,oracleGlow,sleep.object);
   object.visible=false;
-  let walking=false,wearsHelmet=false,helmetLoading=false,disposed=false;
+  let walking=false,sleeping=false,wearsHelmet=false,helmetLoading=false,disposed=false;
   let mintHelmet:Group|undefined;
   let modelOrder=0;
 
@@ -72,27 +75,32 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   let stride=0,bob=0;
 
   const pose=(time:number,still:boolean)=>{
-    const breath=!still&&!walking?Math.sin(time*2.3):0;
-    const swing=still?0:stride;
+    const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
+    const swing=still||sleeping?0:stride;
+    const crouch=sleeping ? .70 : 1;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=shellRestY+(still?0:bob)+breath*.009;
+    shell.position.y=shellRestY-(sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
     for(const {node,restY,direction} of legs){
       const step=swing*direction;
       node.rotation.x=step;
-      node.position.y=restY+Math.abs(step)*.13+Math.max(0,step)*.12;
+      node.scale.y=crouch;
+      node.position.y=restY*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
     }
+    sleep.pose(time,still);
   };
   return {
     object,pose,
     place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,wearsHelmet:boolean,order:number){
       walking=mode==="walk";
+      sleeping=mode==="sleep";
+      sleep.setActive(sleeping);
       stride=gait*.72*Math.PI/180; // Keep the steps compact with the narrower stance.
       bob=lift*.017;
       object.position.set(x,0,z);
       // A slight turn into the direction of travel keeps the face readable
       // from the fixed isometric camera, even at the normal overview zoom.
       pivot.rotation.y=FRONT+(walking?heading*.51:0);
-      oracleGlow.visible=glow;
+      oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);
       orderShop(pivot,order);
@@ -100,6 +108,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     },
     dispose(){
       disposed=true;
+      sleep.dispose();
       disposeThreeShop(pivot);
       shadow.geometry.dispose();
       shadow.material.dispose();
