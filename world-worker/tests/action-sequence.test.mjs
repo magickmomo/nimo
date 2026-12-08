@@ -4,6 +4,7 @@ import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const step=(action,target,seed=null)=>({action,target,seed});
 const plan=[step("travel_to_object","tree_004"),step("pick_fruit","tree_004"),step("eat_fruit","amber")];
+const planArgs=(steps)=>{const [first,...next]=steps;return {first:first ? [first.action,first.target,first.seed].filter(x=>x!==null).join(":") : "",next};};
 const call=(name,args)=>Response.json({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
 const observe=()=>call("observe",{text:"Looking around.",intentDisposition:"keep"});
 const world=sqlite=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
@@ -21,7 +22,7 @@ test("one model choice runs three dependent real tools on separate turns",async 
   const requests=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     requests.push(JSON.parse(init.body));
-    return call("plan_actions",{steps:plan});
+    return call("plan_actions",planArgs(plan));
   });
   assert.match((await tick(env,true)).toolOutcome,/beside tree_004/);
   assert.ok(requests[0].tools.some(x=>x.name==="plan_actions"));
@@ -41,7 +42,7 @@ test("a failed action reports what happened and cancels the unrun tail",async t=
   const requests=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     requests.push(JSON.parse(init.body));
-    return requests.length===1?call("plan_actions",{steps:plan}):observe();
+    return requests.length===1?call("plan_actions",planArgs(plan)):observe();
   });
   await tick(env,true);
   sqlite.exec("UPDATE world_food_trees SET stock=0 WHERE id='tree_004'");
@@ -59,7 +60,7 @@ for(const reason of ["new critical need","visitor","expired","no longer offered"
     const requests=[];
     t.mock.method(globalThis,"fetch",async (_url,init)=>{
       requests.push(JSON.parse(init.body));
-      if(requests.length===1)return call("plan_actions",{steps:plan});
+      if(requests.length===1)return call("plan_actions",planArgs(plan));
       if(reason==="visitor")return call("reply",{text:"Hello",replyIntent:null,intentDisposition:"keep"});
       return observe();
     });
@@ -81,7 +82,7 @@ test("single actions work with the feature flag off and malformed plans are reje
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     supplied=JSON.parse(init.body);
     return supplied.tools.some(x=>x.name==="plan_actions")
-      ?call("plan_actions",{steps:[...plan,plan[2]]}):observe();
+      ?call("plan_actions",planArgs([...plan,plan[2]])):observe();
   });
   assert.equal((await tick({...env,ACTION_SEQUENCES:undefined},true)).action,"OBSERVE");
   assert.ok(!supplied.tools.some(x=>x.name==="plan_actions"));
@@ -93,7 +94,7 @@ test("single actions work with the feature flag off and malformed plans are reje
 for(const count of [1,2]){
   test(`a valid ${count}-step plan runs exactly ${count} steps`,async t=>{
     const {env,tick,sqlite}=await fixture();
-    const fetchStub=t.mock.method(globalThis,"fetch",async()=>call("plan_actions",{steps:plan.slice(0,count)}));
+    const fetchStub=t.mock.method(globalThis,"fetch",async()=>call("plan_actions",planArgs(plan.slice(0,count))));
     for(let n=0;n<count;n++)assert.equal((await tick(env,true)).status,"ok");
     assert.equal(fetchStub.mock.callCount(),1);
     assert.equal(world(sqlite).actionSequence,undefined);
@@ -103,7 +104,7 @@ for(const count of [1,2]){
 test("a plan cannot use an unavailable first action or an unrelated tool",async t=>{
   const {env,tick,sqlite}=await fixture();
   const invalid=[[step("eat_fruit","amber")],[plan[0],step("draft_social_post","not permitted")],[]];
-  t.mock.method(globalThis,"fetch",async()=>call("plan_actions",{steps:invalid.shift()}));
+  t.mock.method(globalThis,"fetch",async()=>call("plan_actions",planArgs(invalid.shift())));
   for(let i=0;i<3;i++)assert.equal((await tick(env,true)).status,"model_error");
   assert.equal(world(sqlite).actionSequence,undefined);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TRAVEL_OK'").get().n,0);
@@ -113,7 +114,7 @@ test("the queue is private and owner pause drops it immediately",async t=>{
   const {env,tick,sqlite}=await fixture();
   const {default:worker}=await loadWorldWorker();
   const settings={...env,WORLD_INTERNAL_SECRET:"test-secret"};
-  const requests=t.mock.method(globalThis,"fetch",async()=>call("plan_actions",{steps:plan}));
+  const requests=t.mock.method(globalThis,"fetch",async()=>call("plan_actions",planArgs(plan)));
   await tick(settings,true);
   assert.equal(world(sqlite).actionSequence.remaining.length,2);
   const marker=new URL("https://world.local");
@@ -123,12 +124,21 @@ test("the queue is private and owner pause drops it immediately",async t=>{
   for(const path of ["/snapshot","/snapshot/live"]){
     const resp=await route(path);
     assert.equal(resp.status,200);
-    assert.equal((await resp.json()).world.state.actionSequence,undefined);
+    const {world:{state}}=await resp.json();
+    assert.equal(state.actionSequence,undefined);
+    assert.equal(state.lastActionPlan,undefined);
   }
+  assert.equal((await worker.fetch(new Request(new URL("/action-queue",marker)),settings,{waitUntil(){}})).status,401);
+  const queued=await route("/action-queue");
+  assert.equal(queued.headers.get("cache-control"),"no-store");
+  const view=await queued.json();
+  assert.deepEqual(view.remaining.map(x=>x.name),["pick_fruit","eat_fruit"]);
+  assert.deepEqual(view.lastPlan.steps.map(x=>x.name),["travel_to_object","pick_fruit","eat_fruit"]);
   const paused=await route("/control",{method:"POST",body:JSON.stringify({enabled:false})});
   assert.equal(paused.status,200);
   assert.equal(world(sqlite).actionSequence,undefined);
   assert.equal((await tick(settings,true)).status,"sleeping");
+  assert.deepEqual((await (await route("/action-queue")).json()).remaining,[]);
   assert.equal(requests.mock.callCount(),1);
 });
 
@@ -152,8 +162,8 @@ test("two verified failures escalate once and one Astra call executes three real
   const req=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     const p=JSON.parse(init.body); req.push(p);
-    return p.model==="gpt-6-astra"?billed("plan_actions",{steps:[
-      step("discard_wildflower","wildflower"),step("pick_fruit","tree_004"),step("eat_fruit","amber")]})
+    return p.model==="gpt-6-astra"?billed("plan_actions",planArgs([
+      step("discard_wildflower","wildflower"),step("pick_fruit","tree_004"),step("eat_fruit","amber")]))
       :pick();
   });
   assert.match((await tick(settings,true)).toolOutcome,/bag is full/i);
@@ -216,8 +226,8 @@ test("planner can walk to the shop and complete the quantity choice without a fo
     if(p.model==="gpt-6-astra"){
       const facts=JSON.parse(p.input.split("\n\n")[1]);
       assert.ok(facts.reachableObjects.includes("store_001"));
-      return billed("plan_actions",{steps:[
-        step("travel_to_object","store_001"),step("sell_item","wildflower"),step("confirm_sale","2")]});
+      return billed("plan_actions",planArgs([
+        step("travel_to_object","store_001"),step("sell_item","wildflower"),step("confirm_sale","2")]));
     }
     return pick();
   });
@@ -228,4 +238,99 @@ test("planner can walk to the shop and complete the quantity choice without a fo
   assert.match((await tick(settings,true)).toolOutcome,/SELL_ITEM OK/);
   assert.equal(req.length,3);
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM wildflower_inventory").get().n,6);
+});
+
+test("plan choices expose exact first targets, not stale plot stages or adjacent destinations",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  sqlite.exec(`UPDATE world_position SET x=10,y=9;
+    INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',0);
+    UPDATE garden_plots SET crop='turnip',planted_at=1,watered_at=NULL WHERE id='plot_001';`);
+  let choices;
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    choices=JSON.parse(init.body).tools.find(x=>x.name==="plan_actions").parameters.properties.first.enum;
+    return observe();
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.ok(choices.includes("water_plot:plot_001")); // The empty can still has in-world feedback.
+  assert.ok(!choices.includes("travel_to_object:plot_001"));
+  assert.ok(!choices.some(s=>s.startsWith("plant_seed:plot_001")||s==="harvest_crop:plot_001"));
+  sqlite.exec("UPDATE garden_plots SET watered_at=unixepoch()*1000 WHERE id='plot_001'");
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.ok(!choices.includes("water_plot:plot_001"));
+});
+
+test("matched watering replay compares paid calls, elapsed time and read statements under the normal tick gate",async t=>{
+  const start=Date.parse("2026-12-08T12:00:00Z");
+  t.mock.timers.enable({apis:["Date"],now:start});
+  let sends, usePlans;
+  const route=[
+    ["travel_to_object",{objectId:"well_001"}],
+    ["fill_can",{}],
+    ["travel_to_object",{objectId:"plot_001"}],
+    ["water_plot",{plotId:"plot_001"}],
+  ];
+  const stub=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    const p=JSON.parse(init.body);
+    assert.equal(p.model,"gpt-6-luna");
+    const position=++sends;
+    if(position===1&&usePlans){
+      assert.ok(p.tools.find(x=>x.name==="plan_actions").parameters.properties.first.enum.includes("travel_to_object:well_001"));
+      return call("plan_actions",planArgs([step("travel_to_object","well_001"),step("fill_can","well_001"),step("travel_to_object","plot_001")]));
+    }
+    const [name,args]=route[usePlans?3:position-1]??[];
+    assert.ok(name,"unexpected additional request");
+    return call(name,{...args,goal:null,intentDisposition:"keep"});
+  });
+  const stats=[];
+  for(const [mode,plans,fast] of [["single",false,false],["normal queue",true,false],["fast queue",true,true]]){
+    t.mock.timers.setTime(start);
+    sends=0;usePlans=plans;
+    const {env,tick,sqlite}=await fixture();
+    sqlite.exec(`UPDATE world_position SET x=10,y=9;
+      UPDATE world SET next_tick='2026-12-08T12:00:00.000Z',state=json_remove(state,'$.lastTick') WHERE id=1;
+      INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',0);
+      UPDATE garden_plots SET crop='turnip',planted_at=1,watered_at=NULL WHERE id='plot_001';`);
+    let reads=0,checks=0,turns=0;
+    const prepare=env.DB.prepare;
+    const instrument=stmt=>({...stmt,bind:(...values)=>instrument(stmt.bind(...values)),
+      first:(...args)=>{reads++;return stmt.first(...args);},all:()=>{reads++;return stmt.all();}});
+    const DB={...env.DB,prepare:sql=>instrument(prepare(sql))};
+    for(let i=0;i<30;i++){
+      const r=await tick({...env,DB,OPENAI_MODEL:"gpt-6-luna",ACTION_SEQUENCES:plans?"true":"false",FAST_ACTION_QUEUE:fast?"true":"false"});
+      checks++;
+      assert.ok(["ok","not_due","action_in_progress"].includes(r.status),JSON.stringify(r));
+      if(r.status==="ok")turns++;
+      if(sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at!==null)break;
+      const early=(r.status==="action_in_progress"||r.queuedNext);
+      const elapsed=Date.now()-start;
+      t.mock.timers.setTime(start+elapsed+(early?2000:10000));
+    }
+    assert.ok(sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at);
+    stats.push({mode,simulatedSeconds:(Date.now()-start)/1000,turns,modelCalls:sends,readStatements:reads,checks});
+  }
+  assert.equal(stub.mock.callCount(),8);
+  assert.deepEqual(stats.map(x=>[x.turns,x.modelCalls]),[[4,4],[4,2],[4,2]]);
+  assert.ok(stats[2].simulatedSeconds<stats[1].simulatedSeconds);
+  assert.ok(stats[2].readStatements<=stats[1].readStatements);
+  console.log("MATCHED_QUEUE_REPLAY",JSON.stringify(stats));
+});
+
+test("a fast queue invalidation does not accelerate the next paid call",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-08T12:00:00Z")});
+  const {env,tick,sqlite}=await fixture();
+  const settings={...env,FAST_ACTION_QUEUE:"true"};
+  sqlite.exec("UPDATE world SET next_tick='2026-12-08T12:00:00.000Z',state=json_remove(state,'$.lastTick')");
+  let requests=0;
+  const calls=t.mock.method(globalThis,"fetch",async()=>++requests===1?call("plan_actions",planArgs(plan)):observe());
+  assert.equal((await tick(settings)).queuedNext,true);
+  t.mock.timers.tick(2000);
+  sqlite.exec("UPDATE world_food_trees SET last_seen_stock=0 WHERE id='tree_004'");
+  assert.equal((await tick(settings)).status,"not_due");
+  assert.equal(world(sqlite).actionSequence,undefined);
+  assert.equal(calls.mock.callCount(),1);
+  t.mock.timers.tick(27999);
+  assert.equal((await tick(settings)).status,"not_due");
+  t.mock.timers.tick(1);
+  assert.equal((await tick(settings)).action,"OBSERVE");
+  assert.equal(calls.mock.callCount(),2);
 });

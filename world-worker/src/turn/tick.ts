@@ -44,6 +44,7 @@ type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
 function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
 
 const DECISION_INTERVAL_MS = 30_000; // At most two decisions per minute while idle.
+const QUEUED_STEP_INTERVAL_MS = 2_000; // Allow time for each completed action to be visible.
 const DECISION_CLAIM_LEASE_MS = 120_000; // Prevent overlapping model calls; recover if a Worker dies.
 
 // A visitor message remains pending until a verified reply is journalled.
@@ -76,7 +77,8 @@ export async function tick(env: Env, experiment = false) {
   if (Date.parse(world.next_tick) > now.getTime() && budgetPause(world.state) && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
-  if (!experiment && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
+  const fastQueue=env.FAST_ACTION_QUEUE==="true"&&env.ACTION_SEQUENCES==="true";
+  if (!experiment && !(fastQueue&&world.state.actionSequence) && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
     return { status: "not_due" };
 
   // Atomically reserve a lease longer than a typical model call, so simultaneous
@@ -86,9 +88,9 @@ export async function tick(env: Env, experiment = false) {
     "UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?"
   ).bind(leaseUntil, world.next_tick).run();
   if (claimed.meta.changes !== 1) return { status: "already_claimed" };
-  const releaseDecisionSlot = async () => {
+  const releaseDecisionSlot = async (runAt=Date.now() + DECISION_INTERVAL_MS) => {
     // Minimum 30s after finishing, not simply 30s after starting the LLM call.
-    const eligibleAt = new Date(Date.now() + DECISION_INTERVAL_MS).toISOString();
+    const eligibleAt = new Date(runAt).toISOString();
     await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
       .bind(eligibleAt,leaseUntil).run();
   };
@@ -158,10 +160,12 @@ export async function tick(env: Env, experiment = false) {
     if(!hasCan)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
   }
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty")))gardenTools.push("plant_seed");
+  const plantPlotIds=garden.plots.filter(p=>p.stage==="empty"&&adjacent(position,p)).map(p=>p.id);
+  const harvestPlotIds=garden.plots.filter(p=>p.ready&&adjacent(position,p)).map(p=>p.id);
+  if(plantPlotIds.length)gardenTools.push("plant_seed");
   if(waterPlotIds.length)gardenTools.push("water_plot");
   // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready)))gardenTools.push("harvest_crop");
+  if(harvestPlotIds.length)gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
     const carried=[
       ...garden.inventory.map(i=>i.kind),
@@ -199,7 +203,7 @@ export async function tick(env: Env, experiment = false) {
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
   const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds,waterPlotIds},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
@@ -235,6 +239,11 @@ export async function tick(env: Env, experiment = false) {
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
       const id=await log(env.DB,"tool",content,"PLAN_STOPPED");
       history.unshift({id,kind:"tool",created_at:now.toISOString(),content,action:"PLAN_STOPPED"});
+    }
+    // Faster action timing must never make another paid decision eligible early.
+    if(!experiment&&queued?.modelNotBefore&&queued.modelNotBefore>now.getTime()){
+      await releaseDecisionSlot(queued.modelNotBefore);
+      return {status:"not_due"};
     }
     // Reserve quota *before* the model call, including failures.
     await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
@@ -388,6 +397,7 @@ export async function tick(env: Env, experiment = false) {
       {novelty:novelty.novelty});
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
+    ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
@@ -421,6 +431,9 @@ export async function tick(env: Env, experiment = false) {
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
   if(!toolFailed&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(fastQueue&&next.actionSequence){
+    next.actionSequence={...next.actionSequence,modelNotBefore:Date.now()+DECISION_INTERVAL_MS};
+  }
   delete (next as BudgetWorldState).budgetPause;
   const saved=JSON.stringify(next);
   if(next.actionSequence){
@@ -459,6 +472,8 @@ export async function tick(env: Env, experiment = false) {
   if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
-  await releaseDecisionSlot();
-  return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome };
+  const queuedNext=fastQueue&&!!next.actionSequence;
+  if(queuedNext)await releaseDecisionSlot(Date.now()+QUEUED_STEP_INTERVAL_MS);
+  else await releaseDecisionSlot();
+  return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome, ...(queuedNext?{queuedNext}: {}) };
 }

@@ -131,7 +131,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
-  const sequenceEnabled=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true";
+  const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
     ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
@@ -201,7 +201,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+draftGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(sequenceEnabled?sequenceGuidance:"")},
+    {role:"system",content:system+draftGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -214,7 +214,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(sequenceEnabled?[sequenceTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
@@ -261,7 +261,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const calls=data.output?.filter(o=>o.type==="function_call")??[];
   if(reasoningModel&&calls.length!==1)throw Error("Expected exactly one function call");
   if(reasoningModel&&calls[0].name===sequenceToolName){
-    if(!sequenceEnabled)throw Error("Action sequences unavailable");
+    if(!planTool)throw Error("Action sequences unavailable");
     return sequenceDecision(JSON.parse(calls[0].arguments??"{}"),menu,state.currentGoal);
   }
   let structuredThought:StructuredThought|undefined;

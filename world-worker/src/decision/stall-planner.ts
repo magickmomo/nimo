@@ -23,6 +23,8 @@ export async function tryStallPlanner(env:BudgetEnv&{OPENAI_API_KEY:string},args
   coins:number;onRequest:(p:unknown)=>void;onUsage:(p:Record<string,number>)=>void;
 }){
   const {blocker,now,state,menu,choices,capabilities,fullness,bag,coins,onRequest,onUsage}=args;
+  const planTool=sequenceTool(menu);
+  if(!planTool)return null;
   const related=new Set([blocker.action,"sell_item","travel_to_object","fill_can","take_can","buy_item"]);
   const facts={
     goal:state.currentGoal?.slice(0,180)??null,blocker,fullness,bag,coins,
@@ -33,7 +35,7 @@ export async function tryStallPlanner(env:BudgetEnv&{OPENAI_API_KEY:string},args
   };
   const payload={model:PLANNER_MODEL,service_tier:"default",reasoning:{effort:"low"},max_output_tokens:PLANNER_OUTPUT_MAX,
     input:"You are Nimo. A recent action failed twice. Choose a useful next step or a short plan that can make progress. Use current facts and actions; do not predict success or repeat the blocked first step unchanged. Travel to an object brings you alongside it. A sale with identical items asks how many before selling. If no useful plan fits these tools, use no_plan."+sequenceGuidance+"\n\n"+JSON.stringify(facts),
-    tools:[sequenceTool,pauseTool],tool_choice:"required",parallel_tool_calls:false};
+    tools:[planTool,pauseTool],tool_choice:"required",parallel_tool_calls:false};
   let res:Response;
   try{
     res=await budgetFetch(env,"planner","https://api.openai.com/v1/responses",{

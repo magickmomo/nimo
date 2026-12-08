@@ -1,14 +1,17 @@
 "use client";
 
 import {useEffect,useState} from "react";
+import ActionQueuePanel from "./action-queue-panel";
 import {getBudgetPause,type Snapshot} from "./world-snapshot";
 
 export default function WorldDetailsDrawer({data,isOwner,open,selectedObjectId,onClose,clock,settingRate,changeRate}:{
   data:Snapshot; isOwner:boolean; open:boolean; selectedObjectId:string|null; onClose:()=>void;
   clock:number; settingRate:boolean; changeRate:(rate:number)=>Promise<void>;
 }) {
+  const [diagnosticsOpen,setDiagnosticsOpen]=useState(false);
   const [budget,setBudget]=useState<{enabled:boolean;dailyMicropounds:number;monthlyMicropounds:number;dailyLimit:number;monthlyLimit:number;pacedLimit:number;stopped:string|null;memory?:{enabled:boolean;dailyMicropounds:number;monthlyMicropounds:number;dailyLimit:number;monthlyLimit:number}}|null>(null);
   useEffect(()=>{if(!isOwner||!open)return;let active=true;const load=async()=>{try{const r=await fetch("/api/world/budget",{cache:"no-store"});if(!r.ok)throw Error();const b=await r.json();if(active)setBudget(b);}catch{if(active)setBudget(null);}};void load();const timer=window.setInterval(()=>{void load();},60000);return()=>{active=false;window.clearInterval(timer);};},[isOwner,open]);
+  useEffect(()=>{if(!open)setDiagnosticsOpen(false);},[open]);
   if(!open)return null;
   const state=data.world.state;
   const {pause,pauseLabel}=getBudgetPause(state);
@@ -47,7 +50,7 @@ export default function WorldDetailsDrawer({data,isOwner,open,selectedObjectId,o
           <p className="meta">Environment properties are verified; labels and notes are Nimo's own interpretation.</p>
         </> : <p className="meta">Click an object in Nimo’s Garden to see his saved observations, labels and notes.</p>}
       </details>
-      {isOwner && <details className="world-card world-secondary-panel world-operator-settings">
+      {isOwner && <details className="world-card world-secondary-panel world-operator-settings" onToggle={event=>setDiagnosticsOpen(event.currentTarget.open)}>
         <summary>Diagnostics &amp; controls</summary>
         <p className="meta">Technical history remains in the owner export.</p>
         <div className="world-hunger-rate">
@@ -59,6 +62,7 @@ export default function WorldDetailsDrawer({data,isOwner,open,selectedObjectId,o
           </select>
         </div>
 
+        <ActionQueuePanel active={diagnosticsOpen} names={Object.fromEntries((data.objects??[]).map(o=>[o.id,o.label||o.id]))}/>
         <h3>Action allowance</h3>
         {budget?.enabled ? <div className="world-budget-summary">
           <p>Daily: £{(budget.dailyMicropounds/1e6).toFixed(3)} / £{(budget.dailyLimit/1e6).toFixed(2)} · £{(Math.max(0,budget.dailyLimit-budget.dailyMicropounds)/1e6).toFixed(3)} remaining</p>

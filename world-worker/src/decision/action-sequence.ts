@@ -5,23 +5,54 @@ const actions=["travel_to_object","pick_fruit","eat_fruit","buy_item","plant_see
 const targets=["objectId","treeId","fruit","itemId","plotId","plotId","plotId","item","quantity","fruit","kind",null,null] as const;
 export const sequenceToolName="plan_actions";
 const STRICT_MAX=3;
-export const sequenceTool={type:"function",name:sequenceToolName,strict:true,parameters:{
-  type:"object",additionalProperties:false,required:["steps"],properties:{steps:{
-    type:"array",minItems:1,maxItems:STRICT_MAX,items:{type:"object",additionalProperties:false,
-      required:["action","target","seed"],properties:{
-        action:{type:"string",enum:actions},target:{type:"string"},seed:{type:["string","null"]},
-      }},
-  }},
-}};
-export const sequenceGuidance="\nOptional plan_actions: 1–3 related steps. First must be offered now; later steps are checked after earlier outcomes. target is the matching object/tree/fruit/item/plot ID; seed is the packet ID for planting, otherwise null. For confirm_sale target is the quantity as text; for take_can/fill_can target is well_001. Failure stops the plan.";
+type Step={action:string;target:string;seed:string|null};
+function firstChoices(menu:ActionMenu){
+  const offered=new Map<string,Step>();
+  const add=(action:string,ids:readonly string[]=[],seeds:readonly (string|null)[]=[null])=>{
+    if(menu.tools.includes(action))for(const target of ids)for(const seed of seeds)
+      offered.set(action+":"+target+(seed?":"+seed:""),{action,target,seed});
+  };
+  add("travel_to_object",menu.travelObjectIds);
+  add("pick_fruit",menu.pickTreeIds);
+  add("eat_fruit",menu.heldFruit);
+  add("discard_fruit",menu.heldFruit);
+  add("discard_wildflower",menu.heldFlowerKinds);
+  add("buy_item",menu.vendingItemIds);
+  add("plant_seed",menu.plantPlotIds??menu.gardenPlotIds,menu.gardenSeedIds?.length?menu.gardenSeedIds:[null]);
+  add("water_plot",menu.waterPlotIds);
+  add("harvest_crop",menu.harvestPlotIds??menu.gardenPlotIds);
+  add("sell_item",menu.saleItems);
+  add("confirm_sale",Array.from({length:menu.saleQuote?.max??0},(_,i)=>String(i+1)));
+  add("take_can",["well_001"]);
+  add("fill_can",["well_001"]);
+  return offered;
+}
+export function sequenceTool(menu:ActionMenu){
+  const choices=[...firstChoices(menu).keys()];
+  if(!choices.length)return null;
+  return {type:"function",name:sequenceToolName,strict:true,parameters:{
+    type:"object",additionalProperties:false,required:["first","next"],properties:{
+      first:{type:"string",enum:choices},
+      next:{type:"array",maxItems:STRICT_MAX-1,items:{type:"object",additionalProperties:false,
+        required:["action","target","seed"],properties:{
+          action:{type:"string",enum:actions},target:{type:"string"},seed:{type:["string","null"]},
+        }},
+      },
+    },
+  }};
+}
+export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
 
-export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean};
+export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;modelNotBefore?:number};
 export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
   return {action:"ACT",toolCall:tool,goal,monologue:tool.name,activity:tool.name,replyIntent:null,intentDisposition:"keep"};
 }
 export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null){
-  const steps=(input as {steps?:unknown}|null)?.steps;
-  if(!Array.isArray(steps)||steps.length<1||steps.length>STRICT_MAX)throw Error("Plan must have 1–3 steps");
+  const {first,next}=(input??{}) as {first?:unknown;next?:unknown};
+  const initial=typeof first==="string"?firstChoices(menu).get(first):undefined;
+  if(!initial)throw Error("First plan step is not available");
+  if(!Array.isArray(next)||next.length>=STRICT_MAX)throw Error("Plan must have 1–3 steps");
+  const steps=[initial,...next];
   const plan=steps.map((step:unknown)=>{
     if(!step||typeof step!=="object"||Array.isArray(step))throw Error("Invalid plan step");
     const {action,target,seed}=step as Record<string,unknown>;
@@ -48,10 +79,10 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
     case "discard_fruit":
     case "eat_fruit": return menu.heldFruit.includes(tool.fruit);
     case "buy_item": return menu.vendingItemIds.includes(tool.itemId);
-    case "plant_seed": return menu.gardenPlotIds.includes(tool.plotId)&&
+    case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId)&&
       (tool.seed ? !!menu.gardenSeedIds?.includes(tool.seed) : !menu.gardenSeedIds?.length);
     case "water_plot": return !!menu.waterPlotIds?.includes(tool.plotId);
-    case "harvest_crop": return menu.gardenPlotIds.includes(tool.plotId);
+    case "harvest_crop": return (menu.harvestPlotIds??menu.gardenPlotIds).includes(tool.plotId);
     case "take_can":
     case "fill_can": return menu.gardenTools.includes(tool.name);
     case "confirm_sale": return !!menu.saleQuote&&tool.quantity>=1&&tool.quantity<=menu.saleQuote.max;

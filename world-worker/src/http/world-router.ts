@@ -74,6 +74,13 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store"}
       });
     }
+    if (path === "/action-queue" && request.method === "GET") {
+      if(env.ACTION_SEQUENCES!=="true")return json({enabled:false,remaining:[],lastPlan:null});
+      const {state}=await getWorld(env.DB);
+      const queue=state.actionSequence;
+      const active=queue&&queue.expiresAt>Date.now()&&!scheduledAsleep(new Date());
+      return json({enabled:true,remaining:active?queue.remaining:[],lastPlan:state.lastActionPlan??null});
+    }
     if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true",memory:await memoryBudgetSnapshot(env)});
     if (path === "/experience" && request.method === "GET") {
       return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
@@ -148,6 +155,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         world.state = { ...world.state, tools: [...AVAILABLE_TOOLS] };
         delete world.state.saleQuote;
         delete world.state.actionSequence;
+        delete world.state.lastActionPlan;
         delete world.state.stallPlannerCheckedDay;
         return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
