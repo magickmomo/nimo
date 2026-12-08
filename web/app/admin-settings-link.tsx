@@ -78,7 +78,7 @@ export default function AdminSettingsLink() {
   return <nav className="site-account-nav" aria-label="Account navigation">
     {session?.authenticated ? <>
       <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings{pendingRequests>0&&(pathname==="/world"||pathname.startsWith("/world/settings"))&&
-        <span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests}</span>}</a>
+        <span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests>99?"99+":pendingRequests}</span>}</a>
       <button className="site-owner-link" type="button" disabled={busy} onClick={()=>void signOut()}>{busy ? "Signing out…" : "Sign out"}</button>
     </> : <a className="site-owner-link" href="/login">Sign in</a>}
     {error && <span className="site-account-error" role="alert">{error}</span>}

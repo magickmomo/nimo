@@ -1261,7 +1261,7 @@ main:has(> .world-dashboard){
     position:fixed;
     top:0;
     left:132px;
-    right:160px;
+    right:248px; /* Leave room for Settings, its badge, and Sign out. */
     z-index:50;
     height:70px;
     min-height:0;
@@ -1347,9 +1347,7 @@ main:has(> .world-dashboard){
   }
 }
 
-/* Keep every navigation action reachable even when the owner buttons appear.
-   Centering an overflowing flex row clips its leading actions; start-alignment
-   lets the full row be scrolled instead. */
+/* Start-align toolbar links so the leading actions stay reachable if it overflows. */
 @media (min-width:1250px){
   .world-dashboard>.world-topbar{
     justify-content:flex-start;
