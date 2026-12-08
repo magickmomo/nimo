@@ -4,9 +4,9 @@ import {importTypeScript} from "./import-typescript.mjs";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
 
 const {setGalleryArtwork,listGalleryChoices,galleryWallSnapshot}=await importTypeScript(new URL("../src/gallery-wall.ts",import.meta.url));
-const {packGalleryInk,unpackGalleryInk,MAX_GALLERY_INK_LENGTH,GALLERY_WALL}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
+const {packGalleryInk,unpackGalleryInk,MAX_GALLERY_INK_LENGTH,GALLERY_WALL,isByGalleryWall}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
 const {WORLD_OBJECTS,isWalkable,shortestPath}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
-const beside={x:6,y:12};
+const beside={x:GALLERY_WALL.x,y:GALLERY_WALL.y+1};
 const strokes=[{points:[[0,180],[240,10],[60,2]],color:"#012345",width:11,opacity:.58}];
 
 function setup(withWall=true){
@@ -22,6 +22,12 @@ function setup(withWall=true){
 test("gallery wall occupies its own tile and is reachable beside the nook",()=>{
   assert.deepEqual(WORLD_OBJECTS.find(o=>o.id===GALLERY_WALL.id),GALLERY_WALL);
   assert.equal(isWalkable(GALLERY_WALL),false);
+  const nook=WORLD_OBJECTS.find(o=>o.kind==="garden_nook");
+  assert.equal(GALLERY_WALL.x,nook.x);
+  assert.equal(GALLERY_WALL.y,nook.y-2);
+  assert.equal(isWalkable(beside),true);
+  assert.equal(isByGalleryWall(beside),true);
+  assert.equal(isByGalleryWall(nook),false);
   assert.ok(shortestPath({x:4,y:4},beside)?.length);
 });
 
