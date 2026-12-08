@@ -1,12 +1,12 @@
-// The existing store is the south-west corner of the 3×2 display footprint.
+// The existing store is the south-west corner of the 5×3 display footprint.
 // Nothing here defines walkability: that remains owned by the live layout.
 export const SHOP_ID="store_001";
-export const SHOP_DISPLAY_WIDTH=2.92;
-export const SHOP_DISPLAY_DEPTH=1.92;
-export const SHOP_DISPLAY_HEIGHT=3.10;
+export const SHOP_DISPLAY_WIDTH=4.92;
+export const SHOP_DISPLAY_DEPTH=2.92;
+export const SHOP_DISPLAY_HEIGHT=4.65;
 
 export function shopDisplayCenter(x:number,z:number){
-  return {x:x+1,z:z-.5};
+  return {x:x+2,z:z-1};
 }
 
 // The model is rotated a quarter turn, so its source axes swap. Fit uniformly
