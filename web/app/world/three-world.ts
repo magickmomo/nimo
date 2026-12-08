@@ -5,7 +5,7 @@ import {
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {makeFruitTree} from "./three-tree";
 import {makeGardenWell,makeGardenBench} from "./three-garden-props";
-import {BENCH_ID,WELL_ID,benchCenter} from "./three-garden-placement";
+import {BENCH_ID,BENCH_ROTATION,WELL_ID,benchCenter,benchDisplayPoint} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {makeLiveGrass} from "./three-live-grass";
@@ -80,6 +80,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   let lastWindFrame=0;
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
   const well=makeGardenWell(),bench=makeGardenBench();
+  bench.object.rotation.y=BENCH_ROTATION;
   const furnishings=new Map([[WELL_ID,well],[BENCH_ID,bench]]);
   furnishings.forEach(({object})=>{object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
@@ -271,7 +272,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           const seated=node.querySelector<SVGGElement>("[data-three-seated]");
           if(!seated)return;
           art=seated;
-          anchor={x:center.x,y:.25,z:center.z+.11};
+          anchor={...benchDisplayPoint(x,z,0,.11),y:.25};
         }
         if(id===SHOP_ID&&shop){
           const center=shopDisplayCenter(Number(threeX),Number(threeZ));

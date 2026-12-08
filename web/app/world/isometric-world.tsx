@@ -11,7 +11,7 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
-import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,benchCenter,gardenTreeFruit} from "./three-garden-placement";
+import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,benchCenter,benchDisplayPoint,gardenTreeFruit} from "./three-garden-placement";
 import "./three-world.css";
 
 const HW = 29;
@@ -359,9 +359,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             const point=project({x:shopPlacement.x+x,y:shopPlacement.z+z});
             return `${point.x-p.x},${point.y-p.y-2}`;
           }).join(" "):null;
-          const bench=three.active&&sprite.id===BENCH_ID?benchCenter(sprite.x,sprite.y):null;
-          const benchHit=bench?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
-            const point=project({x:bench.x+x*BENCH_WIDTH/2,y:bench.z+z*BENCH_DEPTH/2});
+          const benchHit=three.active&&sprite.id===BENCH_ID?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
+            const corner=benchDisplayPoint(sprite.x,sprite.y,x*BENCH_WIDTH/2,z*BENCH_DEPTH/2);
+            const point=project({x:corner.x,y:corner.z});
             return `${point.x-p.x},${point.y-p.y-8}`;
           }).join(" "):null;
           const fruit=three.active&&sprite.kind==="tree"?gardenTreeFruit(sprite.id,fruitTrees.find(t=>t.id===sprite.id)?.seen_fruit):undefined;

@@ -8,12 +8,17 @@ async function load(path){
   const compiled=ts.transpileModule(source.replace(/from "three"/g,`from "${import.meta.resolve("three")}"`),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
   return import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
 }
-const {benchCenter,BENCH_WIDTH,gardenTreeFruit}=await load("../app/world/three-garden-placement.ts");
+const {benchCenter,benchDisplayPoint,insideBenchFootprint,BENCH_ROTATION,BENCH_WIDTH,gardenTreeFruit}=await load("../app/world/three-garden-placement.ts");
 const {makeGardenWell,makeGardenBench}=await load("../app/world/three-garden-props.ts");
 const {makeFruitTree}=await load("../app/world/three-tree.ts");
 test("the two-tile bench and 3D well keep the simulation anchors unchanged",()=>{
   const b=makeGardenBench(),w=makeGardenWell();
-  assert.deepEqual(benchCenter(5,12),{x:5.5,z:12});
+  assert.deepEqual(benchCenter(5,12),{x:5,z:11.5});
+  assert.deepEqual(benchDisplayPoint(5,12,1,.11),{x:5.11,z:10.5});
+  assert.ok(insideBenchFootprint(5,12,5,11)&&insideBenchFootprint(5,12,5,12));
+  assert.equal(insideBenchFootprint(5,12,6,12),false);
+  const across=new Vector3(1,0,0).applyAxisAngle(new Vector3(0,1,0),BENCH_ROTATION);
+  assert.ok(Math.abs(across.x)<1e-9 && across.z===-1);
   const bounds=new Box3();
   for(const mesh of b.object.children)if(mesh.material instanceof MeshLambertMaterial)bounds.union(new Box3().setFromObject(mesh));
   const size=bounds.getSize(new Vector3());
