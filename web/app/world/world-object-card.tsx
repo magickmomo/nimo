@@ -49,7 +49,11 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
     <header>
       <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":"In the garden"}</small><h2>{name}</h2></div>
       <div className="garden-object-controls">
-        <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>⋯</button>
+        <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+            <circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/>
+          </svg>
+        </button>
         <button type="button" aria-label="Close object card" onClick={onClose}>×</button>
       </div>
     </header>
