@@ -15,7 +15,7 @@ export default function World() {
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
   return (
     <div className="world-page world-dashboard">
-      <WorldPanelControls sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
+      <WorldPanelControls isOwner={isOwner} sidebarVisible={sidebarVisible} mobilePanelOpen={mobilePanelOpen}
         toggleSidebar={()=>setSidebarVisible(value=>!value)} toggleMobilePanel={()=>setMobilePanelOpen(value=>!value)}>
         {error && <div className="world-warning" role="status">{error}</div>}
         {data?.offline && <div className="world-warning world-offline-warning" role="status">
