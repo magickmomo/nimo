@@ -1,8 +1,8 @@
 import type {Point,WorldObject} from "./map-layout";
 
 export const GALLERY_WALL_ID="gallery_wall_001";
-// In line with the garden nook, with a walking tile between the two.
-export const GALLERY_WALL={id:GALLERY_WALL_ID,x:5,y:10,kind:"gallery_wall"} as const satisfies WorldObject;
+// Up-screen from the garden nook in the isometric view, with open grass between them.
+export const GALLERY_WALL={id:GALLERY_WALL_ID,x:3,y:10,kind:"gallery_wall"} as const satisfies WorldObject;
 
 export function isByGalleryWall(position:Point){
   return Math.abs(position.x-GALLERY_WALL.x)+Math.abs(position.y-GALLERY_WALL.y)===1;

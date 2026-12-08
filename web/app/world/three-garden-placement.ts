@@ -25,6 +25,10 @@ export function insideBenchFootprint(anchorX:number,anchorZ:number,x:number,z:nu
   return Math.abs(x-center.x)<BENCH_DEPTH/2&&Math.abs(z-center.z)<BENCH_WIDTH/2;
 }
 
+// The 3D bench is offset half a tile along its nook’s Z axis.
+// Match its projected centre, shifting the gallery within its own tile without changing depth.
+export function galleryDisplayCenter(x:number,z:number){return {x:x+.25,z:z-.25};}
+
 // Default kinds for the live layout. Prefer the latest inspected kind if the
 // world supplies one. Decorative fruit does not represent real-time stock.
 const defaultFruit:Readonly<Record<string,"amber"|"blue"|"red">>={

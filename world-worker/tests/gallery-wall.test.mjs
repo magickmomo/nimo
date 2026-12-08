@@ -23,8 +23,8 @@ test("gallery wall occupies its own tile and is reachable beside the nook",()=>{
   assert.deepEqual(WORLD_OBJECTS.find(o=>o.id===GALLERY_WALL.id),GALLERY_WALL);
   assert.equal(isWalkable(GALLERY_WALL),false);
   const nook=WORLD_OBJECTS.find(o=>o.kind==="garden_nook");
-  assert.equal(GALLERY_WALL.x,nook.x);
-  assert.equal(GALLERY_WALL.y,nook.y-2);
+  assert.equal(GALLERY_WALL.x-GALLERY_WALL.y,nook.x-nook.y);
+  assert.equal(GALLERY_WALL.x+GALLERY_WALL.y,nook.x+nook.y-4);
   assert.equal(isWalkable(beside),true);
   assert.equal(isByGalleryWall(beside),true);
   assert.equal(isByGalleryWall(nook),false);
