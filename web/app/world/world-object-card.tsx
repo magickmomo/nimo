@@ -14,7 +14,8 @@ export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibi
 const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
   store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",oracle:"Oracle"};
 
-export default function WorldObjectCard({data,selection,onView,onClose}:{
+export default function WorldObjectCard({data,selection,onView,onClose,artDemo}:{
+  artDemo?:{paper:string;brush:boolean;onPaper:(paper:string)=>void;onBrush:(brush:boolean)=>void};
   data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
 }){
   const {id,view}=selection;
@@ -65,7 +66,7 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
   const isOpen=view!=="card"&&view!=="menu";
   return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
     <header>
-      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":view==="exhibition"?"Chosen by Nimo":"In the garden"}</small><h2>{name}</h2></div>
+      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":view==="exhibition"?(artDemo?"Preview · sample drawing":"Chosen by Nimo"):"In the garden"}</small><h2>{name}</h2></div>
       <div className="garden-object-controls">
         <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
@@ -96,6 +97,17 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
         <figure className="garden-gallery-art">
           <SketchCanvas drawing={{...data.galleryWall,strokes:galleryStrokes}}/>
           <figcaption>{data.galleryWall.title}</figcaption>
+          {artDemo&&<div style={{display:"flex",gap:".65rem",flexWrap:"wrap",padding:".55rem 0"}}>
+            <label>Paper{" "}<select value={artDemo.paper} onChange={event=>artDemo.onPaper(event.target.value)}>
+              <option value="#163a43">Midnight teal</option>
+              <option value="#faf5e9">Parchment</option>
+              <option value="#edcaca">Rose</option>
+            </select></label>
+            <label>Strokes{" "}<select value={artDemo.brush?"brush":"pencil"} onChange={event=>artDemo.onBrush(event.target.value==="brush")}>
+              <option value="brush">Brush wash</option>
+              <option value="pencil">Pencil</option>
+            </select></label>
+          </div>}
         </figure>:<p>The frame is empty until Nimo hangs one of his finished sketches.</p>)}
       {view==="fruit"&&<p>{tree?.seen_fruit?
         <>Nimo last saw {tree.last_seen_stock??"an unknown number of"} {tree.seen_fruit} fruit. This isn’t live stock.</>:
