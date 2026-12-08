@@ -156,7 +156,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         delete world.state.saleQuote;
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
-        delete world.state.stallPlannerCheckedDay;
+        delete world.state.actionQueueStats;
         return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);

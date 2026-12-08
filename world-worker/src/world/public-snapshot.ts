@@ -18,7 +18,7 @@ export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown):
   delete world.state.saleQuote;
   delete world.state.actionSequence;
   delete world.state.lastActionPlan;
-  delete world.state.stallPlannerCheckedDay;
+  delete world.state.actionQueueStats;
   return {
     world,events:await publicEvents(db),position:await getPosition(db),
     journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),

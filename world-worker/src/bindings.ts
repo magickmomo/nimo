@@ -18,6 +18,5 @@ export type Env = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   FAST_ACTION_QUEUE?: string;
-  STALL_PLANNER?: string;
   WORLD_INTERNAL_SECRET: string;
 };

@@ -7,11 +7,7 @@ export type BudgetEnv={
  MEMORY_DAILY_LIMIT_MICROPOUNDS?:string;
  MEMORY_MONTHLY_LIMIT_MICROPOUNDS?:string;
 };
-type BudgetPurpose="cognition"|"memory"|"planner";
-export const PLANNER_MODEL="gpt-6-astra", PLANNER_OUTPUT_MAX=600;
-export const PLANNER_LIMITS={daily:120_000,monthly:1_000_000};
-const PLANNER_INPUT_MAX=5_000, PLANNER_FRAMING=1024;
-export class PlannerUnavailable extends Error {}
+type BudgetPurpose="cognition"|"memory";
 type Limits={daily:number;monthly:number};
 function memoryLimits(env:BudgetEnv):Limits|null{
  const parse=(value?:string)=>value&&/^\d+$/.test(value)?Number(value):NaN;
@@ -54,18 +50,6 @@ export function quote(body:string){
  const reserve=micros(bytes+4096,max,price);
  return {model:payload.model,price,reserve};
 }
-// OpenAI Standard short context, 8 Dec 2026. Reserve at the higher
-// cache-write input rate and use the existing tax/FX buffer. A conservative
-// UTF-8 size bound includes the full payload/schema and provider framing.
-function plannerQuote(body:string){
- const p=JSON.parse(body) as {model?:string;max_output_tokens?:number;service_tier?:string;tools?:{type?:string}[]};
- const bound=new TextEncoder().encode(body).length+PLANNER_FRAMING;
- if(p.model!==PLANNER_MODEL||p.max_output_tokens!==PLANNER_OUTPUT_MAX||p.service_tier!=="default"||
-    !p.tools?.length||p.tools.some(t=>t.type!=="function")||bound>PLANNER_INPUT_MAX)
-  throw new PlannerUnavailable("Planner model, request size, or service tier outside cap");
- const price:[number,number]=[12.5,50];
- return {model:p.model,price,reserve:micros(bound,PLANNER_OUTPUT_MAX,price)};
-}
 // Deploy the Worker before enabling ledger triggers, so every production
 // reservation already verifies RETURNING rather than trigger-inflated metadata.
 async function withBudgetRollup<T>(fast:()=>Promise<T>,legacy:()=>Promise<T>){
@@ -79,7 +63,7 @@ export async function budgetSnapshot(db:D1Database,now=new Date(),purpose:Budget
   ()=>db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=? AND purpose=?").bind(day,month,purpose).first<{daily:number;monthly:number}>()
  );
  const stop=await db.prepare("SELECT reason FROM api_budget_stop WHERE id=1").first<{reason:string}>();
- return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="cognition"?pacedLimit(now):limits.daily,stopped:stop?.reason??null};
+ return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="memory"?limits.daily:pacedLimit(now),stopped:stop?.reason??null};
 }
 export async function memoryBudgetSnapshot(env:BudgetEnv,now=new Date()){
  const limits=memoryLimits(env);
@@ -95,38 +79,30 @@ function memoryRetry(now:Date,monthly:number,reserve:number,limits:Limits,stoppe
  const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
  return new BudgetBlocked("Daily memory allowance exhausted",nextDay.toISOString(),"exhausted");
 }
-export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string,init:RequestInit,now=new Date(),onDispatch?:()=>void):Promise<Response>{
- const planner=purpose==="planner";
- if(env.API_BUDGET_ENABLED!=="true"){
-  if(planner)throw new PlannerUnavailable("Planner requires budget enforcement");
-  return fetch(url,init);
- }
- const limits=planner?PLANNER_LIMITS:purpose==="memory"?memoryLimits(env):{daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT};
+export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string,init:RequestInit,now=new Date()):Promise<Response>{
+ if(env.API_BUDGET_ENABLED!=="true")return fetch(url,init);
+ const limits=purpose==="memory"?memoryLimits(env):{daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT};
  if(!limits)throw new BudgetBlocked("Separate memory allowance not configured");
  if(typeof init.body!=="string")throw new BudgetBlocked("Request must have a bounded text body");
- const {model,price,reserve}=planner?plannerQuote(init.body):quote(init.body);
+ const {model,price,reserve}=quote(init.body);
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
  // Single conditional write serializes concurrent claims in D1, within each purpose.
  const reserveClaim=(dailyExpr:string,monthlyExpr:string)=>env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
  SELECT ?,?,?,?,?,?,?,'reserved' WHERE NOT EXISTS(SELECT 1 FROM api_budget_stop)
- ${planner?"AND NOT EXISTS(SELECT 1 FROM api_budget_totals WHERE period=? AND purpose='planner') AND (SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name IN ('api_budget_accumulate','api_budget_reconcile','api_budget_subtract'))=3":""}
  AND ${dailyExpr}+?<=?
  AND ${monthlyExpr}+?<=? RETURNING id`)
- .bind(id,day,month,purpose,model,reserve,reserve,...(planner?[day]:[]),day,purpose,reserve,purpose==="cognition"?pacedLimit(now):limits.daily,month,purpose,reserve,limits.monthly).first<{id:string}>();
- const claimRollup=()=>reserveClaim("COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)","COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)");
- const claimed=planner?await claimRollup().catch(()=>{throw new PlannerUnavailable("Planner ledger unavailable");}):await withBudgetRollup(
-  claimRollup,
+ .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now),month,purpose,reserve,limits.monthly).first<{id:string}>();
+ const claimed=await withBudgetRollup(
+  ()=>reserveClaim("COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)","COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)"),
   ()=>reserveClaim("(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=? AND purpose=?)","(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=? AND purpose=?)")
  );
  if(claimed?.id!==id){
-  if(planner)throw new PlannerUnavailable("Planner daily call or spend cap, monthly cap, or safety stop");
   const snapshot=await budgetSnapshot(env.DB,now,purpose,limits);
   throw purpose==="memory"
     ?memoryRetry(now,snapshot.monthlyMicropounds,reserve,limits,snapshot.stopped)
     :budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped);
  }
  // Unknown charges, transport failures and crashes retain the full reservation.
- onDispatch?.();
  const response=await fetch(url,init);
  if(response.ok){
   const data=await response.clone().json().catch(()=>null) as {usage?:{input_tokens?:number;output_tokens?:number;prompt_tokens?:number;completion_tokens?:number}}|null;

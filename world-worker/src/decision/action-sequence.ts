@@ -43,7 +43,7 @@ export function sequenceTool(menu:ActionMenu){
 }
 export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
 
-export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;modelNotBefore?:number};
+export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number};
 export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
   return {action:"ACT",toolCall:tool,goal,monologue:tool.name,activity:tool.name,replyIntent:null,intentDisposition:"keep"};
 }
@@ -95,5 +95,5 @@ export function canContinueSequence(queue:ActionSequence,menu:ActionMenu,now:num
     queue.remaining.length>0&&queue.remaining.length<STRICT_MAX&&canRunStep(queue.remaining[0],menu);
 }
 export function beginActionSequence(tail:DecisionTool[],now:number,critical:boolean):ActionSequence {
-  return {remaining:tail,expiresAt:now+5*60_000,criticalAtStart:critical};
+  return {remaining:tail,length:tail.length+1,expiresAt:now+5*60_000,criticalAtStart:critical};
 }

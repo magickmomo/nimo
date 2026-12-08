@@ -1,4 +1,3 @@
-import {repeatedBlocker,tryStallPlanner} from "./stall-planner";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,type BudgetEnv} from "../api-budget";
@@ -32,7 +31,6 @@ type DecisionEnv = BudgetEnv & {
   STRUCTURED_THINKING?: string;
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
-  STALL_PLANNER?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -52,7 +50,6 @@ type DecisionContext = {
   knownObjectIds: readonly string[];
   longTermMemories: Awaited<ReturnType<typeof consolidatedMemories>>;
   urgentNeed?: UrgentNeed;
-  carriedFlowers?: readonly string[];
   projects: Awaited<ReturnType<typeof projectList>>;
   creatorRequests: Awaited<ReturnType<typeof requestContext>>;
   sketchbook: Awaited<ReturnType<typeof sketchbookSnapshot>>;
@@ -63,13 +60,12 @@ export type ModelDecision = Decision & {structuredThought?:StructuredThought;int
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
-  knownObjectIds,longTermMemories,urgentNeed,carriedFlowers,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,
+  knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,
 }: DecisionContext, {
-  onUsage,onRequest,turnStartedAt,
+  onUsage,onRequest,
 }: {
   onUsage: (usage:Record<string,number>)=>void;
   onRequest: (payload:unknown)=>void;
-  turnStartedAt?:Date;
 }): Promise<ModelDecision> {
   if (!env.OPENAI_API_KEY) throw new Error("AI key not configured");
   const system = `You are Nimo. Choose your next action.
@@ -98,26 +94,6 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const plannerDay=turnStartedAt?.toISOString().slice(0,10);
-  if(turnStartedAt&&plannerDay&&state.stallPlannerCheckedDay!==plannerDay&&env.STALL_PLANNER==="true"&&
-     env.API_BUDGET_ENABLED==="true"&&env.ACTION_SEQUENCES==="true"&&env.INTENTION_PROGRESS==="true"&&
-     !pendingMessage&&!urgentNeed&&!menu.saleQuote){
-    const blocker=repeatedBlocker(state,menu);
-    if(blocker){
-      state.stallPlannerCheckedDay=plannerDay;
-      const items:Record<string,number>=Object.create(null);
-      for(const item of [...food.inventory.map(i=>i.fruit),...garden.inventory.map(i=>i.kind),...(carriedFlowers??[])]){
-        items[item]=(items[item]??0)+1;
-      }
-      const plan=await tryStallPlanner(env,{now:turnStartedAt,state,menu,blocker,
-        choices:offeredActions.filter(a=>["travel_to_object","pick_fruit","eat_fruit","buy_item","plant_seed","water_plot",
-          "harvest_crop","sell_item","confirm_sale","discard_fruit","discard_wildflower","take_can","fill_can"].includes(a.name)),
-        capabilities:capabilityCatalogue,fullness:Math.round(fullnessFromHunger(state.emotions.hunger)*100),
-        coins:vending.coins,bag:{used:garden.inventoryUsed,capacity:garden.capacity,items},
-        onRequest,onUsage});
-      if(plan)return plan;
-    }
-  }
   const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="SELL_QUANTITY_REQUEST"));
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.

@@ -274,14 +274,12 @@ export async function tick(env: Env, experiment = false) {
     try {
       d=await decide(env,{
         state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
-        food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,
-        carriedFlowers:wildflowers.inventory.map(i=>i.kind),projects,creatorRequests,
+        food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,
       },{
         onUsage:value=>{usage=value;},
         onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();
           if(value&&typeof value==="object"&&"model" in value&&typeof value.model==="string")dispatchedModel=value.model;},
-        turnStartedAt:now,
       });
     }catch(error) {
       // Only an actual model/validation failure belongs in this handler.
@@ -433,6 +431,15 @@ export async function tick(env: Env, experiment = false) {
   if(!toolFailed&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Date.now()+DECISION_INTERVAL_MS};
+  }
+  // Persist aggregate evidence with the normal state save, without extra writes.
+  if(queued&&modelTrace===undefined&&d.toolCall&&!toolFailed&&outcomeEventId!==null){
+    const previous=state.actionQueueStats;
+    next.actionQueueStats={
+      queuedCompleted:(previous?.queuedCompleted??0)+1,
+      threeCompleted:(previous?.threeCompleted??0)+(queued.length===3&&queued.remaining.length===1&&!newSaleQuote?1:0),
+      lastAction:d.toolCall.name,at:now.toISOString(),
+    };
   }
   delete (next as BudgetWorldState).budgetPause;
   const saved=JSON.stringify(next);
