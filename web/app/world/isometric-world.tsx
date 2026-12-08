@@ -1,5 +1,7 @@
 "use client";
 
+import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
@@ -161,8 +163,8 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard }: {
-  inventory?: ReactNode; objectCard?: ReactNode;
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard }: {
+  inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
   journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
@@ -279,6 +281,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     {id:"wildflowers_005",x:5,y:14,blooms:2},
   ]).map(f=>({...f,kind:"wildflowers" as const}));
   const sprites = [...objects.map(o => ({ ...o })), ...flowerSprites,
+    ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
 
@@ -356,7 +359,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
             onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
             onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
             onPointerDown={objectTrigger?e=>{
@@ -375,7 +378,12 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
-              <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
+              <>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
+                <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
+                <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>
+                <path d="M-9 -5 L-5 -11 L7 -11 L10 -6 L5 -3 L-5 -3Z" fill="#999b87" stroke="#585d50"/>
+                <path d="M-5 -11 L-1 -16 L4 -17 L7 -12 L4 -9 L-3 -9Z" fill="#c7b685" stroke="#686954"/>
+              </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
               {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"

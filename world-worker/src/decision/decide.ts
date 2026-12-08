@@ -2,7 +2,7 @@ import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
-import {decisionResponseFormat,DRAFT_ACTION,type ActionMenu} from "../action-menu";
+import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
@@ -75,6 +75,8 @@ Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohi
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+  const markerGuidance=menu.tools.includes(PROPOSE_MARKER)
+    ? "\nYou may privately propose a stone marker on your current tile. Explain what makes this spot worth marking, without private details. It appears only if approved." : "";
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
     ? "\nOptional private draft: share a thought about your world or caption a finished sketch. Never include visitor messages, personal data or private documents. Nothing gets posted."
     : "";
@@ -146,6 +148,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
+    ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
     ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>
       a.action==="eat_fruit"&&a.status==="observed"&&a.outcome
         ? {...a,outcome:mealOutcomeForDecision(a.outcome)} : a)}}:{}),
@@ -178,7 +181,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+draftGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
+    {role:"system",content:system+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -294,7 +297,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
-    if(decision.toolCall?.name===DRAFT_ACTION)return {...decision,monologue:DRAFT_ACTION,activity:DRAFT_ACTION,
+    if(decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
     return structuredThought?{...decision,structuredThought}:intentionUpdate?{...decision,intentionUpdate}:decision;
   } catch (error) {

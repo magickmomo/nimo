@@ -1,3 +1,4 @@
+import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureReason} from "../decision/decision-failure";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -10,7 +11,7 @@ import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/
 import { hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
-import { buildActionMenu, DRAFT_ACTION, withSocialDraft } from "../action-menu";
+import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withSocialDraft } from "../action-menu";
 import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
 import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
@@ -214,7 +215,10 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
-  const menu=withSocialDraft(baseMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
+  const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
+    ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
+    :baseMenu;
+  const menu=withSocialDraft(planMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;
@@ -297,6 +301,7 @@ export async function tick(env: Env, experiment = false) {
       }
       const message=menu.tools.includes(DRAFT_ACTION)
         ? "Model decision failed (private draft option was offered)"
+        : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
         : error instanceof Error ? error.message : String(error);
       const reasonCode=failureReason(error);
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
@@ -313,8 +318,8 @@ export async function tick(env: Env, experiment = false) {
     // Model selection is now final. Archive it once; a failed D1 trace update
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-    const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
-    const auditKey=await archiveDecision({status:"selected",decision:draftSelected?{...d,toolCall:loggedTool}:d});
+    const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -325,7 +330,7 @@ export async function tick(env: Env, experiment = false) {
     if(d.sequenceTail?.length)carrySequence=beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed));
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
+  const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"

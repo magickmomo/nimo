@@ -21,6 +21,7 @@ bucket_name = "nimo-daily-archives"
 OPENAI_MODEL = "gpt-6-luna"
 ACTION_SEQUENCES = "true"
 FAST_ACTION_QUEUE = "true"
+DISCOVERY_MARKER_ENABLED = "true"
 # Review pending evidence on the independent cron; the cursor prevents replays.
 MEMORY_CONSOLIDATION_ENABLED = "true"
 # With the budget gate enabled, reviews fail closed unless both limits are set.

@@ -1,3 +1,4 @@
+import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
@@ -21,7 +22,7 @@ import { destination, objectAt, displayPoint, type modelPerception, type Point, 
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
-import { DRAFT_ACTION, type ActionMenu } from "../action-menu";
+import { DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
 import {saveSocialDraft} from "../social-drafts";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
@@ -70,7 +71,16 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
-      if (call.name === "ask_oracle") {
+      if(call.name===PROPOSE_MARKER){
+        if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(PROPOSE_MARKER))throw Error("Marker proposal is unavailable here");
+        await proposeMarker(env.DB,position,call.note,now);
+        toolOutcome="Discovery marker proposed. Nothing was placed; the owner can review it in Settings.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCOVERY_MARKER_PROPOSED");
+      } else if(call.name===INSPECT_MARKER){
+        if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(INSPECT_MARKER))throw Error("The marker is not within reach");
+        toolOutcome=await inspectMarker(env.DB,position);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCOVERY_MARKER_INSPECTED");
+      } else if (call.name === "ask_oracle") {
         if(!menu.tools.includes("ask_oracle"))throw Error("Oracle is unavailable at this position");
         const {id,cost}=await askOracle(env.DB,position,call.question,freeOracle,env.API_BUDGET_ENABLED==="true"?env:undefined);
         toolOutcome="ORACLE QUESTION #"+id+(cost===0?" QUEUED (free): ":` QUEUED (${cost} coins paid): `)+call.question;
