@@ -113,6 +113,8 @@ test("a plan cannot use an unavailable first action or an unrelated tool",async 
 });
 
 test("the queue is private and owner pause drops it immediately",async t=>{
+  // The queue endpoint hides plans at night; this fixture tests a daytime owner pause.
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-08T12:00:00.000Z")});
   const {env,tick,sqlite}=await fixture();
   const {default:worker}=await loadWorldWorker();
   const settings={...env,WORLD_INTERNAL_SECRET:"test-secret"};
