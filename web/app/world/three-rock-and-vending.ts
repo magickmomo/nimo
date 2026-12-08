@@ -1,10 +1,10 @@
 import {
-  BoxGeometry, BufferGeometry, CircleGeometry, Color, ExtrudeGeometry,
+  BoxGeometry, BufferGeometry, Color, ExtrudeGeometry,
   Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   RingGeometry, Shape, type Material,
 } from "three";
 
-function scenery(name:string,shadowX:number,shadowZ:number) {
+function scenery(name:string,radiusX:number,radiusZ:number) {
   const object=new Group();
   object.name=name;
   const palette=new Map<number,MeshLambertMaterial>();
@@ -19,18 +19,13 @@ function scenery(name:string,shadowX:number,shadowZ:number) {
     object.add(part);
     return part;
   }
-  const shadow=new Mesh(new CircleGeometry(1,20),new MeshBasicMaterial({
-    color:0x26372e,transparent:true,opacity:.23,depthWrite:false,
-  }));
   const selection=new Mesh(new RingGeometry(.90,1,32),new MeshBasicMaterial({
     color:0xf1d58b,transparent:true,depthWrite:false,
   }));
-  for(const [part,radius,y] of [[shadow,0,.004],[selection,.055,.012]] as const){
-    part.rotation.x=-Math.PI/2;
-    part.scale.set(shadowX+radius,shadowZ+radius,1);
-    part.position.set(0,y,0);
-    object.add(part);
-  }
+  selection.rotation.x=-Math.PI/2;
+  selection.scale.set(radiusX+.055,radiusZ+.055,1);
+  selection.position.y=.012;
+  object.add(selection);
   selection.visible=false;
   return {
     object,mesh,

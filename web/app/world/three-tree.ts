@@ -1,5 +1,5 @@
 import {
-  CircleGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   RingGeometry, SphereGeometry,
 } from "three";
 
@@ -27,14 +27,7 @@ export function makeFruitTree(id:string,fruitKind:TreeFruit) {
     mesh.scale.y*=height;
     group.add(mesh);
   };
-  const earth=new MeshBasicMaterial({color:0x142d22,opacity:.31,transparent:true,depthWrite:false});
   const selection=new MeshBasicMaterial({color:0xf1d58b,transparent:true,depthWrite:false});
-  const shadow=new Mesh(new CircleGeometry(.59,24),earth);
-  shadow.rotation.x=-Math.PI/2;
-  shadow.scale.set(1.08,.92,1);
-  shadow.position.set(.04,.004,.045);
-  group.add(shadow);
-
   const ring=new Mesh(new RingGeometry(.58,.65,32),selection);
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.012;
