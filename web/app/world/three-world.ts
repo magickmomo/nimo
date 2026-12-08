@@ -5,7 +5,10 @@ import {
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {makeFruitTree} from "./three-tree";
 import {makeGardenWell,makeGardenBench} from "./three-garden-props";
-import {BENCH_ID,BENCH_ROTATION,WELL_ID,benchCenter,benchDisplayPoint} from "./three-garden-placement";
+import {makeGardenOracle} from "./three-oracle";
+import {makeGardenRock,makeGardenVending} from "./three-rock-and-vending";
+import {WORLD_OBJECTS} from "../../lib/world-map";
+import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDisplayPoint,oracleDisplayCenter} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {makeLiveGrass} from "./three-live-grass";
@@ -15,6 +18,7 @@ type Status = "loading" | "ready" | "fallback";
 type Bounds = {x:number;y:number;width:number;height:number};
 type Layer = {key:string; generation:number; texture?:CanvasTexture; pending:boolean};
 type Asset = Layer & {object:Sprite};
+type Furnishing={object:Group;select(value:boolean):void;dispose():void};
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
@@ -81,7 +85,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
   const well=makeGardenWell(),bench=makeGardenBench();
   bench.object.rotation.y=BENCH_ROTATION;
-  const furnishings=new Map([[WELL_ID,well],[BENCH_ID,bench]]);
+  const oracle=makeGardenOracle(),vending=makeGardenVending();
+  const rocks=WORLD_OBJECTS.filter(o=>o.kind==="rock").map(o=>[o.id,makeGardenRock(o.id)] as const);
+  const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
   furnishings.forEach(({object})=>{object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
   shopFooting.object.visible=false;
@@ -264,7 +270,12 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         }
         const furnishing=furnishings.get(id);
         if(furnishing){
-          const center=id===BENCH_ID?benchCenter(x,z):{x,z};
+          const center=id===BENCH_ID?benchCenter(x,z):id===ORACLE_ID?oracleDisplayCenter(x,z):{x,z};
+          if(id===ORACLE_ID){
+            const awake=node.dataset.threeOracleAwake==="true";
+            oracle.setAwake(awake);
+            canvas.dataset.oracleAwake=String(awake);
+          }
           furnishing.object.position.set(center.x,0,center.z);
           furnishing.object.visible=true;
           furnishing.select(node.dataset.threeSelected==="true");

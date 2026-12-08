@@ -11,7 +11,7 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
-import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,benchCenter,benchDisplayPoint,gardenTreeFruit} from "./three-garden-placement";
+import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
 import "./three-world.css";
 
 const HW = 29;
@@ -365,11 +365,14 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             return `${point.x-p.x},${point.y-p.y-8}`;
           }).join(" "):null;
           const fruit=three.active&&sprite.kind==="tree"?gardenTreeFruit(sprite.id,fruitTrees.find(t=>t.id===sprite.id)?.seen_fruit):undefined;
+          const oracleCenter=three.active&&sprite.id===ORACLE_ID?oracleDisplayCenter(sprite.x,sprite.y):null;
+          const oracleHit=oracleCenter?project({x:oracleCenter.x,y:oracleCenter.z}):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
+            data-three-oracle-awake={oracleCenter?oracleActive:undefined}
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
             data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
@@ -408,6 +411,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
               </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
               {fruit&&<ellipse data-three-model-hit aria-hidden="true" cx="0" cy="-47" rx="29" ry="29" fill="transparent"/>}
+              {oracleHit&&<path data-three-model-hit aria-hidden="true" fill="transparent"
+                transform={`translate(${oracleHit.x-p.x} ${oracleHit.y-p.y-2})`}
+                d="M-55 3 L-40 -52 L-30 -102 L0 -119 L32 -103 L41 -56 L55 3 L0 26Z"/>}
               {benchHit&&<polygon data-three-model-hit aria-hidden="true" points={benchHit} stroke="transparent" strokeWidth="18" fill="transparent"/>}
               {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"

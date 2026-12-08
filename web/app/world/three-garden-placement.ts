@@ -1,5 +1,10 @@
 export const BENCH_ID="garden_nook_001";
 export const WELL_ID="well_001";
+export const ORACLE_ID="oracle_001";
+export const VENDING_ID="vending_001";
+
+// Centre the artwork on the Oracle’s existing two-by-two simulation footprint.
+export function oracleDisplayCenter(x:number,z:number){return {x:x+.5,z:z+.5};}
 export const BENCH_WIDTH=1.92;
 export const BENCH_DEPTH=.82;
 

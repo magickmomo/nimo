@@ -40,3 +40,32 @@ test("all five trees match the world's fruit varieties and can use an observed o
   }
   assert.equal(gardenTreeFruit("tree_001","blue"),"blue");
 });
+
+const {makeGardenOracle}=await load("../app/world/three-oracle.ts");
+const {makeGardenRock,makeGardenVending}=await load("../app/world/three-rock-and-vending.ts");
+const {oracleDisplayCenter}=await load("../app/world/three-garden-placement.ts");
+
+test("the bespoke Oracle stays in its existing footprint and brightens on approach",()=>{
+  const oracle=makeGardenOracle();
+  assert.deepEqual(oracleDisplayCenter(1,13),{x:1.5,z:13.5});
+  const size=new Box3().setFromObject(oracle.object,true).getSize(new Vector3());
+  assert.ok(size.x<=2&&size.z<=2&&size.y>2.4&&size.y<3);
+  const glows=new Set();
+  oracle.object.traverse(part=>{if(part.material?.color?.getHex()===0x80cfc2)glows.add(part.material);});
+  assert.ok(glows.size>0);
+  oracle.setAwake(true);
+  assert.ok([...glows].every(mat=>mat.color.getHex()===0xc4fff0));
+  oracle.setAwake(false);
+  assert.ok([...glows].every(mat=>mat.color.getHex()===0x80cfc2));
+  oracle.dispose();
+});
+
+test("the 3D rocks and vending machine fit their original single-tile anchors",()=>{
+  const rocks=["rock_001","rock_002"].map(makeGardenRock);
+  const model=makeGardenVending();
+  for(const prop of [...rocks,model]){
+    const bounds=new Box3().setFromObject(prop.object,true).getSize(new Vector3());
+    assert.ok(bounds.x<1.25&&bounds.z<1.25&&bounds.y>.2);
+    prop.select(true);prop.select(false);prop.dispose();
+  }
+});
