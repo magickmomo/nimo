@@ -1,17 +1,16 @@
 import {Mesh,MeshBasicMaterial,PlaneGeometry} from "three";
 import {GrassLayer} from "../../vendor/three-stylized/GrassLayer";
-import {WORLD_OBJECTS,WORLD_SIZE} from "../../lib/world-map";
+import {objectAt,WORLD_OBJECTS,WORLD_SIZE} from "../../lib/world-map";
 import {shopDisplayCenter,SHOP_DISPLAY_DEPTH,SHOP_DISPLAY_WIDTH,SHOP_ID} from "./three-shop-placement";
 
 import {GRASS_PALETTE} from "./three-meadow-palette";
 type Position={x:number;z:number};
-const scenery=new Set(WORLD_OBJECTS.map(({x,y})=>x+":"+y));
 const store=WORLD_OBJECTS.find(o=>o.id===SHOP_ID);
 const apron=store?shopDisplayCenter(store.x,store.y):null;
 
-export function grassCoverage(x:number,z:number,flowers:ReadonlySet<string>){
+export function grassCoverage(x:number,z:number,exclusions:ReadonlySet<string>){
   const tileX=Math.round(x),tileZ=Math.round(z), key=tileX+":"+tileZ;
-  if(tileX<0||tileZ<0||tileX>=WORLD_SIZE||tileZ>=WORLD_SIZE||scenery.has(key)||flowers.has(key))return 0;
+  if(tileX<0||tileZ<0||tileX>=WORLD_SIZE||tileZ>=WORLD_SIZE||objectAt({x:tileX,y:tileZ})||exclusions.has(key))return 0;
   if(apron&&Math.abs(x-apron.x)<SHOP_DISPLAY_WIDTH/2+.10&&Math.abs(z-apron.z)<SHOP_DISPLAY_DEPTH/2+.10)return 0;
   // Broad density changes leave no bare pockets in the meadow.
   const swell=Math.sin(x*.65+z*.31)*Math.cos(z*.52-x*.21);
@@ -24,8 +23,8 @@ export function makeLiveGrass(compact:boolean){
     .rotateX(-Math.PI/2).translate(center,0,center);
   const samplingMaterial=new MeshBasicMaterial({visible:false});
   const surface=new Mesh(geometry,samplingMaterial);
-  let flowerMask=new Set<string>(), maskKey="";
-  const sample=({position}:{position:Position})=>grassCoverage(position.x,position.z,flowerMask);
+  let exclusionMask=new Set<string>(), maskKey="";
+  const sample=({position}:{position:Position})=>grassCoverage(position.x,position.z,exclusionMask);
   const layer=new GrassLayer({
     surface,seed:553,density:compact?115:155,shadow:false,brightness:1.05,
     coverage:{sample},
@@ -35,12 +34,12 @@ export function makeLiveGrass(compact:boolean){
   });
   return {
     layer,
-    setFlowerTiles(positions:readonly Position[]){
+    setExcludedTiles(positions:readonly Position[]){
       const keys=positions.map(({x,z})=>x+":"+z).sort();
       const key=keys.join("|");
       if(key===maskKey)return;
       maskKey=key;
-      flowerMask=new Set(keys);
+      exclusionMask=new Set(keys);
       layer.refreshLayout();
     },
     dispose(){layer.dispose();geometry.dispose();samplingMaterial.dispose();},

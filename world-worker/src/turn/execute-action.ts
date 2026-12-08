@@ -1,3 +1,4 @@
+import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
@@ -9,7 +10,7 @@ import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
-import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, nearObject } from "../garden";
+import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, nearObject, type SaleQuote } from "../garden";
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
@@ -21,7 +22,7 @@ import { destination, objectAt, displayPoint, type modelPerception, type Point, 
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
-import { DRAFT_ACTION, type ActionMenu } from "../action-menu";
+import { DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
 import {saveSocialDraft} from "../social-drafts";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
@@ -52,6 +53,7 @@ export async function executeAction(env: Env, {
   d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
+  let newSaleQuote:SaleQuote|undefined;
   let toolOutcome: string | null = null;
   let verifiedExperience:VerifiedOutcome|null=null;
   let noveltyEvidence:NoveltyEvidence=null;
@@ -69,7 +71,16 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
-      if (call.name === "ask_oracle") {
+      if(call.name===PROPOSE_MARKER){
+        if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(PROPOSE_MARKER))throw Error("Marker proposal is unavailable here");
+        await proposeMarker(env.DB,position,call.note,now);
+        toolOutcome="Discovery marker proposed. Nothing was placed; the owner can review it in Settings.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCOVERY_MARKER_PROPOSED");
+      } else if(call.name===INSPECT_MARKER){
+        if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(INSPECT_MARKER))throw Error("The marker is not within reach");
+        toolOutcome=await inspectMarker(env.DB,position);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"DISCOVERY_MARKER_INSPECTED");
+      } else if (call.name === "ask_oracle") {
         if(!menu.tools.includes("ask_oracle"))throw Error("Oracle is unavailable at this position");
         const {id,cost}=await askOracle(env.DB,position,call.question,freeOracle,env.API_BUDGET_ENABLED==="true"?env:undefined);
         toolOutcome="ORACLE QUESTION #"+id+(cost===0?" QUEUED (free): ":` QUEUED (${cost} coins paid): `)+call.question;
@@ -200,10 +211,33 @@ export async function executeAction(env: Env, {
         await discardFruit(env.DB,call.fruit);
         toolOutcome=`DISCARD OK: ${call.fruit} fruit.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
-      } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop" || call.name === "sell_item") {
+      } else if (call.name === "cancel_sale") {
+        if(!menu.saleQuote||!menu.tools.includes(call.name)||!nearObject(position,"store_001"))
+          throw Error("No pending shop sale to cancel");
+        toolOutcome="Shop: Sale cancelled. No items sold or coins exchanged.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_CANCELLED");
+      } else if (call.name === "sell_item" || call.name === "confirm_sale") {
+        const quote=menu.saleQuote;
+        if(call.name==="confirm_sale"&&(!quote||!menu.tools.includes("confirm_sale")||call.quantity>quote.max))
+          throw Error("No matching shop quantity choice");
+        const item=call.name==="sell_item"?call.item:quote!.item;
+        if(!menu.tools.includes(call.name)||!menu.saleItems.includes(item))throw Error("Item not offered for sale");
+        const result=await traced(env.DB,"vending",`Execute ${call.name}`,
+          ()=>sellItem(env.DB,position,item,decisionKey,call.name==="confirm_sale"?call.quantity:undefined),
+          r=>"sold" in r?r.sold:"Awaiting quantity");
+        if("quote" in result){
+          newSaleQuote=result.quote;
+          toolOutcome=`Shop: You have ${result.quote.max} × ${item}. How many to sell (1–${result.quote.max}), or cancel? ${result.quote.price} coin(s) each. Nothing sold yet.`;
+          await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_QUANTITY_REQUEST");
+        } else {
+          toolOutcome="SELL_ITEM OK: "+result.sold;
+          await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_ITEM_OK");
+          noveltyEvidence=verifiedActivityEvidence("sell_item",{subject:item,completed:true});
+        }
+      } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop") {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
         if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
-        if(call.name==="sell_item"&&!menu.saleItems.includes(call.item))throw Error("Item not offered for sale");
+        if(call.name==="water_plot"&&!menu.waterPlotIds?.includes(call.plotId))throw Error("Choose a planted, dry plot to water.");
         if(call.name==="plant_seed"&&call.seed&&!menu.gardenSeedIds?.includes(call.seed))
           throw Error("Seed packet not offered for planting");
         const result=await traced(env.DB,"vending",`Execute ${call.name}`,async()=>{
@@ -212,12 +246,11 @@ export async function executeAction(env: Env, {
           if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey,call.seed);
           if(call.name==="water_plot")return waterPlot(env.DB,position,call.plotId,decisionKey);
           if(call.name==="harvest_crop")return harvestCrop(env.DB,position,call.plotId,decisionKey);
-          if(call.name==="sell_item")return sellItem(env.DB,position,call.item,decisionKey);
           throw Error("Unknown garden tool");
         },v=>v);
         toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
         await recordToolEvent(env.DB,"tool",toolOutcome,call.name.toUpperCase()+"_OK");
-        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:"item" in call?call.item:undefined,completed:true});
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:"plotId" in call?call.plotId:undefined,completed:true});
       } else if (call.name === DRAFT_ACTION) {
         if(!menu.tools.includes(DRAFT_ACTION)||(call.sketchId!==null&&!menu.socialDraftSketchIds?.includes(call.sketchId)))
           throw Error("Private draft unavailable");
@@ -294,7 +327,7 @@ export async function executeAction(env: Env, {
     } catch (err) {
       toolFailed=true;
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
-        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined};
+        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined};
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
       if(call.name==="travel_to") {
         const reason=err instanceof JourneyError ? err.code : "execution_error";
@@ -306,5 +339,5 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
+    newSaleQuote:toolFailed?undefined:newSaleQuote,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

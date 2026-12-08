@@ -1,0 +1,100 @@
+import {DecisionFailure,decisionStage} from "./decision-failure";
+import type {ActionMenu} from "../action-menu";
+import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
+
+const actions=["travel_to_object","pick_fruit","eat_fruit","buy_item","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","discard_fruit","discard_wildflower","take_can","fill_can"] as const;
+const targets=["objectId","treeId","fruit","itemId","plotId","plotId","plotId","item","quantity","fruit","kind",null,null] as const;
+export const sequenceToolName="plan_actions";
+const STRICT_MAX=3;
+type Step={action:string;target:string;seed:string|null};
+function firstChoices(menu:ActionMenu){
+  const offered=new Map<string,Step>();
+  const add=(action:string,ids:readonly string[]=[],seeds:readonly (string|null)[]=[null])=>{
+    if(menu.tools.includes(action))for(const target of ids)for(const seed of seeds)
+      offered.set(action+":"+target+(seed?":"+seed:""),{action,target,seed});
+  };
+  add("travel_to_object",menu.travelObjectIds);
+  add("pick_fruit",menu.pickTreeIds);
+  add("eat_fruit",menu.heldFruit);
+  add("discard_fruit",menu.heldFruit);
+  add("discard_wildflower",menu.heldFlowerKinds);
+  add("buy_item",menu.vendingItemIds);
+  add("plant_seed",menu.plantPlotIds??menu.gardenPlotIds,menu.gardenSeedIds?.length?menu.gardenSeedIds:[null]);
+  add("water_plot",menu.waterPlotIds);
+  add("harvest_crop",menu.harvestPlotIds??menu.gardenPlotIds);
+  add("sell_item",menu.saleItems);
+  add("confirm_sale",Array.from({length:menu.saleQuote?.max??0},(_,i)=>String(i+1)));
+  add("take_can",["well_001"]);
+  add("fill_can",["well_001"]);
+  return offered;
+}
+export function sequenceTool(menu:ActionMenu){
+  const choices=[...firstChoices(menu).keys()];
+  if(!choices.length)return null;
+  return {type:"function",name:sequenceToolName,strict:true,parameters:{
+    type:"object",additionalProperties:false,required:["first","next"],properties:{
+      first:{type:"string",enum:choices},
+      next:{type:"array",maxItems:STRICT_MAX-1,items:{type:"object",additionalProperties:false,
+        required:["action","target","seed"],properties:{
+          action:{type:"string",enum:actions},target:{type:"string"},seed:{type:["string","null"]},
+        }},
+      },
+    },
+  }};
+}
+export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
+
+export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number};
+export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
+  return {action:"ACT",toolCall:tool,goal,monologue:tool.name,activity:tool.name,replyIntent:null,intentDisposition:"keep"};
+}
+export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null){
+  const {first,next}=(input??{}) as {first?:unknown;next?:unknown};
+  const initial=typeof first==="string"?firstChoices(menu).get(first):undefined;
+  if(!initial)throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
+  if(!Array.isArray(next)||next.length>=STRICT_MAX)throw new DecisionFailure("plan_length_invalid","Plan must have 1–3 steps");
+  const steps=[initial,...next];
+  const plan=steps.map((step:unknown)=>{
+    if(!step||typeof step!=="object"||Array.isArray(step))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
+    const {action,target,seed}=step as Record<string,unknown>;
+    const i=actions.findIndex(a=>a===action);
+    if(i<0||typeof target!=="string"||target.length>80||!target||
+      (seed!==null&&(action!=="plant_seed"||typeof seed!=="string")))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
+    const name=actions[i];
+    if(name==="confirm_sale"&&!/^[1-9]$/.test(target))throw new DecisionFailure("plan_step_invalid","Invalid sale quantity");
+    const field=targets[i];
+    if(field===null&&target!=="well_001")throw new DecisionFailure("plan_step_invalid","Invalid watering can target");
+    const tool={name,...(field===null?{}:{[field]:name==="confirm_sale"?Number(target):target}),...(seed===null?{}:{seed})};
+    return decisionStage("plan_step_invalid",()=>validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!);
+  });
+  if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
+  return {...actionDecision(plan[0],goal),sequenceTail:plan.slice(1)};
+}
+
+export function canRunStep(tool:DecisionTool,menu:ActionMenu){
+  if(!menu.tools.includes(tool.name))return false;
+  switch(tool.name){
+    case "travel_to_object": return !!menu.travelObjectIds?.includes(tool.objectId);
+    case "pick_fruit": return menu.pickTreeIds.includes(tool.treeId);
+    case "discard_wildflower": return !!menu.heldFlowerKinds?.includes(tool.kind);
+    case "discard_fruit":
+    case "eat_fruit": return menu.heldFruit.includes(tool.fruit);
+    case "buy_item": return menu.vendingItemIds.includes(tool.itemId);
+    case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId)&&
+      (tool.seed ? !!menu.gardenSeedIds?.includes(tool.seed) : !menu.gardenSeedIds?.length);
+    case "water_plot": return !!menu.waterPlotIds?.includes(tool.plotId);
+    case "harvest_crop": return (menu.harvestPlotIds??menu.gardenPlotIds).includes(tool.plotId);
+    case "take_can":
+    case "fill_can": return menu.gardenTools.includes(tool.name);
+    case "confirm_sale": return !!menu.saleQuote&&tool.quantity>=1&&tool.quantity<=menu.saleQuote.max;
+    case "sell_item": return menu.saleItems.includes(tool.item);
+    default:return false;
+  }
+}
+export function canContinueSequence(queue:ActionSequence,menu:ActionMenu,now:number,critical:boolean){
+  return now<=queue.expiresAt&&(!critical||queue.criticalAtStart)&&
+    queue.remaining.length>0&&queue.remaining.length<STRICT_MAX&&canRunStep(queue.remaining[0],menu);
+}
+export function beginActionSequence(tail:DecisionTool[],now:number,critical:boolean):ActionSequence {
+  return {remaining:tail,length:tail.length+1,expiresAt:now+5*60_000,criticalAtStart:critical};
+}

@@ -3,21 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { signOutOwner } from "../../../lib/owner-signout";
 
-type WorldSnapshot = {
-  autonomousEnabled: boolean;
-  manualAutonomousEnabled?:boolean;
-  scheduledAsleep?:boolean;
-  journey?: { status: "idle" | "travelling" | "paused"; stepIndex: number; path: {x:number;y:number}[] };
-  world: { state: { tickCount: number; lastTick: string | null } };
-};
+import type {Snapshot} from "../world-snapshot";
+import SettingsDiscoveryMarker from "./settings-discovery-marker";
+import SettingsDiagnostics from "./settings-diagnostics";
+import SettingsOwnerTools from "./settings-owner-tools";
 
 export default function SettingsControls({passwordSession}: {passwordSession:boolean}) {
-  const [snapshot, setSnapshot] = useState<WorldSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (throwOnError=false) => {
     try {
       const res = await fetch("/api/world", { cache: "no-store" });
       const data = await res.json();
@@ -27,6 +24,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load state");
+      if(throwOnError)throw err;
     }
   }, []);
 
@@ -75,7 +73,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
     <div className="world-page">
       <p className="eyebrow">Nimo · administrator</p>
       <h1>Settings</h1>
-      <p className="lead">Pause both autonomous decisions and ongoing journeys. Nimo keeps his position, identity, memories, beliefs and journal.</p>
+      <p className="lead">Manage Nimo’s world, private workspace and account.</p>
       <div className="world-card">
         <h2>Account</h2>
         <p>Signed in as administrator.</p>
@@ -101,6 +99,9 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         </div>
         {notice && <p role="status">{notice}</p>}
       </div>
+      <SettingsOwnerTools snapshot={snapshot} onRefresh={()=>refresh(true)}/>
+      <SettingsDiscoveryMarker/>
+      <SettingsDiagnostics data={snapshot} onRateChanged={rate=>setSnapshot(s=>s&&({...s,hungerRate:rate}))}/>
       <div className="world-card">
         <h2>Social drafts</h2>
         <p>Review drafts Nimo writes. Nothing is sent to Bluesky.</p>

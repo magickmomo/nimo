@@ -1,3 +1,5 @@
+import {DecisionFailure} from "./decision/decision-failure";
+
 const purposes = ["planning","evaluation","problem_solving","curiosity","reflection"] as const;
 export type StructuredThought = {
   purpose:typeof purposes[number];
@@ -16,15 +18,15 @@ export const thoughtFields = {
 export function validateThought(args:Record<string,unknown>, eligibleIds:ReadonlySet<number>):StructuredThought {
   const {purpose,assessment,nextStep,evidenceEventIds,intentDisposition}=args;
   if(Object.keys(args).length!==5 || !purposes.includes(purpose as StructuredThought["purpose"]) ||
-     (intentDisposition!=="keep"&&intentDisposition!=="abandon"))throw Error("Invalid THINK fields");
+     (intentDisposition!=="keep"&&intentDisposition!=="abandon"))throw new DecisionFailure("structured_thought_invalid_fields","Invalid THINK fields");
   const checkedText=(value:unknown,max:number)=>{
-    if(typeof value!=="string" || !value.trim() || value.trim().length>max)throw Error("Invalid THINK text");
+    if(typeof value!=="string" || !value.trim() || value.trim().length>max)throw new DecisionFailure("structured_thought_invalid_text","Invalid THINK text");
     return value.trim();
   };
   if(!Array.isArray(evidenceEventIds)||evidenceEventIds.length>4||
      new Set(evidenceEventIds).size!==evidenceEventIds.length||
      !evidenceEventIds.every(id=>Number.isSafeInteger(id)&&id>0&&eligibleIds.has(id))){
-    throw Error("THINK must cite distinct verified outcome IDs from the submitted request");
+    throw new DecisionFailure("structured_thought_invalid_evidence","THINK must cite distinct verified outcome IDs from the submitted request");
   }
   return {purpose:purpose as StructuredThought["purpose"],assessment:checkedText(assessment,500),
     nextStep:nextStep===null?null:checkedText(nextStep,200),evidenceEventIds};

@@ -1,3 +1,6 @@
+import {readMarker,withMarkerMenu} from "../world/discovery-marker";
+import {failureReason} from "../decision/decision-failure";
+import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
@@ -8,7 +11,7 @@ import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/
 import { hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
-import { buildActionMenu, DRAFT_ACTION, withSocialDraft } from "../action-menu";
+import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withSocialDraft } from "../action-menu";
 import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
 import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
@@ -43,6 +46,7 @@ type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
 function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
 
 const DECISION_INTERVAL_MS = 30_000; // At most two decisions per minute while idle.
+const QUEUED_STEP_INTERVAL_MS = 2_000; // Allow time for each completed action to be visible.
 const DECISION_CLAIM_LEASE_MS = 120_000; // Prevent overlapping model calls; recover if a Worker dies.
 
 // A visitor message remains pending until a verified reply is journalled.
@@ -75,7 +79,8 @@ export async function tick(env: Env, experiment = false) {
   if (Date.parse(world.next_tick) > now.getTime() && budgetPause(world.state) && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
-  if (!experiment && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
+  const fastQueue=env.FAST_ACTION_QUEUE==="true"&&env.ACTION_SEQUENCES==="true";
+  if (!experiment && !(fastQueue&&world.state.actionSequence) && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
     return { status: "not_due" };
 
   // Atomically reserve a lease longer than a typical model call, so simultaneous
@@ -85,9 +90,9 @@ export async function tick(env: Env, experiment = false) {
     "UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?"
   ).bind(leaseUntil, world.next_tick).run();
   if (claimed.meta.changes !== 1) return { status: "already_claimed" };
-  const releaseDecisionSlot = async () => {
+  const releaseDecisionSlot = async (runAt=Date.now() + DECISION_INTERVAL_MS) => {
     // Minimum 30s after finishing, not simply 30s after starting the LLM call.
-    const eligibleAt = new Date(Date.now() + DECISION_INTERVAL_MS).toISOString();
+    const eligibleAt = new Date(runAt).toISOString();
     await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
       .bind(eligibleAt,leaseUntil).run();
   };
@@ -148,25 +153,35 @@ export async function tick(env: Env, experiment = false) {
   const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
   const hasCan=garden.inventory.some(i=>i.kind==="watering_can");
-  const wateredCan=garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units>0);
+  const waterPlotIds=garden.plots.filter(p=>p.stage==="dry"&&adjacent(position,p)).map(p=>p.id);
   const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
-  const room=garden.inventoryUsed<garden.capacity;
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
+  let saleQuote:WorldState["saleQuote"];
   if(nearObject(position,"well_001")){
-    if(!hasCan&&room)gardenTools.push("take_can");
+    if(!hasCan)gardenTools.push("take_can");
     if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
   }
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="empty"))&&seedIds.length)gardenTools.push("plant_seed");
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.stage==="dry"))&&wateredCan)gardenTools.push("water_plot");
-  if(adjacentPlots.some(id=>garden.plots.some(p=>p.id===id&&p.ready))&&room)gardenTools.push("harvest_crop");
+  const plantPlotIds=garden.plots.filter(p=>p.stage==="empty"&&adjacent(position,p)).map(p=>p.id);
+  const harvestPlotIds=garden.plots.filter(p=>p.ready&&adjacent(position,p)).map(p=>p.id);
+  if(plantPlotIds.length)gardenTools.push("plant_seed");
+  if(waterPlotIds.length)gardenTools.push("water_plot");
+  // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
+  if(harvestPlotIds.length)gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
-    saleItems.push(...saleableCarriedItems([
+    const carried=[
       ...garden.inventory.map(i=>i.kind),
       ...food.inventory.map(i=>i.fruit),
       ...wildflowers.inventory.map(i=>i.kind)
-    ] as ItemKind[]));
-    if(saleItems.length)gardenTools.push("sell_item");
+    ] as ItemKind[];
+    saleItems.push(...saleableCarriedItems(carried));
+    // Only the next completed decision may confirm; recheck its stock and location.
+    const pendingSale=state.saleQuote;
+    if(pendingSale&&saleItems.includes(pendingSale.item)){
+      const max=Math.min(pendingSale.max,carried.filter(item=>item===pendingSale.item).length);
+      saleQuote={...pendingSale,max};
+      gardenTools.push("confirm_sale","cancel_sale");
+    } else if(saleItems.length)gardenTools.push("sell_item");
   }
   const oracleWithinReach=adjacentToOracle(position);
   const managedOracle=env.API_BUDGET_ENABLED==="true";
@@ -188,96 +203,134 @@ export async function tick(env: Env, experiment = false) {
     remainingToday:oracleRemainingToday,
     ...(oracleWithinReach?{cost:freeOracle?0:ORACLE_COST}:{}),
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
-  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,capacity:Math.max(0,food.capacity-garden.inventory.length-wildflowers.inventory.length)},adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
-    {plotIds:adjacentPlots,tools:gardenTools,saleItems,seedIds},
+    {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:garden.capacity-garden.inventoryUsed>=2
-        ? adjacentFlowerPatches(position,wildflowers.patches):[],
+     {pickableIds:adjacentFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
-  const menu=withSocialDraft(baseMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
+  const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
+    ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
+    :baseMenu;
+  const menu=withSocialDraft(planMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
-  // Reserve quota *before* the model call, including failures.
-  await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
-    .bind(day(now), now.toISOString()).run();
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;
-  // Record the exact model used for each new decision so exported histories
-  // can distinguish model changes. Earlier records cannot be retroactively tagged.
-  const modelTrace=await startTrace(env.DB,"decide",
-    pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
-    {model:env.OPENAI_MODEL || "gpt-6-luna"});
-  let sentRequest:unknown=null;
-  let requestCapturedAt=now.toISOString();
-  // One R2 write per model attempt, including malformed/failed responses.
-  // The existing action_trace UPDATE retains its original D1 write count.
-  const archiveDecision=async(outcome:DecisionInputAudit["outcome"]):Promise<string|null>=>{
-    if(sentRequest===null)return null;
+  let modelTrace:number|undefined;
+  let carrySequence:ActionSequence|undefined;
+  const queued=state.actionSequence;
+  // Claim a saved step at most once. A crash drops the plan rather than replaying
+  // an action whose side effects may already have committed.
+  if(queued){
+    const popped=await env.DB.prepare("UPDATE world SET state=json_remove(state,'$.actionSequence') WHERE id=1 AND next_tick=?")
+      .bind(leaseUntil).run();
+    if(popped.meta.changes!==1)return {status:"already_claimed"};
+    delete state.actionSequence;
+  }
+  if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&
+    canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))){
+    d=actionDecision(queued.remaining[0],state.currentGoal);
+    carrySequence={...queued,remaining:queued.remaining.slice(1)};
+  } else {
+    if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
+      const content=urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
+        :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
+        :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
+      const id=await log(env.DB,"tool",content,"PLAN_STOPPED");
+      history.unshift({id,kind:"tool",created_at:now.toISOString(),content,action:"PLAN_STOPPED"});
+    }
+    // Faster action timing must never make another paid decision eligible early.
+    if(!experiment&&queued?.modelNotBefore&&queued.modelNotBefore>now.getTime()){
+      await releaseDecisionSlot(queued.modelNotBefore);
+      return {status:"not_due"};
+    }
+    // Reserve quota *before* the model call, including failures.
+    await env.DB.prepare("INSERT INTO decisions(day,created_at) VALUES(?,?)")
+      .bind(day(now), now.toISOString()).run();
+    // Record the exact model used for each new decision so exported histories
+    // can distinguish model changes. Earlier records cannot be retroactively tagged.
+    modelTrace=await startTrace(env.DB,"decide",
+      pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
+      {model:env.OPENAI_MODEL || "gpt-6-luna"});
+    let sentRequest:unknown=null;
+    let dispatchedModel=env.OPENAI_MODEL || "gpt-6-luna";
+    let requestCapturedAt=now.toISOString();
+    // One R2 write per model attempt, including malformed/failed responses.
+    // The existing action_trace UPDATE retains its original D1 write count.
+    const archiveDecision=async(outcome:DecisionInputAudit["outcome"]):Promise<string|null>=>{
+      if(sentRequest===null)return null;
+      try {
+        return await saveDecisionInputAudit(env.ARCHIVES,{
+          format:"nimo-decision-input-v1",traceId:modelTrace!,capturedAt:requestCapturedAt,
+          request:sentRequest,outcome,
+        });
+      }catch(error){
+        // Observability must never block Nimo's decision or distort its outcome.
+        console.error("Decision R2 audit unavailable",error);
+        return null;
+      }
+    };
     try {
-      return await saveDecisionInputAudit(env.ARCHIVES,{
-        format:"nimo-decision-input-v1",traceId:modelTrace,capturedAt:requestCapturedAt,
-        request:sentRequest,outcome,
+      d=await decide(env,{
+        state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
+        food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
+        sketchbook,oracleHistory,oracleEncounter,
+      },{
+        onUsage:value=>{usage=value;},
+        onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();
+          if(value&&typeof value==="object"&&"model" in value&&typeof value.model==="string")dispatchedModel=value.model;},
       });
-    }catch(error){
-      // Observability must never block Nimo's decision or distort its outcome.
-      console.error("Decision R2 audit unavailable",error);
-      return null;
+    }catch(error) {
+      // Only an actual model/validation failure belongs in this handler.
+      // A later trace-persistence error must never overwrite a selected R2
+      // decision with a spurious model failure.
+      if(error instanceof BudgetBlocked){
+        await finishTrace(env.DB,modelTrace,"failed",error.message);
+        const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
+        const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
+        // Preserve lastTick as the last successful decision; freeze needs during the pause.
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
+          .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
+        return {status:"budget_wait"};
+      }
+      const message=menu.tools.includes(DRAFT_ACTION)
+        ? "Model decision failed (private draft option was offered)"
+        : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
+        : error instanceof Error ? error.message : String(error);
+      const reasonCode=failureReason(error);
+      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
+      try {
+        await finishTrace(env.DB,modelTrace,"failed",message,
+          {model:dispatchedModel,usage,reasonCode,...(auditKey?{decisionAuditKey:auditKey}:{})});
+      }catch(traceError){
+        console.error("Failed to persist model-error trace",traceError);
+      }
+      await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
+      await releaseDecisionSlot();
+      return { status: "model_error" };
     }
-  };
-  try {
-    d=await decide(env,{
-      state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
-      food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
-      sketchbook,oracleHistory,oracleEncounter,
-    },{
-      onUsage:value=>{usage=value;},
-      onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();},
-    });
-  }catch(error) {
-    // Only an actual model/validation failure belongs in this handler.
-    // A later trace-persistence error must never overwrite a selected R2
-    // decision with a spurious model failure.
-    if(error instanceof BudgetBlocked){
-      await finishTrace(env.DB,modelTrace,"failed",error.message);
-      const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
-      const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
-      // Preserve lastTick as the last successful decision; freeze needs during the pause.
-      await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
-        .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
-      return {status:"budget_wait"};
-    }
-    const message=menu.tools.includes(DRAFT_ACTION)
-      ? "Model decision failed (private draft option was offered)"
-      : error instanceof Error ? error.message : String(error);
-    const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600)});
+    // Model selection is now final. Archive it once; a failed D1 trace update
+    // cannot change the archived outcome or prevent the chosen action running.
+    const draftSelected=d.toolCall?.name===DRAFT_ACTION;
+    const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
-      await finishTrace(env.DB,modelTrace,"failed",message,
-        {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
+      await finishTrace(env.DB,modelTrace,"completed",
+        `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
+        {model:dispatchedModel,usage,...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
-      console.error("Failed to persist model-error trace",traceError);
+      console.error("Failed to persist selected-decision trace",traceError);
     }
-    await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
-    await releaseDecisionSlot();
-    return { status: "model_error" };
+    if(d.sequenceTail?.length)carrySequence=beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed));
   }
-  // Model selection is now final. Archive it once; a failed D1 trace update
-  // cannot change the archived outcome or prevent the chosen action running.
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected?{name:DRAFT_ACTION}:d.toolCall;
-  const auditKey=await archiveDecision({status:"selected",decision:draftSelected?{...d,toolCall:loggedTool}:d});
-  try {
-    await finishTrace(env.DB,modelTrace,"completed",
-      `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-      {model:env.OPENAI_MODEL || "gpt-6-luna",usage,...(auditKey?{decisionAuditKey:auditKey}:{})});
-  }catch(traceError){
-    console.error("Failed to persist selected-decision trace",traceError);
-  }
+  const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -296,11 +349,12 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect}=
+  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey});
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
+      : call.name==="confirm_sale" ? menu.saleQuote?.item??call.name
       : "plotId" in call ? call.plotId : "item" in call ? call.item
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
@@ -314,7 +368,7 @@ export async function tick(env: Env, experiment = false) {
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage, experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -347,7 +401,8 @@ export async function tick(env: Env, experiment = false) {
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const next: WorldState = {
-    ...state, identity,
+    ...state, identity, saleQuote:newSaleQuote,
+    ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
@@ -366,7 +421,7 @@ export async function tick(env: Env, experiment = false) {
     const outcomeStatus=toolFailed?"failed"
       : (effect?.kind==="inspection"&&effect.comparison==="unchanged")||
         (effect?.kind==="position"&&effect.destination==="already_there")?"unchanged"
-      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"?"pending"
+      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote?"pending"
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
       d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,
@@ -374,8 +429,32 @@ export async function tick(env: Env, experiment = false) {
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
       update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
   }
+  // A quantity quote is not a sale. Only carry an explicit matching
+  // confirmation into that dialogue; otherwise return control to Nimo.
+  const nextStep=carrySequence?.remaining[0];
+  const mayCarry=newSaleQuote
+    ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
+    :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
+  if(!toolFailed&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(fastQueue&&next.actionSequence){
+    next.actionSequence={...next.actionSequence,modelNotBefore:Date.now()+DECISION_INTERVAL_MS};
+  }
+  // Persist aggregate evidence with the normal state save, without extra writes.
+  if(queued&&modelTrace===undefined&&d.toolCall&&!toolFailed&&outcomeEventId!==null){
+    const previous=state.actionQueueStats;
+    next.actionQueueStats={
+      queuedCompleted:(previous?.queuedCompleted??0)+1,
+      threeCompleted:(previous?.threeCompleted??0)+(queued.length===3&&queued.remaining.length===1&&!newSaleQuote?1:0),
+      lastAction:d.toolCall.name,at:now.toISOString(),
+    };
+  }
   delete (next as BudgetWorldState).budgetPause;
-  await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(JSON.stringify(next)).run();
+  const saved=JSON.stringify(next);
+  if(next.actionSequence){
+    await env.DB.prepare(`UPDATE world SET state=CASE
+      WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
+      ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
+  } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
   }
@@ -385,7 +464,7 @@ export async function tick(env: Env, experiment = false) {
     await log(env.DB, "reply", d.monologue, `REPLY_TO:${pendingMessage.id}`);
     if(d.replyIntent)await log(env.DB,"tool",
       "Nimo accepted visitor request #"+pendingMessage.id+": "+d.replyIntent,"INTENT_ACCEPTED");
-  } else if (d.action==="THINK"&&d.structuredThought) {
+  } else if (d.action==="THINK"&&d.structuredThought&&modelTrace!==undefined) {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO events(kind,content,action) VALUES('thought',?,'THINK')").bind(d.monologue),
       env.DB.prepare("INSERT INTO structured_thoughts(event_id,trace_id,thought_json) VALUES(last_insert_rowid(),?,?)")
@@ -407,6 +486,8 @@ export async function tick(env: Env, experiment = false) {
   if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
-  await releaseDecisionSlot();
-  return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome };
+  const queuedNext=fastQueue&&!!next.actionSequence;
+  if(queuedNext)await releaseDecisionSlot(Date.now()+QUEUED_STEP_INTERVAL_MS);
+  else await releaseDecisionSlot();
+  return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome, ...(queuedNext?{queuedNext}: {}) };
 }

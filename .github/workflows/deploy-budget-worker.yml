@@ -46,6 +46,13 @@ jobs:
           if ! jq -e '.[0].results[0].sql | contains("tomato")' <<< "$plots" >/dev/null; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/041_allotment_seed_varieties.sql
           fi
+          if grep -Fqx 'DISCOVERY_MARKER_ENABLED = "true"' wrangler.toml; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/042_discovery_marker.sql
+            marker="$(npx wrangler d1 execute nimo-world --remote --json --command="SELECT count(*) AS expected_objects FROM sqlite_master WHERE (type='table' AND name='discovery_marker') OR (type='trigger' AND name='discovery_marker_approved')")"
+            if ! jq -e '.[0].success == true and .[0].results[0].expected_objects == 2' <<< "$marker" >/dev/null; then
+              echo "Discovery marker table or approval trigger is missing"; exit 1
+            fi
+          fi
       - name: Check production schema and deploy
         working-directory: world-worker
         env:

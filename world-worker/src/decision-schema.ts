@@ -1,8 +1,10 @@
+import {markerNote} from "./world/discovery-marker";
+import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
 import {vendingItem,type VendingItemId} from "./vending";
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
-import {DRAFT_ACTION} from "./action-menu";
+import {DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER} from "./action-menu";
 import {socialDraftInput} from "./social-drafts";
 import {validateStrokes} from "./sketchbook";
 import { WORLD_SIZE,objectById } from "../../shared/world-model/world-map";
@@ -10,6 +12,8 @@ import {isSaleableItem,type SaleableItem} from "../../shared/world-model/item-re
 
 export type DecisionAction = "OBSERVE" | "THINK" | "REMEMBER" | "ACT" | "REQUEST" | "REPLY" | "WRITE_JOURNAL";
 export type DecisionTool =
+  | {name:typeof PROPOSE_MARKER;note:string}
+  | {name:typeof INSPECT_MARKER}
   | {name:typeof DRAFT_ACTION;text:string;sketchId:number|null}
   | {name:"read_document";path:string}
   | {name:"search_memory";query:string}
@@ -37,7 +41,9 @@ export type DecisionTool =
   | { name:"take_can"|"fill_can" }
   | { name:"plant_seed"; plotId:string; seed?:AllotmentSeed }
   | { name:"water_plot"|"harvest_crop"; plotId:string }
-  | { name:"sell_item"; item:SaleableItem };
+  | { name:"sell_item"; item:SaleableItem }
+  | { name:"confirm_sale"; quantity:number }
+  | { name:"cancel_sale" };
 export type Decision = {
   action: DecisionAction;
   monologue: string;
@@ -50,7 +56,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = [DRAFT_ACTION,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = [DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -147,6 +153,10 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "eat_fruit" || tool.name === "discard_fruit") {
       if (!["amber","blue","red"].includes(String(tool.fruit)))fail("Invalid fruit type");
       toolCall={name:tool.name,fruit:tool.fruit as "amber"|"blue"|"red"};
+    } else if (tool.name === PROPOSE_MARKER) {
+      toolCall={name:PROPOSE_MARKER,note:markerNote(tool.note)};
+    } else if(tool.name===INSPECT_MARKER){
+      toolCall={name:INSPECT_MARKER};
     } else if (tool.name === DRAFT_ACTION) {
       toolCall={name:DRAFT_ACTION,...socialDraftInput(tool.caption,tool.sketchId)};
     } else if (tool.name === "start_sketch") {
@@ -185,6 +195,11 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
         if(typeof tool.seed!=="string"||!isAllotmentSeed(tool.seed))fail("Unknown allotment seed");
         toolCall={name:"plant_seed",plotId:tool.plotId,seed:tool.seed};
       } else toolCall={name:tool.name,plotId:tool.plotId};
+    } else if (tool.name === "cancel_sale") {
+      toolCall={name:"cancel_sale"};
+    } else if (tool.name === "confirm_sale") {
+      if(typeof tool.quantity!=="number"||!Number.isInteger(tool.quantity)||tool.quantity<1||tool.quantity>LIVE_GARDEN_RULES.inventoryCapacity)fail("Invalid sale quantity");
+      toolCall={name:"confirm_sale",quantity:tool.quantity};
     } else if (tool.name === "sell_item") {
       if(typeof tool.item!=="string"||!isSaleableItem(tool.item))fail("Unknown sale item");
       toolCall={name:"sell_item",item:tool.item as SaleableItem};

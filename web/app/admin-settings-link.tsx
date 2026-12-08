@@ -2,13 +2,17 @@
 
 import {useEffect, useState} from "react";
 import {usePathname} from "next/navigation";
+import GardenRendererToggle from "./world/garden-renderer-toggle";
 import {signOutOwner} from "../lib/owner-signout";
+
+export const refreshRequestsBadgeEvent="nimo:refresh-requests-badge";
 
 type OwnerSession = {authenticated:boolean; passwordSession:boolean};
 
 export default function AdminSettingsLink() {
   const pathname = usePathname();
   const [session, setSession] = useState<OwnerSession | null>(null);
+  const [pendingRequests,setPendingRequests]=useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -33,6 +37,31 @@ export default function AdminSettingsLink() {
     };
   }, []);
 
+  useEffect(()=>{
+    if(!session?.authenticated||!(pathname==="/world"||pathname.startsWith("/world/settings")))return;
+    let request:AbortController|undefined;
+    const load=()=>{
+      if(document.visibilityState!=="visible")return;
+      request?.abort();
+      const controller=new AbortController();
+      request=controller;
+      void fetch("/api/world/requests",{cache:"no-store",signal:controller.signal})
+        .then(async response=>response.ok?await response.json() as {pending?:number}:null)
+        .then(result=>{if(!controller.signal.aborted)setPendingRequests(Math.max(0,Number(result?.pending)||0));})
+        .catch(()=>{});
+    };
+    load();
+    const timer=window.setInterval(load,30_000);
+    document.addEventListener("visibilitychange",load);
+    window.addEventListener(refreshRequestsBadgeEvent,load);
+    return()=>{
+      request?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange",load);
+      window.removeEventListener(refreshRequestsBadgeEvent,load);
+    };
+  },[session?.authenticated,pathname]);
+
   async function signOut() {
     if (busy || !session?.authenticated) return;
     setBusy(true);
@@ -47,9 +76,11 @@ export default function AdminSettingsLink() {
   }
 
   if (!session?.authenticated && pathname === "/login") return null;
-  return <nav className="site-account-nav" aria-label="Account navigation">
+  return <nav className="site-account-nav" aria-label={pathname==="/world"?"Garden and account controls":"Account navigation"}>
+    {pathname==="/world"&&<GardenRendererToggle/>}
     {session?.authenticated ? <>
-      <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings</a>
+      <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings{pendingRequests>0&&(pathname==="/world"||pathname.startsWith("/world/settings"))&&
+        <span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests>99?"99+":pendingRequests}</span>}</a>
       <button className="site-owner-link" type="button" disabled={busy} onClick={()=>void signOut()}>{busy ? "Signing out…" : "Sign out"}</button>
     </> : <a className="site-owner-link" href="/login">Sign in</a>}
     {error && <span className="site-account-error" role="alert">{error}</span>}

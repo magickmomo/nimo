@@ -1,5 +1,7 @@
 "use client";
 
+import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
@@ -162,13 +164,16 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory }: {
-  inventory?: ReactNode;
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, activityLabel, activityLive=false, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard }: {
+  inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string)=>void;
+  journey?: JourneyView; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; activityLabel?:string; activityLive?:boolean; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
+  const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
+  const stopPress=()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);};
+  useEffect(()=>()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);},[]);
   const canvasRef=useRef<SVGSVGElement>(null);
   const three=useThreeWorld(canvasRef,MAP_PROJECTION);
   const popupRef=useRef<HTMLDivElement>(null);
@@ -277,6 +282,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     {id:"wildflowers_005",x:5,y:14,blooms:2},
   ]).map(f=>({...f,kind:"wildflowers" as const}));
   const sprites = [...objects.map(o => ({ ...o })), ...flowerSprites,
+    ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
 
@@ -284,7 +290,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     showGrid,oracleActive,moving?route.map(p=>`${p.x}:${p.y}`).join(","):"",
   ].join("|") : undefined;
   return (
-    <div className="nimo-map" data-world-renderer={three.optedIn?(three.active?three.status:"svg"):undefined}>
+    <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
       <svg ref={canvasRef} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
@@ -343,24 +349,44 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           }).join(" "):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
+          const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-entity={three.active?sprite.id:undefined}
-            data-three-grass-exclusion={three.active&&sprite.kind==="wildflowers"?true:undefined}
+            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
+            data-garden-object={objectTrigger?sprite.id:undefined}
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
-            onClick={inventoryTrigger||selectable?activate:undefined}
-            onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}}:undefined}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
+            onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
+            onPointerDown={objectTrigger?e=>{
+              stopPress();press.current=null;
+              if(e.pointerType!=="touch"&&e.pointerType!=="pen")return;
+              const hold={x:e.clientX,y:e.clientY,opened:false,timer:0};
+              hold.timer=window.setTimeout(()=>{hold.opened=true;onSelectObject?.(sprite.id,true);},480);
+              press.current=hold;
+            }:undefined}
+            onPointerMove={objectTrigger?e=>{
+              if(press.current&&Math.hypot(e.clientX-press.current.x,e.clientY-press.current.y)>10)stopPress();
+            }:undefined}
+            onPointerUp={objectTrigger?stopPress:undefined} onPointerCancel={objectTrigger?stopPress:undefined}
+            onPointerLeave={objectTrigger?stopPress:undefined}
+            onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
-              <>{sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
+              <>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
+                <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
+                <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>
+                <path d="M-9 -5 L-5 -11 L7 -11 L10 -6 L5 -3 L-5 -3Z" fill="#999b87" stroke="#585d50"/>
+                <path d="M-5 -11 L-1 -16 L4 -17 L7 -12 L4 -9 L-3 -9Z" fill="#c7b685" stroke="#686954"/>
+              </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
               {shopApron&&<polygon data-three-shop-hit aria-hidden="true" fill="transparent" points={shopApron}/>}
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"
@@ -371,15 +397,16 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </g>;
         })}
       </svg>
+        {objectCard}
         {inventoryOpen&&inventory&&<div ref={popupRef} className="nimo-inventory-popup" style={popupPosition} role="region" aria-label="Nimo’s bag">
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
           {inventory}
         </div>}
        <div className="nimo-map-status-stack">
-        {three.optedIn&&<div className="nimo-renderer-choice">
-          <span role="status" className="nimo-renderer-status">{!three.active?"Original SVG":three.status==="ready"?"Three.js preview":
-            three.status==="fallback"?"WebGL unavailable · Original SVG":"Starting Three.js…"}</span>
-          <button type="button" onClick={three.toggle}>{three.active?"Use original map":"Use Three.js"}</button>
+        {three.active&&three.status!=="ready"&&<div className="nimo-renderer-choice">
+          <span role="status" className="nimo-renderer-status">
+            {three.status==="fallback"?"3D unavailable. Showing original map.":"Loading 3D view…"}
+          </span>
         </div>}
         {activityLabel && <div className="nimo-activity-pill" role="status" data-live={activityLive}>
           <span className="nimo-activity-dot" aria-hidden="true" />

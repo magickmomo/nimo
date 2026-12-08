@@ -1,10 +1,12 @@
+import {DecisionFailure,decisionStage} from "./decision-failure";
+import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
-import {budgetFetch,type BudgetEnv} from "../api-budget";
-import {decisionResponseFormat,DRAFT_ACTION,type ActionMenu} from "../action-menu";
+import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
+import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
-import {validateDecision,type Decision} from "../decision-schema";
+import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
-import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,isCriticalFullness,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
+import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
 import {fullnessFromHunger} from "../../../shared/world-model/world";
@@ -29,6 +31,7 @@ type DecisionEnv = BudgetEnv & {
   COMPACT_CONTEXT?: string;
   STRUCTURED_THINKING?: string;
   INTENTION_PROGRESS?: string;
+  ACTION_SEQUENCES?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -54,7 +57,7 @@ type DecisionContext = {
   oracleHistory: Awaited<ReturnType<typeof recentOracle>>;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate};
+export type ModelDecision = Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
@@ -72,6 +75,8 @@ Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohi
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+  const markerGuidance=menu.tools.includes(PROPOSE_MARKER)
+    ? "\nYou may privately propose a stone marker on your current tile. Explain what makes this spot worth marking, without private details. It appears only if approved." : "";
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
     ? "\nOptional private draft: share a thought about your world or caption a finished sketch. Never include visitor messages, personal data or private documents. Nothing gets posted."
     : "";
@@ -89,9 +94,10 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds}:
     name==="draw_strokes"||name==="finish_sketch"?{name,sketchIds:menu.sketchIds}:
     name==="plant_seed"?{name,plotIds:menu.gardenPlotIds,seeds:menu.gardenSeedIds}:
-    name==="water_plot"||name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
+    name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
+    name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"));
+  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="SELL_QUANTITY_REQUEST"));
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.
   const priorReason=state.intentionProgress?.lastTransition?.reason;
@@ -104,6 +110,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
+  const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
     ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
@@ -111,8 +118,9 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   // Expose a single unambiguous fullness meter to the model; stored D1 hunger remains inverse.
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
-  const criticalNeedsContext=!pendingMessage&&isCriticalFullness(modelEmotions.fullness)
-    ? "\nWhen fullness is critically low, consider your carried food and what you learned about it, or a known food source if needed. Stock from an earlier visit is not a guarantee. You can address a need and return to your current intention afterward; the choice remains yours." : "";
+  const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
+  const criticalNeedsContext=criticalNeed
+    ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
@@ -134,12 +142,14 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const navigation=navigationContext(perception, memory.seen, objects, history);
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
   const progressContext=progress?progressView(state.currentGoal,progress):null;
+  const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
   const compact=env.COMPACT_CONTEXT==='true';
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
-    ...(progressContext?{intentionProgress:{...progressContext,attempts:progressContext.attempts.map(a=>
+    ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
+    ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>
       a.action==="eat_fruit"&&a.status==="observed"&&a.outcome
         ? {...a,outcome:mealOutcomeForDecision(a.outcome)} : a)}}:{}),
     pendingIntent:state.pendingIntent??null,
@@ -149,6 +159,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
+    ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
     perception:{position:perception.position,visibleObjects:perception.visibleObjects,directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
@@ -164,13 +175,13 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     fullnessDecayPointsPerSecond:rate,
     availableActions:compact?menu.tools:offeredActions,
     capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow||c.action==="sell_item").map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
-    priorityMode:priority.mode
+    ...(criticalNeed?{}:{priorityMode:priority.mode}),
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+draftGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions},
+    {role:"system",content:system+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -183,7 +194,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
@@ -204,12 +215,17 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(60000),
+  }).catch((error:unknown)=>{
+    if(error instanceof BudgetBlocked)throw error;
+    throw new DecisionFailure("provider_request_failed",error instanceof Error?error.message:String(error));
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-    throw new Error(`Model ${model} returned HTTP ${res.status}: ${(detail?.error?.message || "unknown model error").slice(0, 250)}`);
+    throw new DecisionFailure("provider_http_error",`Model ${model} returned HTTP ${res.status}: ${(detail?.error?.message || "unknown model error").slice(0, 250)}`);
   }
-  const data = await res.json() as {
+  const data = await res.json().catch((error:unknown)=>{
+    throw new DecisionFailure("provider_response_invalid",error instanceof Error?error.message:String(error));
+  }) as {
     choices?: { message?: { content?: string } }[];
     output?: { type?:string;name?:string;arguments?:string;content?: { type?: string; text?: string }[] }[];
     incomplete_details?: { reason?: string };
@@ -221,38 +237,48 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       completion_tokens_details?:{reasoning_tokens?:number};
     };
   };
+  if(!data||typeof data!=="object"||(data.output!==undefined&&!Array.isArray(data.output)))
+    throw new DecisionFailure("provider_response_invalid","Unexpected provider response shape");
   if(data.usage)onUsage({
     input_tokens:data.usage.input_tokens??data.usage.prompt_tokens??0,
     cached_input_tokens:data.usage.input_tokens_details?.cached_tokens??data.usage.prompt_tokens_details?.cached_tokens??0,
     output_tokens:data.usage.output_tokens??data.usage.completion_tokens??0,
     reasoning_tokens:data.usage.output_tokens_details?.reasoning_tokens??data.usage.completion_tokens_details?.reasoning_tokens??0,
   });
-  const calls=data.output?.filter(o=>o.type==="function_call")??[];
-  if(reasoningModel&&calls.length!==1)throw Error("Expected exactly one function call");
+  const calls=data.output?.filter(o=>o?.type==="function_call")??[];
+  if(reasoningModel&&calls.length!==1)throw new DecisionFailure(calls.length?"multiple_tool_calls":"missing_tool_call","Expected exactly one function call");
+  if(reasoningModel&&calls[0].name===sequenceToolName){
+    if(!planTool)throw new DecisionFailure("plan_unavailable","Action sequences unavailable");
+    return sequenceDecision(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")),menu,state.currentGoal);
+  }
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   const raw = reasoningModel
-    ? (()=>{const call=calls[0];const args=JSON.parse(call.arguments??"{}");const {intentDisposition,text,replyIntent,goal,...parameters}=args;
+    ? (()=>{const call=calls[0];const args=decisionStage("tool_arguments_invalid",()=>{
+      const value=JSON.parse(call.arguments??"{}");
+      if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Tool arguments must be an object");
+      return value;
+    });const {intentDisposition,text,replyIntent,goal,...parameters}=args;
       if(intentionProgress&&call.name==="update_intention"){
-        if(pendingMessage)throw Error("Intention updates are unavailable during a visitor reply");
-        const offeredIds=new Set([...offeredExperienceIds,...(progress?.attempts.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
+        if(pendingMessage)throw new DecisionFailure("intention_update_invalid","Intention updates are unavailable during a visitor reply");
+        const offeredIds=new Set([...offeredExperienceIds,...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
         const verifiedIds=new Set(history.filter(e=>offeredIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id));
-        intentionUpdate=validateIntention(args,state.currentGoal,verifiedIds);
+        intentionUpdate=decisionStage("intention_update_invalid",()=>validateIntention(args,state.currentGoal,verifiedIds));
         return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
           identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"});
       }
       if(structuredThinking&&call.name==="think"){
-        if(pendingMessage)throw Error("THINK unavailable during a visitor reply");
+        if(pendingMessage)throw new DecisionFailure("structured_thought_unavailable","THINK unavailable during a visitor reply");
         structuredThought=validateThought(args,eligibleThoughtEvidence);
       }
       const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
       return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
-  if (!raw) throw new Error("Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
+  if (!raw) throw new DecisionFailure("decision_empty","Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
   let parsed: unknown;
   try { parsed = JSON.parse(raw); }
   catch (error) {
-    throw new Error(`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
+    throw new DecisionFailure("decision_json_invalid",`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
   }
   // Keep a bounded record of what the model *actually attempted* when a
   // structured response fails validation, rather than hiding its chosen action.
@@ -267,11 +293,11 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     }).slice(0, 1600);
   };
   const invalid = (reason: string): never => {
-    throw new Error(`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
+    throw new DecisionFailure("decision_validation_failed",`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
-    if(decision.toolCall?.name===DRAFT_ACTION)return {...decision,monologue:DRAFT_ACTION,activity:DRAFT_ACTION,
+    if(decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
     return structuredThought?{...decision,structuredThought}:intentionUpdate?{...decision,intentionUpdate}:decision;
   } catch (error) {

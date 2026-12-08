@@ -1,3 +1,4 @@
+import type {DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 import type {AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import type {WorldEvent,WorldState} from "../../lib/world";
 import type {JourneyView} from "./isometric-world";
@@ -16,11 +17,13 @@ export type Snapshot = {
   offline?:boolean;
   cachedAt?:string;
   objects?: ObjectRecord[];
+  discoveryMarker?:DiscoveryMarker|null;
   actionTrace?: TraceRecord[];
   world: { state: WorldState; next_tick: string };
   events: WorldEvent[];
   documents?: { path: string; content: string; revision: number; updated_at: string }[];
   autonomousEnabled?: boolean;
+  manualAutonomousEnabled?:boolean;
   scheduledAsleep?:boolean;
   availableTools?: string[];
   hungerRate?:number;

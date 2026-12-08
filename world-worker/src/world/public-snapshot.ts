@@ -1,3 +1,4 @@
+import {readMarker,visibleMarker} from "./discovery-marker";
 import { AVAILABLE_TOOLS } from "./available-tools";
 import { getWorld } from "./read-world";
 import { getPosition } from "./position";
@@ -12,10 +13,15 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown):Promise<Record<string,unknown>> {
+export async function publicWorldSnapshot(db:D1Database,cachedTerrain?:unknown,markerEnabled=false):Promise<Record<string,unknown>> {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
+  delete world.state.saleQuote;
+  delete world.state.actionSequence;
+  delete world.state.lastActionPlan;
+  delete world.state.actionQueueStats;
   return {
+    ...(markerEnabled?{discoveryMarker:visibleMarker(await readMarker(db))}:{}),
     world,events:await publicEvents(db),position:await getPosition(db),
     journey:await journeySnapshot(db),environmentMemory:cachedTerrain??await environmentMemory(db),
     objects:await objectMemory(db),food:await foodView(db),

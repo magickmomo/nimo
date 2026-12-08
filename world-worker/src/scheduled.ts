@@ -25,7 +25,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       try {
         const result = await tick(env);
         if (result.status === "sleeping" || result.status === "budget_wait") break;
-        if (result.status === "action_in_progress") interval = 2000;
+        if (result.status === "action_in_progress" || ("queuedNext" in result && result.queuedNext)) interval = 2000;
       } catch (e) {
         await log(env.DB, "system", `Tick error: ${String(e).slice(0, 180)}`, "ERROR");
       }
@@ -34,7 +34,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
   })());
   // Store a public, last-known world view every ten minutes independently of visitors.
   if(env.ARCHIVES && new Date().getUTCMinutes()%10===0) {
-    ctx.waitUntil(publicWorldSnapshot(env.DB)
+    ctx.waitUntil(publicWorldSnapshot(env.DB,undefined,env.DISCOVERY_MARKER_ENABLED==="true")
       .then(snapshot=>saveWorldSnapshot(env.ARCHIVES,snapshot,true))
       .catch(error=>console.error("World snapshot cache refresh failed",error)));
   }

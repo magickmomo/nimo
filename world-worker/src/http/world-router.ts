@@ -1,3 +1,4 @@
+import {ownerMarker,reviewMarker} from "../world/discovery-marker";
 import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
 import { budgetSnapshot, memoryBudgetSnapshot } from "../api-budget";
 import { cachedWorldSnapshot, saveWorldSnapshot } from "../world-snapshot-cache";
@@ -74,6 +75,26 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store"}
       });
     }
+    if (path === "/discovery-marker") {
+      if(env.DISCOVERY_MARKER_ENABLED!=="true")return json({enabled:false,proposal:null,marker:null});
+      if(request.method==="GET")return json({enabled:true,...await ownerMarker(env.DB)});
+      if(request.method==="POST"){
+        const b=await request.json().catch(()=>null) as {id?:unknown;review?:unknown}|null;
+        if(!b||typeof b.id!=="string"||!/^[a-f0-9-]{36}$/.test(b.id)||!["approve","decline"].includes(String(b.review)))
+          return json({error:"Choose approve or decline for a valid proposal"},400);
+        if(!await reviewMarker(env.DB,b.id,b.review==="approve",new Date()))
+          return json({error:"This proposal is no longer available, or a patch now occupies that tile."},409);
+        return json({enabled:true,...await ownerMarker(env.DB)});
+      }
+      return json({error:"Method not allowed"},405);
+    }
+    if (path === "/action-queue" && request.method === "GET") {
+      if(env.ACTION_SEQUENCES!=="true")return json({enabled:false,remaining:[],lastPlan:null});
+      const {state}=await getWorld(env.DB);
+      const queue=state.actionSequence;
+      const active=queue&&queue.expiresAt>Date.now()&&!scheduledAsleep(new Date());
+      return json({enabled:true,remaining:active?queue.remaining:[],lastPlan:state.lastActionPlan??null});
+    }
     if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true",memory:await memoryBudgetSnapshot(env)});
     if (path === "/experience" && request.method === "GET") {
       return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
@@ -146,6 +167,10 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
           getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
         ]);
         world.state = { ...world.state, tools: [...AVAILABLE_TOOLS] };
+        delete world.state.saleQuote;
+        delete world.state.actionSequence;
+        delete world.state.lastActionPlan;
+        delete world.state.actionQueueStats;
         return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
@@ -207,7 +232,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const terrain=age>=0&&age<11*60_000?recent?.snapshot.environmentMemory:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,terrain);
+        const publicSnapshot=await publicWorldSnapshot(env.DB,terrain,env.DISCOVERY_MARKER_ENABLED==="true");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!terrain)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
@@ -229,9 +254,13 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         // Freeze timed movement at its completed waypoint before sleeping.
         await advanceJourney(env.DB,changedAt);
       }
-      await env.DB.prepare(
+      const toggle=env.DB.prepare(
         "UPDATE world_control SET autonomous_enabled=?, updated_at=? WHERE id=1"
-      ).bind(body.enabled ? 1 : 0, changedAt.toISOString()).run();
+      ).bind(body.enabled ? 1 : 0, changedAt.toISOString());
+      if(!body.enabled&&env.ACTION_SEQUENCES==="true")await env.DB.batch([toggle,env.DB.prepare(
+        "UPDATE world SET state=json_remove(state,'$.actionSequence') WHERE id=1 AND json_type(state,'$.actionSequence') IS NOT NULL"
+      )]);
+      else await toggle.run();
       if (body.enabled && !scheduledAsleep(changedAt)) await resumeJourney(env.DB,changedAt);
       else await pauseJourney(env.DB,changedAt);
       await log(env.DB, "system",

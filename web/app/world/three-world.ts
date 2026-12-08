@@ -225,7 +225,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           groundMesh.visible=true;
         });
 
-      grass.setFlowerTiles([...svg.querySelectorAll<SVGGElement>(":scope > [data-three-grass-exclusion]")].map(node=>({
+      grass.setExcludedTiles([...svg.querySelectorAll<SVGGElement>(":scope > [data-three-grass-exclusion]")].map(node=>({
         x:Number(node.dataset.threeX),z:Number(node.dataset.threeZ),
       })));
       canvas.dataset.grassBlades=String(grass.layer.bladeCount);

@@ -49,7 +49,7 @@ export async function takeCan(db:D1Database,pos:Point,key:string){
  if(!nearObject(pos,"well_001"))throw Error("Stand next to the well");
  const s=await gardenSnapshot(db);
  if(s.inventory.some(x=>x.kind==="watering_can"))throw Error("Already carrying a watering can");
- if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
+ if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Your bag is full. Free one slot to take a watering can.");
  await db.batch([
   guard(db,key,"take_can","Collected watering can",
    "NOT EXISTS (SELECT 1 FROM garden_inventory WHERE kind='watering_can') AND "+inventoryRoom),
@@ -68,12 +68,13 @@ export async function fillCan(db:D1Database,pos:Point,key:string){
  ]);
  return "Filled watering can (3 uses)";
 }
-export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string,packet:AllotmentSeed="seed_packet"){
+export async function plantSeed(db:D1Database,pos:Point,plotId:string,key:string,requestedPacket?:AllotmentSeed){
+ const packet=requestedPacket??"seed_packet";
  const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at!==null)throw Error("Plot is occupied");
  const seed=await db.prepare("SELECT id FROM garden_inventory WHERE kind=? ORDER BY id LIMIT 1").bind(packet).first<{id:number}>();
- if(!seed)throw Error("Seed packet not held: "+itemDefinition(packet).label);
+ if(!seed)throw Error(requestedPacket ? "Seed packet not held: "+itemDefinition(packet).label : "You need seeds in your bag to plant.");
  const crop=allotmentCropForSeed(packet), now=Date.now();
  await db.batch([
   guard(db,key,"plant_seed",plotId,
@@ -88,7 +89,8 @@ export async function waterPlot(db:D1Database,pos:Point,plotId:string,key:string
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to the plot");
  if(plot.planted_at===null||plot.watered_at!==null)throw Error("Plot does not need watering");
  const can=await db.prepare("SELECT id,water_units FROM garden_inventory WHERE kind='watering_can' LIMIT 1").first<GardenItem>();
- if(!can||can.water_units<=0)throw Error("Watering can is empty or missing");
+ if(!can)throw Error("You need a watering can. Collect one at the well.");
+ if(can.water_units<=0)throw Error("Your watering can is empty. Refill it at the well.");
  const now=Date.now();
  await db.batch([
   guard(db,key,"water_plot",plotId,
@@ -104,7 +106,7 @@ export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:stri
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to plot");
  const crop=plot.crop??"turnip", now=Date.now();
  if(!started(plot,now))throw Error("Crop is not yet ready");
- const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
+ const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Bag already full. Free a slot to harvest.");
  await db.batch([
   guard(db,key,"harvest_crop",plotId,
    "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoom,
@@ -115,7 +117,9 @@ export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:stri
  return "Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId;
 }
 export type SaleItem=SaleableItem;
-export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string){
+export type SaleQuote = { item:SaleItem; max:number; price:number };
+export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,quantity?:number):
+ Promise<{sold:string}|{quote:SaleQuote}> {
  if(!nearObject(pos,"store_001"))throw Error("Stand next to the general store");
  if(!isSaleableItem(item))throw Error("Item is not saleable");
  const definition=itemDefinition(item);
@@ -124,19 +128,27 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string)
  // Source table and column are fixed allowlisted values from the registry,
  // never constructed from model-supplied strings.
  const {source,sourceField}=definition;
- const selected=await db.prepare("SELECT id FROM "+source+" WHERE "+sourceField+"=? ORDER BY id LIMIT 1")
-  .bind(item).first<{id:number}>();
- if(!selected)throw Error("Item not held");
+ if(quantity!==undefined&&(!Number.isInteger(quantity)||quantity<1||quantity>INVENTORY_CAPACITY))
+  throw Error("Invalid sale quantity");
+ const selected=(await db.prepare("SELECT id FROM "+source+" WHERE "+sourceField+"=? ORDER BY id LIMIT ?")
+  .bind(item,quantity??INVENTORY_CAPACITY).all<{id:number}>()).results;
+ if(!selected.length)throw Error("Item not held");
+ if(quantity===undefined&&selected.length>1)return {quote:{item,max:selected.length,price}};
+ const count=quantity??1;
+ if(selected.length!==count)throw Error("Not enough copies to sell");
+ const ids=selected.map(row=>row.id), placeholders=ids.map(()=>"?").join(",");
+ const where=sourceField+"=? AND id IN ("+placeholders+")";
  await db.batch([
   guard(db,key,"sell_item",item,
-   "EXISTS(SELECT 1 FROM "+source+" WHERE id=? AND "+sourceField+"=?) AND EXISTS(SELECT 1 FROM vending_state WHERE id=1)",
-   [selected.id,item]),
-  db.prepare("DELETE FROM "+source+" WHERE id=? AND "+sourceField+"=?").bind(selected.id,item),
-  db.prepare("UPDATE vending_state SET coins=coins+? WHERE id=1").bind(price)
+   "(SELECT COUNT(*) FROM "+source+" WHERE "+where+")=? AND EXISTS(SELECT 1 FROM vending_state WHERE id=1)",
+   [item,...ids,count]),
+  db.prepare("DELETE FROM "+source+" WHERE "+where).bind(item,...ids),
+  db.prepare("UPDATE vending_state SET coins=coins+? WHERE id=1").bind(price*count)
  ]);
- return "Sold "+item+" for "+price+" coin(s)";
+ return {sold:`Sold ${count} × ${definition.label.toLowerCase()} for ${price*count} coin(s); freed ${count} bag slot(s).`};
 }
-export async function buySeeds(db:D1Database,pos:Point,key:string,packet:AllotmentSeed="seed_packet"){
+export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
+ const packet=requestedPacket??"seed_packet";
  if(!nearObject(pos,"vending_001"))throw Error("Stand next to vending machine");
  const vending=await db.prepare("SELECT inspected_at,coins FROM vending_state WHERE id=1").first<{inspected_at:string|null;coins:number}>();
  if(!vending?.inspected_at)throw Error("Inspect the vending machine first");

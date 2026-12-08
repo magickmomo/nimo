@@ -23,7 +23,7 @@ function shopSaleHint(kinds:readonly string[],freeSlots:number):string|null {
     const effect=`+${saleValue} coin${saleValue===1?"":"s"}, +${slotCost} bag slot${slotCost===1?"":"s"} (${freeSlots+slotCost} free after)`;
     groups.set(effect,[...(groups.get(effect)??[]),kind]);
   }
-  return groups.size ? "At store_001, sell one: "+[...groups].map(([effect,items])=>items.join("/")+" = "+effect).join("; ") : null;
+  return groups.size ? "At store_001, per item: "+[...groups].map(([effect,items])=>items.join("/")+" = "+effect).join("; ") : null;
 }
 
 export function buildCapabilityCatalogue(
@@ -40,7 +40,8 @@ export function buildCapabilityCatalogue(
   const knownPlot = ["plot_001","plot_002","plot_003"].some(id=>known.has(id));
   const canSellHere=menu.tools.includes("sell_item");
   const carriedKinds=[...supplies.map(i=>i.kind),...food.inventory.map(i=>i.fruit),...(menu.heldFlowerKinds??[])];
-  const saleHint=(canSellHere||known.has("store_001"))
+  const quote=menu.saleQuote;
+  const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max} or cancel. ${quote.price} coin(s) each.`:(canSellHere||known.has("store_001"))
     ? shopSaleHint(canSellHere?menu.saleItems:carriedKinds,garden.capacity-garden.inventoryUsed)
     : null;
   const room = garden.inventoryUsed < garden.capacity;
