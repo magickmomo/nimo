@@ -1,0 +1,44 @@
+name: Nimo Luna saved-plan comparison
+on:
+  push:
+    branches: ['experiment/luna-plans-toggle']
+    paths: ['.github/workflows/nimo-luna-saved-plans.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-single-sol-fullbag-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Run approved Luna saved-plan comparison once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Existing API secret scope, not a deployment or database selection.
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install runner dependencies
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/nimo-tokenizer" --no-audit --no-fund js-tiktoken@1.0.21
+          printf 'REPLAY_TOKENIZER=%s\n' "$RUNNER_TEMP/nimo-tokenizer/node_modules/js-tiktoken" >> "$GITHUB_ENV"
+      - name: Verify the two identical starting contexts without spending
+        run: node world-worker/scripts/saved-plan-replay.mjs "$RUNNER_TEMP/nimo-plans-smoke.json" "$RUNNER_TEMP/nimo-plans-smoke.sealed.json" world-worker/scripts/replay-audit-recipient.pem --offline
+      - name: Compare plans off and on for both blockers
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/saved-plan-replay.mjs "$RUNNER_TEMP/nimo-plans-result.json" "$RUNNER_TEMP/nimo-plans-replies.sealed.json" world-worker/scripts/replay-audit-recipient.pem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nimo-luna-saved-plans
+          path: |
+            ${{ runner.temp }}/nimo-plans-result.json
+            ${{ runner.temp }}/nimo-plans-replies.sealed.json
+          if-no-files-found: ignore
+          retention-days: 7
