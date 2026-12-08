@@ -55,22 +55,44 @@ def rounded(name, parent, xyz, dims, radius, material):
     return obj
 
 
+def face_panel(name, parent, xyz, width, height, depth, radius, material):
+    # Bevel before compressing the depth so the face still has rounded corners.
+    obj = rounded(name, parent, xyz, (width, height, height), radius, material)
+    obj.scale.y = depth / height
+    return obj
+
+
+def eye(name, parent, xyz, material):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=.043)
+    obj = bpy.context.object
+    obj.name = name
+    obj.data.materials.append(material)
+    for polygon in obj.data.polygons:
+        polygon.use_smooth = True
+    obj.parent = parent
+    obj.location = xyz
+    obj.scale.y = .38
+
+
 cream = color("Oat shell", "F5E8C7")
 plum = color("Plum trim", "534762")
 glass = color("Indigo face", "38354E")
 amber = color("Soft golden eyes", "F6E5A6", .45)
 root = group("Nimo")
-body = group("Shell", (0, 0, .24), root)
-rounded("Outer shell", body, (0, 0, .45), (.65, .46, .79), .205, cream)
-rounded("Face rim", body, (0, -.216, .51), (.51, .137, .378), .065, plum)
-rounded("Face inset", body, (0, -.282, .515), (.444, .042, .312), .02, glass)
+root.scale = (.84, .84, .84)
+body = group("Shell", (0, 0, .21), root)
+rounded("Outer shell", body, (0, 0, .405), (.66, .55, .71), .239, cream)
+face_panel("Face rim", body, (0, -.239, .468), .502, .362, .119, .135, plum)
+face_panel("Face inset", body, (0, -.295, .473), .455, .311, .047, .116, glass)
+
 for sign, side in ((-1, "L"), (1, "R")):
-    rounded("Eye " + side, body, (sign * .105, -.305, .526), (.095, .045, .109), .02, amber)
-    arm = group("Arm_" + side, (sign * .312, 0, .38), body)
-    rounded("Arm " + side, arm, (sign * .013, -.015, -.105), (.116, .137, .27), .056, plum)
-    foot = group("Leg_" + side, (sign * .142, 0, .285), root)
-    rounded("Leg " + side, foot, (0, 0, -.092), (.11, .13, .235), .051, plum)
-    rounded("Foot " + side, foot, (0, -.041, -.235), (.14, .209, .10), .049, plum)
+    eye("Eye_" + side, body, (sign * .103, -.32, .484), amber)
+    for row, y, w in (("Front", -.15, .159), ("Hind", .155, .183)):
+        foot = group("Leg_" + row + "_" + side, (sign * w, y, .245), root)
+        rounded("Leg " + row + " " + side, foot, (0, 0, -.083),
+                (.102, .111, .209), .048, plum)
+        rounded("Foot " + row + " " + side, foot, (0, -.035, -.199),
+                (.122, .162, .092), .045, plum)
 
 output = Path(__file__).resolve().parents[1] / "public/models/world-005/nimo.glb"
 bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_apply=True)

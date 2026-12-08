@@ -3,8 +3,8 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
 
-const ASSET="/models/world-005/nimo.glb";
-const FRONT=Math.PI/4;
+const ASSET="/models/world-005/nimo.glb?v=round";
+const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
 // the gait phase, and the renderer's existing wind frames supply idle time.
@@ -12,17 +12,22 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
   const {scene}=await new GLTFLoader().loadAsync(ASSET);
   if(isDisposed()){disposeThreeShop(scene);return;}
   const shell=scene.getObjectByName("Shell");
-  const left=scene.getObjectByName("Leg_L"),right=scene.getObjectByName("Leg_R");
-  const leftArm=scene.getObjectByName("Arm_L"),rightArm=scene.getObjectByName("Arm_R");
-  if(!shell||!left||!right||!leftArm||!rightArm){
+  const frontLeft=scene.getObjectByName("Leg_Front_L"),frontRight=scene.getObjectByName("Leg_Front_R");
+  const hindLeft=scene.getObjectByName("Leg_Hind_L"),hindRight=scene.getObjectByName("Leg_Hind_R");
+  if(!shell||!frontLeft||!frontRight||!hindLeft||!hindRight){
     disposeThreeShop(scene);
     throw new Error("Incomplete Nimo model");
   }
+  // Diagonal legs alternate so he walks on four little feet.
+  const legs=[{node:frontLeft,direction:1},{node:frontRight,direction:-1},
+    {node:hindLeft,direction:-1},{node:hindRight,direction:1}]
+    .map(leg=>({...leg,restY:leg.node.position.y}));
+  const shellRestY=shell.position.y;
   const {pivot}=groundImportedModel(scene);
   const object=new Group();
   object.add(pivot);
   illustrateGardenProp(pivot,ramp);
-  const shadow=new Mesh(new CircleGeometry(.31,28),new MeshBasicMaterial({
+  const shadow=new Mesh(new CircleGeometry(.28,28),new MeshBasicMaterial({
     color:0x283b32,transparent:true,opacity:.25,depthWrite:false,
   }));
   shadow.rotation.x=-Math.PI/2;
@@ -44,14 +49,12 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
     const breath=!still&&!walking?Math.sin(time*2.3):0;
     const swing=still?0:stride;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=.24+(still?0:bob)+breath*.009;
-    left.rotation.x=swing;
-    right.rotation.x=-swing;
-    // Lift the advancing foot instead of letting its toe drag below the tile.
-    left.position.y=.285+Math.abs(swing)*.15+Math.max(0,swing)*.12;
-    right.position.y=.285+Math.abs(swing)*.15+Math.max(0,-swing)*.12;
-    leftArm.rotation.x=-swing*.56;
-    rightArm.rotation.x=swing*.56;
+    shell.position.y=shellRestY+(still?0:bob)+breath*.009;
+    for(const {node,restY,direction} of legs){
+      const step=swing*direction;
+      node.rotation.x=step;
+      node.position.y=restY+Math.abs(step)*.13+Math.max(0,step)*.12;
+    }
   };
   return {
     object,pose,
