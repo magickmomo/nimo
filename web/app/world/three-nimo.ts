@@ -3,7 +3,7 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
 
-const ASSET="/models/world-005/nimo.glb?v=longer-legs";
+const ASSET="/models/world-005/nimo.glb?v=tucked-legs";
 const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
@@ -60,7 +60,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
     object,pose,
     place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,order:number){
       walking=mode==="walk";
-      stride=gait*Math.PI/180;
+      stride=gait*.72*Math.PI/180; // Keep the steps compact with the narrower stance.
       bob=lift*.017;
       object.position.set(x,0,z);
       // A slight turn into the direction of travel keeps the face readable
