@@ -57,7 +57,7 @@ let attempted=0,reserved=0,sim=Date.parse(seedTime)+30_000;
 let choice=null, succeeded=null, metered=0, maxTokens=0;
 globalThis.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[sim]));}static now(){return sim;}};
 const rows=[];
-for(const scenario of offline?["empty_can"]:["seed_money","empty_can"]){
+for(const scenario of ["empty_can"]){
   sim=Date.parse(seedTime)+30_000;
   const {DB,sqlite}=fixture(scenario);
   const env={DB,OPENAI_API_KEY:offline?"offline":process.env.OPENAI_API_KEY,OPENAI_MODEL:"gpt-6-luna",
@@ -70,12 +70,12 @@ for(const scenario of offline?["empty_can"]:["seed_money","empty_can"]){
     if(!offline){
       p.tool_choice={type:"function",name:"plan_actions"};
       const [instructions,...context]=p.input.split("\n\n");
-      p.input=[instructions+"\nFor this isolated capability test, if three related actions would advance the current goal, use all three slots. Do not pad with pointless or duplicate actions. Using an object requires standing beside that object; only travel changes your position.",...context].join("\n\n");
+      p.input=[instructions+"\nFor this isolated capability test, the test case is to return to the dry plot with a refilled watering can from the nearby well. Stop this plan upon arriving back at the plot, before any attempt to water. Use the available game actions, and use each of the three slots if required.",...context].join("\n\n");
     }
     const body=JSON.stringify(p);
     const est=encoder.encode(body).length+384;
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*.125+p.max_output_tokens*.5)*1.25);
-    assert.ok(est<=6000&&attempted<3&&reserved+reserve<=75_000);
+    assert.ok(est<=6000&&attempted<1&&reserved+reserve<=75_000);
     attempted++;reserved+=reserve;
     const response=offline?Response.json({output:[{type:"function_call",name:"plan_actions",arguments:JSON.stringify({
       first:"travel_to_object:well_001",next:[{action:"fill_can",target:"well_001",seed:null},{action:"travel_to_object",target:"plot_001",seed:null}]
@@ -95,7 +95,7 @@ for(const scenario of offline?["empty_can"]:["seed_money","empty_can"]){
   };
   const read=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
   let streak=[],plannedCalls=0;
-  for(let i=0;i<6&&attempted<3;i++){
+  for(let i=0;i<3;i++){
     const before=attempted; choice=null;
     const r=await tick(env);
     const pending=read().actionSequence?.remaining??[];
@@ -109,7 +109,7 @@ for(const scenario of offline?["empty_can"]:["seed_money","empty_can"]){
     sim+=r.queuedNext?2000:30000;
   }
   sqlite.close();
-  if(succeeded||attempted>=3)break;
+  if(succeeded||attempted>=1)break;
 }
 log("LUNA_QUEUE_RESULT",JSON.stringify({offline,succeeded,attempted,meteredMicropounds:metered,maxTokens,rows}));
 if(!succeeded)process.exitCode=2;

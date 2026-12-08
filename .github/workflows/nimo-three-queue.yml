@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: github.run_attempt == 1 && github.event.head_commit.message == 'Check Luna three-step adjacency once'
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Check Luna end-to-end refill route once'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # Existing API secret scope, not a deployment or database selection.
