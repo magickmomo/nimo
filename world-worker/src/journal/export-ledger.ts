@@ -21,7 +21,7 @@ export async function exportLedger(db:D1Database, model:string) {
     ["objectObservations","SELECT id,object_id,observed_at,properties_json,comparison,changed_properties FROM object_observations ORDER BY id ASC LIMIT ?"],
     ["experienceEvaluations","SELECT id,source_key,event_id,created_at,action,subject,repetition,learning,surprise,progress,evidence FROM experience_evaluations ORDER BY id ASC LIMIT ?"],
     ["vendingAttempts","SELECT id,source_key,created_at,item_id,price,coins_at_attempt,success,message FROM vending_attempts ORDER BY id ASC LIMIT ?"],
-    ["sketches","SELECT id,title,intention,status,strokes_json,stroke_count,created_at,updated_at,finished_at FROM nimo_sketches ORDER BY id ASC LIMIT ?"],
+    ["sketches","SELECT id,title,intention,status,strokes_json,stroke_count,paper_color,created_at,updated_at,finished_at FROM nimo_sketches ORDER BY id ASC LIMIT ?"],
   ] as const;
   const tables=await Promise.all(ledgers.map(async ([name,sql])=>{
     const result=await db.prepare(sql).bind(MAX_ROWS+1).all<Record<string,unknown>>();

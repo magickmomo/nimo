@@ -26,6 +26,7 @@ export type ActionMenu = {
   saleQuote?: SaleQuote;
   projectIds: number[];
   sketchIds: number[];
+  galleryChoices?:readonly {id:number;title:string}[];
   inspectArtworkIds: number[];
   flowerPatchIds: string[];
   flowerPlantDirections: Direction[];
@@ -50,7 +51,7 @@ export function buildActionMenu(
   vending:{adjacent:boolean;inspected:boolean;itemIds:string[]}={adjacent:false,inspected:false,itemIds:[]},
   garden:{plotIds:string[];tools:string[];saleItems:string[];saleCounts?:ReadonlyMap<string,number>;saleQuote?:SaleQuote;waterPlotIds?:readonly string[];plantPlotIds?:readonly string[];harvestPlotIds?:readonly string[];seedIds?:readonly string[]}={plotIds:[],tools:[],saleItems:[]},
   projects:{canCreate:boolean;editableIds:number[]}={canCreate:false,editableIds:[]},
-  sketchbook:{owned:boolean;activeId:number|null}={owned:false,activeId:null},
+  sketchbook:{owned:boolean;activeId:number|null;strokeCount?:number}={owned:false,activeId:null},
   oracle:{adjacent:boolean;busy:boolean;coins:number;free?:boolean}={adjacent:false,busy:false,coins:0},
   inspectableArtworkIds: readonly number[] = [],
   flowers:{pickableIds:string[];plantDirections:Direction[];carriedKinds:("wildflower"|"flower_seed")[]}
@@ -85,13 +86,23 @@ export function buildActionMenu(
   if(oracle.adjacent&&!oracle.busy&&(oracle.free||oracle.coins>=10))tools.push("ask_oracle");
   if(projects.canCreate)tools.push("create_project");
   if(projects.editableIds.length)tools.push("update_project");
-  if(sketchbook.owned){if(sketchbook.activeId===null)tools.push("start_sketch");else tools.push("draw_strokes","finish_sketch");}
+  if(sketchbook.owned){
+    if(sketchbook.activeId===null)tools.push("start_sketch");
+    else {
+      tools.push("draw_strokes","set_sketch_paper","review_sketch","finish_sketch");
+      if((sketchbook.strokeCount??0)>0)tools.push("undo_sketch_stroke");
+    }
+  }
   if(inspectableArtworkIds.length)tools.push("inspect_artwork");
   if(flowers.pickableIds.length)tools.push("pick_flowers");
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
   return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
+}
+
+export function withGalleryChoices(menu:ActionMenu,choices:readonly {id:number;title:string}[]):ActionMenu {
+  return choices.length&&menu.tools.length ? {...menu,tools:[...menu.tools,"hang_artwork"],galleryChoices:choices}:menu;
 }
 
 export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):ActionMenu {
@@ -144,11 +155,19 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
       variants.push(obj({name:{type:"string",enum:[DRAFT_ACTION]},caption:string(300),
         sketchId:ids.length?{anyOf:[{type:"null"},{type:"integer",enum:ids}]}:{type:"null"}}));
     }
-    if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300)}));
+    if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300),paper:nullableString(7)}));
     if(menu.sketchIds.length){
-      variants.push(obj({name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:{type:"array",items:obj({points:{type:"array",items:{type:"array",items:{type:"integer"}}},color:{type:"string"},width:{type:"integer"}})}}));
+      variants.push(obj({name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:{type:"array",items:obj({points:{type:"array",items:{type:"array",items:{type:"integer"}}},color:{type:"string"},width:{type:"integer"},
+        media:{type:"string",enum:["pencil","brush"]},shape:{type:"string",enum:["line","curve"]}})}}));
+      for(const name of ["set_sketch_paper","review_sketch","undo_sketch_stroke"]){
+        if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
+          ...(name==="set_sketch_paper"?{paper:string(7)}:{})}));
+      }
       variants.push(obj({name:{type:"string",enum:["finish_sketch"]},sketchId:{type:"integer",enum:menu.sketchIds},status:{type:"string",enum:["finished","abandoned"]}}));
     }
+    if(menu.tools.includes("hang_artwork")&&menu.galleryChoices?.length)variants.push(obj({
+      name:{type:"string",enum:["hang_artwork"]},sketchId:{type:"integer",enum:menu.galleryChoices.map(work=>work.id)},
+    }));
     if(menu.tools.includes("create_project"))variants.push(obj({name:{type:"string",enum:["create_project"]},title:string(100),objective:string(400),nextStep:string(300)}));
     if(menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
       nextStep:string(300),progressNote:string(500),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));

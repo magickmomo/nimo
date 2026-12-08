@@ -1,14 +1,30 @@
 /** A genuine, editable vector sketchbook: the model selects its own strokes.
  * No AI image endpoint and no generated SVG/HTML are accepted.
  */
-export type SketchStroke={points:[number,number][];color:string;width:number};
-export type Sketch={id:number;title:string;intention:string;status:"drawing"|"finished"|"abandoned";strokes_json:string;stroke_count:number;created_at:string;updated_at:string;finished_at:string|null;inspection?:string|null;inspected_at?:string|null};
+type Point=[number,number];
+export type SketchStroke={points:Point[];color:string;width:number;media?:"brush";opacity?:number};
+export const DEFAULT_SKETCH_PAPER="#faf5e9";
+export function validatePaper(value:unknown){
+ if(typeof value!=="string"||!/^#[0-9a-f]{6}$/i.test(value))throw Error("Paper colour must be #RRGGBB");
+ return value.toLowerCase();
+}
+function quadratic([start,control,end]:Point[]):Point[]{
+ return Array.from({length:13},(_,i)=>{
+  const t=i/12,u=1-t;
+  return [0,1].map(axis=>Math.round(u*u*start[axis]+2*u*t*control[axis]+t*t*end[axis])) as Point;
+ });
+}
+
+export type Sketch={id:number;title:string;intention:string;status:"drawing"|"finished"|"abandoned";strokes_json:string;stroke_count:number;paper_color:string;created_at:string;updated_at:string;finished_at:string|null;inspection?:string|null;inspected_at?:string|null};
 const CANVAS_WIDTH=240,CANVAS_HEIGHT=180;
 export function validateStrokes(value:unknown):SketchStroke[]{
  if(!Array.isArray(value)||value.length<1||value.length>8)throw Error("Draw 1–8 strokes per action");
  return value.map((raw:unknown)=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid stroke");
   const s=raw as Record<string,unknown>;
+  if(s.media!=null&&s.media!=="pencil"&&s.media!=="brush")throw Error("Choose pencil or brush");
+  if(s.shape!=null&&s.shape!=="line"&&s.shape!=="curve")throw Error("Choose line or curve");
+  if(s.shape==="curve"&&(!Array.isArray(s.points)||s.points.length!==3))throw Error("A curve needs [start, control, end]");
   if(!Array.isArray(s.points)||s.points.length<2||s.points.length>24)throw Error("Each stroke needs 2–24 points");
   const points=s.points.map((p:unknown)=>{
    if(!Array.isArray(p)||p.length!==2||!p.every(n=>typeof n==="number"&&Number.isInteger(n)&&n>=0&&n<=240))
@@ -17,14 +33,17 @@ export function validateStrokes(value:unknown):SketchStroke[]{
    return [p[0],p[1]] as [number,number];
   });
   if(typeof s.color!=="string"||!/^#[0-9a-fA-F]{6}$/.test(s.color))throw Error("Colour must be #RRGGBB");
-  if(typeof s.width!=="number"||!Number.isInteger(s.width)||s.width<1||s.width>8)throw Error("Pencil width must be 1–8");
-  return {points,color:s.color.toLowerCase(),width:s.width};
+  const brush=s.media==="brush",maxWidth=brush?16:8;
+  if(typeof s.width!=="number"||!Number.isInteger(s.width)||s.width<1||s.width>maxWidth)
+   throw Error(brush?"Brush width must be 1–16":"Pencil width must be 1–8");
+  return {points:s.shape==="curve"?quadratic(points):points,color:s.color.toLowerCase(),width:s.width,
+   ...(brush?{media:"brush" as const,opacity:.58}:{})};
  });
 }
 export async function sketchbookSnapshot(db:D1Database,includeDrawings=false,allDrawings=false){
  const owned=await db.prepare("SELECT owned_at FROM nimo_sketchbook WHERE id=1").first<{owned_at:string}>();
  if(!owned)return {owned:false,drawings:[],active:null};
- const result=await db.prepare(`SELECT s.id,s.title,s.intention,s.status,s.strokes_json,s.stroke_count,s.created_at,s.updated_at,s.finished_at,
+ const result=await db.prepare(`SELECT s.id,s.title,s.intention,s.status,s.strokes_json,s.stroke_count,s.paper_color,s.created_at,s.updated_at,s.finished_at,
  i.description AS inspection,i.inspected_at
  FROM nimo_sketches s LEFT JOIN nimo_artwork_inspections i ON i.sketch_id=s.id AND i.status='completed'
  ORDER BY s.updated_at DESC,s.id ASC LIMIT ?`).bind(allDrawings?2147483647:60).all<Sketch>();
@@ -47,7 +66,7 @@ export async function sketchbookPage(db:D1Database,status:SketchFilter="all",pag
  const totalPages=Math.ceil(counts[status]/pageSize);
  const page=totalPages===0?1:Math.min(pageNumber,totalPages);
  const offset=(page-1)*pageSize;
- const query=`SELECT s.id,s.title,s.intention,s.status,s.strokes_json,s.stroke_count,s.created_at,s.updated_at,s.finished_at,
+ const query=`SELECT s.id,s.title,s.intention,s.status,s.strokes_json,s.stroke_count,s.paper_color,s.created_at,s.updated_at,s.finished_at,
  i.description AS inspection,i.inspected_at
  FROM nimo_sketches s LEFT JOIN nimo_artwork_inspections i ON i.sketch_id=s.id AND i.status='completed'
  ${status==="all"?"":"WHERE s.status=?"}
@@ -74,19 +93,20 @@ export async function buySketchbook(db:D1Database,sourceKey:string){
  if(result[0].meta.changes!==1||result[1].meta.changes!==1)throw Error("Sketchbook purchase conflict");
  return "Bought a sketchbook for 3 coins. You can now plan and draw your own art.";
 }
-export async function beginSketch(db:D1Database,title:string,intention:string){
+export async function beginSketch(db:D1Database,title:string,intention:string,paper?:unknown){
+ const paperColor=paper==null?DEFAULT_SKETCH_PAPER:validatePaper(paper);
  if(!title.trim()||!intention.trim()||title.length>100||intention.length>300)throw Error("Sketch title and intention required");
  if(!(await db.prepare("SELECT id FROM nimo_sketchbook WHERE id=1").first()))throw Error("Sketchbook not owned");
  if(await db.prepare("SELECT id FROM nimo_sketches WHERE status='drawing'").first())throw Error("Finish or abandon the current sketch first");
  // Verify the saved row directly: D1's mutation result and RETURNING can be
  // misleading when audit triggers also write revision history.
  const previous=await db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM nimo_sketches").first<{id:number}>();
- await db.prepare("INSERT INTO nimo_sketches(title,intention) VALUES(?,?)")
-  .bind(title.trim(),intention.trim()).run();
+ await db.prepare("INSERT INTO nimo_sketches(title,intention,paper_color) VALUES(?,?,?)")
+  .bind(title.trim(),intention.trim(),paperColor).run();
  const inserted=await db.prepare("SELECT id FROM nimo_sketches WHERE id>? AND title=? AND intention=? AND status='drawing' ORDER BY id DESC LIMIT 1")
   .bind(previous?.id??0,title.trim(),intention.trim()).first<{id:number}>();
  if(!inserted)throw Error("Could not create sketch");
- return "Started sketch: "+title.trim()+". Intention: "+intention.trim();
+ return "Started sketch: "+title.trim()+". Paper "+paperColor+". Intention: "+intention.trim();
 }
 export async function drawStrokes(db:D1Database,sketchId:number,input:unknown){
  if(!Number.isSafeInteger(sketchId)||sketchId<1)throw Error("Invalid sketch");
@@ -98,13 +118,60 @@ export async function drawStrokes(db:D1Database,sketchId:number,input:unknown){
  const combined=[...(JSON.parse(current.strokes_json) as SketchStroke[]),...strokes];
  const serialized=JSON.stringify(combined);
  await db.prepare(`UPDATE nimo_sketches SET strokes_json=?,stroke_count=?,
- updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='drawing' AND stroke_count=?`)
- .bind(serialized,combined.length,sketchId,current.stroke_count).run();
+ updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='drawing' AND stroke_count=? AND strokes_json=?`)
+ .bind(serialized,combined.length,sketchId,current.stroke_count,current.strokes_json).run();
  const saved=await db.prepare("SELECT stroke_count,strokes_json FROM nimo_sketches WHERE id=?")
   .bind(sketchId).first<{stroke_count:number;strokes_json:string}>();
  if(!saved || saved.stroke_count!==combined.length || saved.strokes_json!==serialized)
   throw Error("Sketch changed; retry with current version");
- return "Added "+strokes.length+" pencil strokes to sketch #"+sketchId+"; total "+combined.length+".";
+ const brushes=strokes.filter(stroke=>stroke.media==="brush").length;
+ const media=brushes===0?"pencil strokes":brushes===strokes.length?"brush strokes":"pencil and brush strokes";
+ return "Added "+strokes.length+" "+media+" to sketch #"+sketchId+"; total "+combined.length+".";
+}
+async function activeSketch(db:D1Database,id:number){
+ if(!Number.isSafeInteger(id)||id<1)throw Error("Invalid sketch ID");
+ const current=await db.prepare("SELECT id,strokes_json,stroke_count,paper_color FROM nimo_sketches WHERE id=? AND status='drawing'")
+  .bind(id).first<Pick<Sketch,"id"|"strokes_json"|"stroke_count"|"paper_color">>();
+ if(!current)throw Error("Sketch not active");
+ return current;
+}
+export async function setSketchPaper(db:D1Database,id:number,paper:unknown){
+ const color=validatePaper(paper),current=await activeSketch(db,id);
+ if(current.paper_color===color)return "Paper is already "+color+".";
+ await db.prepare(`UPDATE nimo_sketches SET paper_color=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+   WHERE id=? AND status='drawing' AND paper_color=?`).bind(color,id,current.paper_color).run();
+ if((await activeSketch(db,id)).paper_color!==color)throw Error("Sketch changed; retry with current version");
+ return "Changed sketch #"+id+" paper to "+color+"; existing strokes kept.";
+}
+export async function undoSketchStroke(db:D1Database,id:number){
+ const current=await activeSketch(db,id);
+ const marks=JSON.parse(current.strokes_json) as SketchStroke[];
+ const removed=marks.pop();
+ if(!removed)throw Error("The page is empty; no stroke to undo");
+ const saved=JSON.stringify(marks);
+ await db.prepare(`UPDATE nimo_sketches SET strokes_json=?,stroke_count=?,
+   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='drawing' AND strokes_json=?`)
+  .bind(saved,marks.length,id,current.strokes_json).run();
+ if((await activeSketch(db,id)).strokes_json!==saved)throw Error("Sketch changed; retry with current version");
+ return "Undid the last "+(removed.media??"pencil")+" stroke on sketch #"+id+"; "+marks.length+" remaining.";
+}
+/** Describe the actual saved marks, without a paid model call or a guess at what they depict. */
+export async function reviewSketch(db:D1Database,id:number){
+ const page=await activeSketch(db,id);
+ const strokes=JSON.parse(page.strokes_json) as SketchStroke[];
+ const intro="Sketch #"+id+" on "+page.paper_color+": ";
+ if(!strokes.length)return intro+"blank.";
+ const counts=strokes.filter(stroke=>stroke.media==="brush").length;
+ const colours=[...new Set(strokes.map(stroke=>stroke.color))].slice(0,4);
+ const bounds=[CANVAS_WIDTH,CANVAS_HEIGHT,0,0];
+ for(const stroke of strokes)for(const [x,y] of stroke.points){
+  bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);
+  bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y);
+ }
+ const last=strokes[strokes.length-1];
+ return intro+((strokes.length-counts)+" pencil, "+counts+" brush; colours "+colours.join(", ")+
+  "; stroke points span ("+bounds[0]+","+bounds[1]+")–("+bounds[2]+","+bounds[3]+"). Last: "+
+  (last.media??"pencil")+" "+last.color+" from ("+last.points[0].join(",")+") to ("+last.points[last.points.length-1].join(",")+").");
 }
 export async function closeSketch(db:D1Database,id:number,status:"finished"|"abandoned"){
  if(!Number.isSafeInteger(id)||id<1)throw Error("Invalid sketch ID");

@@ -1,3 +1,4 @@
+import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
 import type {DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 import type {AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import type {WorldEvent,WorldState} from "../../lib/world";
@@ -17,6 +18,7 @@ export type Snapshot = {
   offline?:boolean;
   cachedAt?:string;
   objects?: ObjectRecord[];
+  galleryWall?:GalleryArtwork|null;
   discoveryMarker?:DiscoveryMarker|null;
   actionTrace?: TraceRecord[];
   world: { state: WorldState; next_tick: string };

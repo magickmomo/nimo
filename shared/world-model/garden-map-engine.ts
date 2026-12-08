@@ -16,6 +16,7 @@ export function inspectedDescription(kind: SceneryKind): string {
     well: "A stone well with fresh water; a watering can is stored here. It blocks walking.",
     store: "A general store with a produce-buying counter. It buys fruit and harvested crops for coins.",
     plot: "A small allotment soil plot where seeds can be planted and watered. Check its current growing state.",
+    gallery_wall: "A timber gallery wall beside the garden nook. Hang one finished sketch here; visitors can see it. It blocks walking.",
     garden_nook: "A quiet garden nook with a simple wooden bench and a few low plants, surrounded by open grass. Nimo can rest beside it.",
     oracle: "An enormous ancient stone-and-metal monument, carved with luminous blue symbols. An inscription invites questions about things beyond this world. It answers questions but does not command you. It occupies a 2 by 2 area.",
   };

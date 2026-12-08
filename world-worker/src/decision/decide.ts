@@ -92,7 +92,8 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
     name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds}:
-    name==="draw_strokes"||name==="finish_sketch"?{name,sketchIds:menu.sketchIds}:
+    ["draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke"].includes(name)?{name,sketchIds:menu.sketchIds}:
+    name==="hang_artwork"?{name,sketchIds:menu.galleryChoices?.map(art=>art.id)}:
     name==="plant_seed"?{name,plotIds:menu.gardenPlotIds,seeds:menu.gardenSeedIds}:
     name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
@@ -167,7 +168,15 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     projects,
     creatorRequests:creatorRequests.slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
-    sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{...sketchbook.active,strokes:sketchbook.active.strokes?.slice(-2)}:null,recent:sketchbook.drawings.slice(0,5).map(d=>({id:d.id,title:d.title,status:d.status}))},
+    sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
+      id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,
+      marks:sketchbook.active.stroke_count,paper:sketchbook.active.paper_color,
+      recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
+        from:points[0],to:points.at(-1),color,width,
+      })),
+      tools:"240×180; pencil or brush. Curve: [start, control, end]. Review reports recorded marks.",
+    }:null,recent:sketchbook.drawings.slice(0,5).map(d=>({id:d.id,title:d.title,status:d.status}))},
+    ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     workspace:workspace.slice(0,12).map(d=>({path:d.path,revision:d.revision})),
     food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
     garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},

@@ -25,23 +25,23 @@ export async function saveSocialDraft(db:D1Database, now:Date, input:ReturnType<
   throw Error("Choose a finished drawing with visible artwork");
 }
 
-type DraftRow={draft_day:string;created_at:string;text:string;sketch_id:number|null;sketch_title:string|null;strokes_json:string|null};
+type DraftRow={draft_day:string;created_at:string;text:string;sketch_id:number|null;sketch_title:string|null;strokes_json:string|null;paper_color:string|null};
 
 export async function listSocialDrafts(db:D1Database) {
   const rows=await db.prepare(`
-    SELECT d.draft_day,d.created_at,d.text,s.id AS sketch_id,s.title AS sketch_title,s.strokes_json
+    SELECT d.draft_day,d.created_at,d.text,s.id AS sketch_id,s.title AS sketch_title,s.strokes_json,s.paper_color
     FROM social_drafts d LEFT JOIN nimo_sketches s ON s.id=d.sketch_id AND s.status='finished'
     ORDER BY d.draft_day DESC LIMIT ?
   `).bind(14).all<DraftRow>();
   return rows.results.map(row=>{
-    let artwork:{id:number;title:string;strokes:SketchStroke[]}|null=null;
+    let artwork:{id:number;title:string;strokes:SketchStroke[];paper_color:string|undefined}|null=null;
     if(row.sketch_id!==null && row.strokes_json && row.sketch_title!==null) {
       try {
         const raw:unknown=JSON.parse(row.strokes_json);
         if(Array.isArray(raw)&&raw.length<=160&&raw.length>0){
           const strokes:SketchStroke[]=[];
           for(let i=0;i<raw.length;i+=8)strokes.push(...validateStrokes(raw.slice(i,i+8)));
-          artwork={id:row.sketch_id,title:row.sketch_title,strokes};
+          artwork={id:row.sketch_id,title:row.sketch_title,strokes,paper_color:row.paper_color??undefined};
         }
       }catch{/* A damaged attachment must not hide its draft. */}
     }

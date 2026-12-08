@@ -1,5 +1,6 @@
 "use client";
 
+import {GALLERY_WALL_ID} from "../../../shared/world-model/gallery-wall";
 import {useState} from "react";
 import WorldObjectCard, {type ObjectView} from "./world-object-card";
 import IsometricWorld from "./isometric-world";
@@ -58,9 +59,9 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
         </div>}
       <div className="nimo-game-stage">
         <IsometricWorld wearsMiningHelmet={data?.vending?.miningHelmetEquipped===true} inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} fruitTrees={data?.food?.trees} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={data?.world?.state?.lastRestedAt} sleeping={data.scheduledAsleep===true||data.autonomousEnabled===false}
-          onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
+          galleryWall={data.galleryWall} onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
             activityLive={activityLive} now={clock} events={data.events} journalEvents={journalEvents}
-            savedMilestone={data.gardenMilestone} markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":"card"})}
+            savedMilestone={data.gardenMilestone} markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":id===GALLERY_WALL_ID?"exhibition":"card"})}
           objectCard={selection&&<WorldObjectCard data={data} selection={selection}
             onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>

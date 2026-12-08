@@ -2,8 +2,8 @@
 
 import {useState} from "react";
 
-type Stroke={points:[number,number][];color:string;width:number};
-type Artwork={id:number;title:string;strokes:Stroke[]};
+import {SketchCanvas,sketchInk,sketchOpacity,sketchPaper,sketchWidth,type CanvasStroke} from "../../../artworks/sketch-canvas";
+type Artwork={id:number;title:string;strokes:CanvasStroke[];paper_color?:string};
 export type SocialDraft={day:string;createdAt:string;text:string;artwork:Artwork|null};
 
 export function SocialDraftCard({draft}:{draft:SocialDraft}){
@@ -19,11 +19,11 @@ export function SocialDraftCard({draft}:{draft:SocialDraft}){
     canvas.width=960;canvas.height=720;
     const ctx=canvas.getContext("2d");
     if(!ctx){setNotice("Could not prepare the artwork.");return;}
-    ctx.scale(4,4);ctx.fillStyle="#f8f4e8";ctx.fillRect(0,0,240,180);
+    ctx.scale(4,4);ctx.fillStyle=sketchPaper(artwork.paper_color);ctx.fillRect(0,0,240,180);
     ctx.lineCap="round";ctx.lineJoin="round";
-    for(const {points,color,width} of artwork.strokes){
+    for(const {points,color,width,opacity} of artwork.strokes){
       if(!points.length)continue;
-      ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;
+      ctx.beginPath();ctx.strokeStyle=sketchInk(color);ctx.lineWidth=sketchWidth(width,opacity);ctx.globalAlpha=sketchOpacity(opacity);
       ctx.moveTo(...points[0]);
       for(const point of points.slice(1))ctx.lineTo(...point);
       ctx.stroke();
@@ -40,9 +40,7 @@ export function SocialDraftCard({draft}:{draft:SocialDraft}){
     <h2>{artwork?"Sketch: "+artwork.title:"Thought"}</h2>
     <p className="meta"><time dateTime={draft.createdAt}>{draft.day} UTC</time></p>
     <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{draft.text}</p>
-    {artwork&&<svg role="img" aria-label={artwork.title} width="240" height="180" viewBox="0 0 240 180" style={{display:"block",maxWidth:"100%",background:"#f8f4e8"}}>
-      {artwork.strokes.map((stroke,i)=><polyline key={i} points={stroke.points.map(p=>p.join(",")).join(" ")} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round"/>)}
-    </svg>}
+    {artwork&&<div style={{maxWidth:240}}><SketchCanvas drawing={artwork}/></div>}
     <div className="voice-controls">
       <button type="button" onClick={()=>void copy(draft.text,"Draft")}>Copy draft</button>
       {artwork&&<button type="button" onClick={download}>Download PNG</button>}

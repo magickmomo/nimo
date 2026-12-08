@@ -1,11 +1,11 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
 import Link from "next/link";
+import {SketchCanvas,type CanvasStroke} from "./sketch-canvas";
 import "../world/world-artworks.css";
 import "./gallery.css";
 
-type Stroke={points:[number,number][];color:string;width:number};
-type Sketch={id:number;title:string;intention:string;status:"drawing"|"finished"|"abandoned";strokes:Stroke[];stroke_count:number;created_at:string;updated_at:string;inspection?:string|null;inspected_at?:string|null};
+type Sketch={id:number;title:string;intention:string;status:"drawing"|"finished"|"abandoned";strokes:CanvasStroke[];paper_color?:string;stroke_count:number;created_at:string;updated_at:string;inspection?:string|null;inspected_at?:string|null};
 type Shelf="all"|"finished"|"drawing"|"abandoned";
 type Counts=Record<Shelf,number>;
 type ArtworkPage={owned:boolean;drawings:Sketch[];page:number;pageSize:number;totalPages:number;counts:Counts;error?:string};
@@ -67,10 +67,7 @@ export default function ArtworksPage(){
    </div>
   </nav>:null;
  const focused=selected===null?null:drawings.find(d=>d.id===selected)??null;
- const drawing=(d:Sketch)=> <svg viewBox="0 0 240 180" role="img" aria-label={d.title} className="world-artwork-canvas">
-   <rect width="240" height="180" fill="#faf5e9"/>
-   {(d.strokes??[]).map((s,i)=><polyline key={i} points={s.points.map(p=>p.join(",")).join(" ")} fill="none" stroke={/^#[\da-fA-F]{6}$/.test(s.color)?s.color:"#333333"} strokeWidth={Math.min(8,Math.max(1,s.width))} strokeLinecap="round" strokeLinejoin="round"/>)}
-  </svg>;
+ const drawing=(d:Sketch)=><SketchCanvas drawing={d} className="world-artwork-canvas"/>;
  return <main className="nimo-gallery">
   <header className="nimo-gallery-header">
    <div><Link href="/world" className="nimo-gallery-back">Back to Nimo’s Garden</Link><h1>Nimo's Artworks</h1>
