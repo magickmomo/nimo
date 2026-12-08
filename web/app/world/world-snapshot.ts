@@ -21,6 +21,7 @@ export type Snapshot = {
   actionTrace?: TraceRecord[];
   world: { state: WorldState; next_tick: string };
   events: WorldEvent[];
+  gardenMilestone?: Pick<WorldEvent,"action"|"kind"|"created_at"|"content">|null;
   documents?: { path: string; content: string; revision: number; updated_at: string }[];
   autonomousEnabled?: boolean;
   manualAutonomousEnabled?:boolean;

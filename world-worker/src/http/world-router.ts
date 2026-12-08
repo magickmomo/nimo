@@ -231,11 +231,11 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       try {
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
-        const terrain=age>=0&&age<11*60_000?recent?.snapshot.environmentMemory:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,terrain,env.DISCOVERY_MARKER_ENABLED==="true");
+        const cached=age>=0&&age<11*60_000&&recent?.snapshot.environmentMemory?recent.snapshot:undefined;
+        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
-        if(!terrain)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
+        if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
         if(!owner)return json({...publicSnapshot,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
         return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});
