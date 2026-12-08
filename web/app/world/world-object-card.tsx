@@ -98,7 +98,7 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
       </>:<>
         {!data.vending?.inspected&&<p>Nimo still needs to inspect the machine before buying.</p>}
         <ul className="garden-object-shelf">{shelves.map(item=>
-          <li key={item.id}><strong>{item.label}</strong><span>{item.available?`${item.price} coins`:"Coming soon"}</span><small>{item.description}</small></li>)}</ul>
+          <li key={item.id}><strong>{item.label}</strong><span>{item.id==="mining_helmet"&&data.vending?.miningHelmetEquipped?"Owned":item.available?`${item.price} coins`:"Coming soon"}</span><small>{item.description}</small></li>)}</ul>
       </>)}
       {(view==="options"||view==="stock"||view==="fruit")&&<section className="garden-object-action-list" aria-label="Nimo’s options">
         <h3>Nimo’s options</h3>

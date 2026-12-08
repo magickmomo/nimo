@@ -22,7 +22,7 @@ test("separate unavailable actions remain explainable without becoming executabl
   assert.ok(planting.requirements.some(r=>r.includes("Obtain a seed packet")));
   assert.equal(selling.availableNow,false);
   assert.deepEqual(selling.requirements,["At store_001, per item: crop = +3 coins, +1 bag slot (8 free after); blue = +1 coin, +1 bag slot (8 free after)"]);
-  assert.ok(buying.requirements.includes("Have sufficient coins and free inventory capacity"));
+  assert.ok(buying.requirements.includes("Have enough coins; bag items also need free space"));
   assert.deepEqual(menu.tools,["travel_to","write_document"]);
 });
 

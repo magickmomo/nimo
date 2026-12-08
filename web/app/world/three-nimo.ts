@@ -3,7 +3,7 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
 
-const ASSET="/models/world-005/nimo.glb?v=tucked-legs";
+const ASSET="/models/world-005/nimo.glb?v=mining-helmet";
 const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
@@ -12,9 +12,10 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
   const {scene}=await new GLTFLoader().loadAsync(ASSET);
   if(isDisposed()){disposeThreeShop(scene);return;}
   const shell=scene.getObjectByName("Shell");
+  const helmet=scene.getObjectByName("MiningHelmet");
   const frontLeft=scene.getObjectByName("Leg_Front_L"),frontRight=scene.getObjectByName("Leg_Front_R");
   const hindLeft=scene.getObjectByName("Leg_Hind_L"),hindRight=scene.getObjectByName("Leg_Hind_R");
-  if(!shell||!frontLeft||!frontRight||!hindLeft||!hindRight){
+  if(!shell||!helmet||!frontLeft||!frontRight||!hindLeft||!hindRight){
     disposeThreeShop(scene);
     throw new Error("Incomplete Nimo model");
   }
@@ -23,7 +24,11 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
     {node:hindLeft,direction:-1},{node:hindRight,direction:1}]
     .map(leg=>({...leg,restY:leg.node.position.y}));
   const shellRestY=shell.position.y;
+  // Cosmetic gear should never change the base character's ground pivot.
+  helmet.removeFromParent();
   const {pivot}=groundImportedModel(scene);
+  shell.add(helmet);
+  helmet.visible=false;
   const object=new Group();
   object.add(pivot);
   illustrateGardenProp(pivot,ramp);
@@ -58,7 +63,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,order:number){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,wearsHelmet:boolean,order:number){
       walking=mode==="walk";
       stride=gait*.72*Math.PI/180; // Keep the steps compact with the narrower stance.
       bob=lift*.017;
@@ -67,6 +72,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean){
       // from the fixed isometric camera, even at the normal overview zoom.
       pivot.rotation.y=FRONT+(walking?heading*.51:0);
       oracleGlow.visible=glow;
+      helmet.visible=wearsHelmet;
       orderShop(pivot,order);
       object.visible=true;
     },

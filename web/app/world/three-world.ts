@@ -271,6 +271,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       if(shop)shop.visible=false;
       if(nimo)nimo.object.visible=false;
       canvas.dataset.nimoPose="sprite";
+      delete canvas.dataset.nimoHelmet;
       shopFooting.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
         const {threeEntity:id,threeX,threeZ,threeFruit:fruit}=node.dataset;
@@ -279,8 +280,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         if(nimo&&node.dataset.threeNimo){
           const mode=node.dataset.threeNimo;
           nimo.place(x,z,mode,Number(node.dataset.threeStride??0),Number(node.dataset.threeLift??0),
-            Number(node.dataset.threeHeading??0),node.dataset.threeNimoGlow==="true",drawOrder);
+            Number(node.dataset.threeHeading??0),node.dataset.threeNimoGlow==="true",node.dataset.threeNimoHelmet==="true",drawOrder);
           canvas.dataset.nimoPose=mode;
+          canvas.dataset.nimoHelmet=node.dataset.threeNimoHelmet==="true"?"worn":"off";
           return;
         }
         let art:SVGGElement=node;

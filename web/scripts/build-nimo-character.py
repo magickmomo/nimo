@@ -3,6 +3,7 @@
 From web/: blender -b --factory-startup --python scripts/build-nimo-character.py
 """
 from pathlib import Path
+from math import cos, sin, pi
 import bpy
 
 bpy.ops.object.select_all(action="SELECT")
@@ -98,6 +99,74 @@ for sign, side in ((-1, "L"), (1, "R")):
                 (.102, .111, .209 + extension), .048, plum)
         rounded("Foot " + row + " " + side, foot, (0, -.035, -.199 - extension),
                 (.122, .162, .092), .045, plum)
+
+def helmet_dome(parent, material):
+    sides, bands = 24, 6
+    verts = []
+    for row in range(bands):
+        angle = pi * row / (2 * bands)
+        for side in range(sides):
+            turn = 2 * pi * side / sides
+            verts.append((.337 * cos(angle) * cos(turn),
+                          .281 * cos(angle) * sin(turn),
+                          .660 + .222 * sin(angle)))
+    top = len(verts)
+    verts.append((0, 0, .882))
+    faces = []
+    for row in range(bands - 1):
+        for side in range(sides):
+            a, b = row * sides + side, row * sides + (side + 1) % sides
+            faces.append((a, b, b + sides, a + sides))
+    faces += [((bands - 1) * sides + side, (bands - 1) * sides + (side + 1) % sides, top)
+              for side in range(sides)]
+    faces.append(tuple(reversed(range(sides))))
+    mesh = bpy.data.meshes.new("Rounded helmet dome")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new("Helmet dome", mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = parent
+    obj.data.materials.append(material)
+    for polygon in mesh.polygons[:-1]:
+        polygon.use_smooth = True
+
+
+def lamp_part(parent, name, y, radius, depth, material):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=radius, depth=depth)
+    obj = bpy.context.object
+    obj.name = name
+    obj.parent = parent
+    obj.location = (0, y, .746)
+    obj.rotation_euler.x = pi / 2
+    obj.data.materials.append(material)
+    bevel = obj.modifiers.new("Soft lamp edges", "BEVEL")
+    bevel.width = .007
+    bevel.segments = 2
+
+
+ochre = color("Honey ochre painted helmet", "D99C47")
+edge = color("Brass trim", "92603F")
+lens = color("Warm headlamp", "FFF1BD", .7)
+helmet = group("MiningHelmet", parent=body)
+helmet_dome(helmet, ochre)
+def brim_layer(name, y, z, width, length, depth, mat):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=.5, depth=depth * 2)
+    rim = bpy.context.object
+    rim.name = name
+    rim.parent = helmet
+    rim.location = (0, y, z)
+    rim.scale = (width, length, .5)
+    rim.data.materials.append(mat)
+    soft = rim.modifiers.new("Rolled brim edge", "BEVEL")
+    soft.width = .018
+    soft.segments = 2
+
+
+brim_layer("Helmet brim trim", -.018, .651, .696, .651, .052, edge)
+brim_layer("Helmet brim", -.021, .671, .704, .664, .043, ochre)
+lamp_part(helmet, "Lamp housing", -.278, .083, .092, plum)
+lamp_part(helmet, "Lamp brass ring", -.329, .076, .028, edge)
+lamp_part(helmet, "Lamp warm lens", -.347, .058, .014, lens)
 
 output = Path(__file__).resolve().parents[1] / "public/models/world-005/nimo.glb"
 bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_apply=True)

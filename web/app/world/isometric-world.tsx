@@ -30,7 +30,7 @@ const noise = (x: number, y: number, seed = 0) => {
 const tiles = Array.from({ length: SIZE * SIZE }, (_, i) => ({ x: i % SIZE, y: Math.floor(i / SIZE) }));
 const project = (p: Point) => ({ x: ORIGIN_X + (p.x - p.y) * HW, y: ORIGIN_Y + (p.x + p.y) * HH });
 
-function GardenNook({withNimo=false}:{withNimo?:boolean}) {
+function GardenNook({withNimo=false,helmet=false}:{withNimo?:boolean;helmet?:boolean}) {
  return <g aria-label="Quiet garden nook with wooden bench">
   <ellipse cy="4" rx="26" ry="11" fill="#4b7957" opacity=".18"/>
   <path d="M-24 3 q-4 -8 -1 -16 M24 3 q4 -7 1 -14 M-19 4 q-5 -8 -9 -5 M19 4 q4 -9 10 -7"
@@ -41,7 +41,7 @@ function GardenNook({withNimo=false}:{withNimo?:boolean}) {
   <path d="M-18 -18 H18 M-20 -6 H20" stroke="#d3aa76" strokeWidth="1.5"/>
   <rect x="-24" y="-7" width="48" height="6" rx="2" fill="#bb905e" stroke="#71553e" strokeWidth="1.5"/>
   <path d="M-17 0 V7 M17 0 V7" stroke="#71553e" strokeWidth="3" strokeLinecap="round"/>
-  {withNimo&&<g data-three-seated="" transform="translate(0 -10)"><SeatedCharacter/></g>}
+  {withNimo&&<g data-three-seated="" transform="translate(0 -10)"><SeatedCharacter helmet={helmet}/></g>}
  </g>;
 }
 function Scenery({ kind, stage, crop, oracleActive=false }: { kind: ObjectKind; stage?:string; crop?:AllotmentCrop; oracleActive?:boolean }) {
@@ -133,7 +133,16 @@ function Wildflowers({blooms}:{blooms:number}) {
  </g>;
 }
 
-function SeatedCharacter(){
+function HelmetSprite(){
+ return <g aria-hidden="true" fill="#d99c47" stroke="#92603f" strokeWidth="1.2">
+  <path d="M-14 -32 Q-13 -44 0 -44 Q13 -44 14 -32 Z"/>
+  <rect x="-16" y="-33" width="32" height="3.5" rx="1.7"/>
+  <circle cy="-36" r="4.1" fill="#534762" stroke="#92603f"/>
+  <circle cy="-36" r="2.65" fill="#fff1bd" stroke="none"/>
+ </g>;
+}
+
+function SeatedCharacter({helmet=false}:{helmet?:boolean}){
  return <g className="nimo-character-seated" aria-label="Nimo sitting quietly on the bench">
   <ellipse cy="-2" rx="10" ry="4" fill="#33463d" opacity=".17"/>
   <path d="M-8 -10 L-10 -1 H-3 M8 -10 L10 -1 H3" fill="none" stroke="#514964" strokeWidth="4" strokeLinecap="round"/>
@@ -141,9 +150,10 @@ function SeatedCharacter(){
   <rect x="-9" y="-28" width="18" height="12" rx="4" fill="#38354e"/>
   <path d="M-6 -22 Q-3 -19 0 -22 M2 -22 Q5 -19 8 -22" stroke="#f6e5a6" strokeWidth="1.6" fill="none" strokeLinecap="round"/>
   <path d="M-7 -10 L-8 -1 M7 -10 L8 -1" stroke="#534762" strokeWidth="3" strokeLinecap="round"/>
+  {helmet&&<g transform="translate(0 4)"><HelmetSprite/></g>}
  </g>;
 }
-function Character({sleeping=false,oracleActive=false,walking=false,legSwing=0,bodyBob=0}: {sleeping?:boolean;oracleActive?:boolean;walking?:boolean;legSwing?:number;bodyBob?:number}) {
+function Character({sleeping=false,oracleActive=false,walking=false,legSwing=0,bodyBob=0,helmet=false}: {helmet?:boolean;sleeping?:boolean;oracleActive?:boolean;walking?:boolean;legSwing?:number;bodyBob?:number}) {
   return (
     <g className={sleeping?"nimo-character-sleeping":walking?"nimo-character-walking":"nimo-character-awake"} style={walking?{transform:`translateY(${-bodyBob}px)`}:undefined}>
       {oracleActive && <g className="nimo-oracle-character-halo" aria-hidden="true">
@@ -155,6 +165,7 @@ function Character({sleeping=false,oracleActive=false,walking=false,legSwing=0,b
       <rect x="-13" y="-37" width="26" height="32" rx="10" fill="#f5e8c7" stroke="#534762" strokeWidth="3"/>
       <rect x="-10" y="-31" width="20" height="14" rx="5" fill="#38354e"/>
       {sleeping ? <g className="nimo-sleep-face"><path d="M-7 -24 Q-4 -21 -1 -24 M2 -24 Q5 -21 8 -24" stroke="#f6e5a6" strokeWidth="2" fill="none" strokeLinecap="round"/><text x="16" y="-37" fill="#e7ede4" fontSize="11" className="nimo-sleep-z">z</text></g> : <g className="nimo-awake-eyes"><circle cx="-4" cy="-24" r="2" fill="#f6e5a6"/><circle cx="5" cy="-24" r="2" fill="#f6e5a6"/></g>}
+      {helmet&&<HelmetSprite/>}
       <path d="M-6 -5 L-6 3 M6 -5 L6 3" stroke="#534762" strokeWidth="4" strokeLinecap="round"/>
     </g>
   );
@@ -165,10 +176,11 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, sleeping=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, sleeping=false, wearsMiningHelmet=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
+  wearsMiningHelmet?:boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
   journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
@@ -381,6 +393,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
+            data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
             data-three-nimo={three.active&&sprite.kind==="nimo"&&!sleeping?(moving?"walk":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
@@ -409,14 +422,14 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             onPointerLeave={objectTrigger?stopPress:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
-            {sprite.kind === "nimo" ? <Character sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
+            {sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
                 <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>
                 <path d="M-9 -5 L-5 -11 L7 -11 L10 -6 L5 -3 L-5 -3Z" fill="#999b87" stroke="#585d50"/>
                 <path d="M-5 -11 L-1 -16 L4 -17 L7 -12 L4 -9 L-3 -9Z" fill="#c7b685" stroke="#686954"/>
-              </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
+              </g>:sprite.kind==="garden_nook" ? <GardenNook withNimo={seated} helmet={wearsMiningHelmet}/> : <Scenery kind={sprite.kind} oracleActive={oracleActive} stage={plots.find(p=>p.id===sprite.id)?.stage} crop={plots.find(p=>p.id===sprite.id)?.crop}/>}</>
               <circle cx="0" cy="-14" r="29" fill="transparent"/>
               {fruit&&<ellipse data-three-model-hit aria-hidden="true" cx="0" cy="-47" rx="29" ry="29" fill="transparent"/>}
               {oracleHit&&<path data-three-model-hit aria-hidden="true" fill="transparent"
