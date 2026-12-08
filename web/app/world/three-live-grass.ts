@@ -3,6 +3,7 @@ import {GrassLayer} from "../../vendor/three-stylized/GrassLayer";
 import {objectAt,WORLD_OBJECTS,WORLD_SIZE} from "../../lib/world-map";
 import {shopDisplayCenter,SHOP_DISPLAY_DEPTH,SHOP_DISPLAY_WIDTH,SHOP_ID} from "./three-shop-placement";
 
+import {meadowEdgeCoverage} from "./three-meadow-edge";
 import {GRASS_PALETTE} from "./three-meadow-palette";
 type Position={x:number;z:number};
 const store=WORLD_OBJECTS.find(o=>o.id===SHOP_ID);
@@ -10,16 +11,16 @@ const apron=store?shopDisplayCenter(store.x,store.y):null;
 
 export function grassCoverage(x:number,z:number,exclusions:ReadonlySet<string>){
   const tileX=Math.round(x),tileZ=Math.round(z), key=tileX+":"+tileZ;
-  if(tileX<0||tileZ<0||tileX>=WORLD_SIZE||tileZ>=WORLD_SIZE||objectAt({x:tileX,y:tileZ})||exclusions.has(key))return 0;
+  if(objectAt({x:tileX,y:tileZ})||exclusions.has(key))return 0;
   if(apron&&Math.abs(x-apron.x)<SHOP_DISPLAY_WIDTH/2+.10&&Math.abs(z-apron.z)<SHOP_DISPLAY_DEPTH/2+.10)return 0;
   // Broad density changes leave no bare pockets in the meadow.
   const swell=Math.sin(x*.65+z*.31)*Math.cos(z*.52-x*.21);
-  return .86+swell*.12;
+  return (.86+swell*.12)*meadowEdgeCoverage(x,z);
 }
 
 export function makeLiveGrass(compact:boolean){
   const center=(WORLD_SIZE-1)/2;
-  const geometry=new PlaneGeometry(WORLD_SIZE,WORLD_SIZE,WORLD_SIZE,WORLD_SIZE)
+  const geometry=new PlaneGeometry(WORLD_SIZE+3,WORLD_SIZE+3,WORLD_SIZE+3,WORLD_SIZE+3)
     .rotateX(-Math.PI/2).translate(center,0,center);
   const samplingMaterial=new MeshBasicMaterial({visible:false});
   const surface=new Mesh(geometry,samplingMaterial);

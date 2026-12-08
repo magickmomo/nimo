@@ -7,6 +7,7 @@ import {makePrototypeTree, PROTOTYPE_TREE_ID} from "./three-tree";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {makeLiveGrass} from "./three-live-grass";
+import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
 type Status = "loading" | "ready" | "fallback";
 type Bounds = {x:number;y:number;width:number;height:number};
@@ -88,7 +89,10 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const backdropCamera=new OrthographicCamera(-1,1,1,-1,.1,100);
   backdropCamera.position.z=10;
   const camera=new OrthographicCamera(-1,1,1,-1,.1,160);
-  const groundMesh=new Mesh(new PlaneGeometry(map.width,map.height),new MeshBasicMaterial({
+  const bleed=MEADOW_TEXTURE_BLEED;
+  const floorBounds={x:-bleed,y:-bleed,width:map.width+2*bleed,height:map.height+2*bleed};
+  const backdropMarkup=meadowBackdrop(map);
+  const groundMesh=new Mesh(new PlaneGeometry(floorBounds.width,floorBounds.height),new MeshBasicMaterial({
     transparent:true, depthWrite:false, toneMapped:false,
   }));
   groundMesh.position.set(map.width/2,-map.height/2,0);
@@ -213,13 +217,14 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       updateLayer(ground,floor.dataset.threeGround??"",()=>{
         // Dress only the rasterized Three.js floor. The original/fallback SVG keeps its art.
         const meadow=floor.cloneNode(true) as SVGGElement;
-        meadow.querySelectorAll("[data-three-flat-grass]").forEach(mark=>mark.remove());
-        meadow.querySelectorAll<SVGElement>("[data-three-meadow-color]").forEach(tile=>{
-          tile.setAttribute("fill",tile.dataset.threeMeadowColor??"");
+        meadow.querySelectorAll("[data-three-flat-grass],[data-three-flat-shadow]").forEach(mark=>mark.remove());
+        meadow.querySelectorAll<SVGElement>("[data-three-tile]").forEach(tile=>{
+          if(tile.getAttribute("stroke")==="none")tile.remove();
+          else {tile.setAttribute("fill","none");tile.setAttribute("stroke-opacity",".55");}
         });
-        return meadow.innerHTML;
+        return backdropMarkup+meadow.innerHTML;
       },
-        {x:0,y:0,width:map.width,height:map.height},texture=>{
+        floorBounds,texture=>{
           groundMesh.material.map=texture;
           groundMesh.material.needsUpdate=true;
           groundMesh.visible=true;
