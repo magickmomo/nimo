@@ -1,3 +1,0 @@
-export const DEFAULT_SUN_ELEVATION=28;
-export const MIN_SUN_ELEVATION=20;
-export const MAX_SUN_ELEVATION=62;

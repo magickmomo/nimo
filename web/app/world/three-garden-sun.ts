@@ -1,6 +1,7 @@
 import {DirectionalLight,Group,Mesh,MeshToonMaterial,PCFShadowMap,PlaneGeometry,ShadowMaterial,Vector3,type WebGLRenderer} from "three";
 import {WORLD_SIZE} from "../../lib/world-map";
-import {DEFAULT_SUN_ELEVATION,MIN_SUN_ELEVATION,MAX_SUN_ELEVATION} from "./garden-sun-settings";
+
+export const DEFAULT_SUN_ELEVATION=28;
 
 const center=(WORLD_SIZE-1)/2;
 const meadowHalf=WORLD_SIZE/2+.74;
@@ -31,21 +32,13 @@ export function makeGardenSun(renderer:WebGLRenderer,compact:boolean){
   Object.assign(light.shadow.camera,{left:-13,right:13,top:13,bottom:-13,near:1,far:52});
   light.shadow.camera.updateProjectionMatrix();
   light.target.position.set(center,0,center);
-  let elevation=NaN;
+  const radians=DEFAULT_SUN_ELEVATION*Math.PI/180;
+  light.position.set(center+sunBearing.x*Math.cos(radians)*28,Math.sin(radians)*28,center+sunBearing.z*Math.cos(radians)*28);
   function invalidate(){
     renderer.shadowMap.needsUpdate=true;
     light.shadow.needsUpdate=true;
   }
-  function setElevation(value:number){
-    const angle=Number.isFinite(value)?Math.max(MIN_SUN_ELEVATION,Math.min(MAX_SUN_ELEVATION,value)):DEFAULT_SUN_ELEVATION;
-    if(angle===elevation)return false;
-    elevation=angle;
-    const radians=angle*Math.PI/180;
-    light.position.set(center+sunBearing.x*Math.cos(radians)*28,Math.sin(radians)*28,center+sunBearing.z*Math.cos(radians)*28);
-    invalidate();
-    return true;
-  }
-  setElevation(DEFAULT_SUN_ELEVATION);
+  invalidate();
 
   const material=new ShadowMaterial({color:0x304336,opacity:.34,depthWrite:false});
   material.onBeforeCompile=shader=>{
@@ -70,5 +63,5 @@ export function makeGardenSun(renderer:WebGLRenderer,compact:boolean){
   // After the shop paving (same ground plane), before the upright models.
   surface.renderOrder=.5;
 
-  return {light,surface,setElevation,invalidate,dispose(){surface.geometry.dispose();material.dispose();light.shadow.dispose();light.dispose();}};
+  return {light,surface,invalidate,dispose(){surface.geometry.dispose();material.dispose();light.shadow.dispose();light.dispose();}};
 }

@@ -12,7 +12,6 @@ import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
 import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
-import {DEFAULT_SUN_ELEVATION,MIN_SUN_ELEVATION,MAX_SUN_ELEVATION} from "./garden-sun-settings";
 import "./three-world.css";
 
 const HW = 29;
@@ -179,7 +178,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   useEffect(()=>()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);},[]);
   const canvasRef=useRef<SVGSVGElement>(null);
   const three=useThreeWorld(canvasRef,MAP_PROJECTION);
-  const [sunAngle,setSunAngle]=useState(DEFAULT_SUN_ELEVATION);
   useEffect(()=>{
     if(!onInitialFrame)return;
     // A 3D deep link can hydrate as SVG before its client preference is read.
@@ -307,7 +305,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} data-three-sun-elevation={sunAngle} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
+      <svg ref={canvasRef} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -426,11 +424,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </g>;
         })}
       </svg>
-        {three.active&&three.status==="ready"&&<label className="garden-sun-study">
-          <span>Sun angle</span>
-          <input type="range" min={MIN_SUN_ELEVATION} max={MAX_SUN_ELEVATION} value={sunAngle}
-            onChange={event=>setSunAngle(event.currentTarget.valueAsNumber)} aria-valuetext={sunAngle+" degrees"}/>
-        </label>}
         {objectCard}
         {inventoryOpen&&inventory&&<div ref={popupRef} className="nimo-inventory-popup" style={popupPosition} role="region" aria-label="Nimo’s bag">
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>

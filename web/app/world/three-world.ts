@@ -3,7 +3,7 @@ import {
   Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
-import {makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
+import {DEFAULT_SUN_ELEVATION,makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
 import {illustrateGardenProp,makeGardenToneRamp} from "./three-illustrated-style";
 import {makeFruitTree} from "./three-tree";
 import {makeGardenWell,makeGardenBench} from "./three-garden-props";
@@ -76,7 +76,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const canvas=renderer.domElement;
   canvas.dataset.renderer="three";
   canvas.dataset.sceneStyle="illustrated";
-  canvas.dataset.sunElevation=svg.dataset.threeSunElevation;
+  canvas.dataset.sunElevation=String(DEFAULT_SUN_ELEVATION);
   canvas.setAttribute("aria-hidden","true");
   host.appendChild(canvas);
   const backdrop=new Scene(), scene=new Scene();
@@ -213,7 +213,6 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         canvas.style.width=w+"px";
         canvas.style.height=h+"px";
       }
-      if(sun.setElevation(Number(svg.dataset.threeSunElevation)))canvas.dataset.sunElevation=svg.dataset.threeSunElevation;
       const box=svg.viewBox.baseVal;
       if (!box.width || !box.height) return;
       const view=fitMapView(box,w,h);
