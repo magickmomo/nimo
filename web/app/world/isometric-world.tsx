@@ -254,6 +254,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const {walking:moving,seated}=frame;
   const current=frame.position;
   const route=journey?.path??[];
+  const step=Math.floor(frame.progress);
+  const heading=moving&&route[step+1]
+    ? Math.sign((route[step+1].x-route[step].x)-(route[step+1].y-route[step].y)):0;
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
@@ -378,6 +381,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
+            data-three-nimo={three.active&&sprite.kind==="nimo"&&!sleeping?(moving?"walk":"idle"):undefined}
+            data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
+            data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
+            data-three-heading={three.active&&sprite.kind==="nimo"&&moving?heading:undefined}
+            data-three-nimo-glow={three.active&&sprite.kind==="nimo"&&oracleActive?true:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
             data-garden-object={objectTrigger?sprite.id:undefined}
