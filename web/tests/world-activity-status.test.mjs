@@ -44,8 +44,9 @@ test("map floats one public status within the viewport without blocking controls
   const pill=read("../app/world/garden-activity-pill.tsx");
   assert.match(stage,/renderActivity=\{moving=><GardenActivityPill/);
   assert.match(map,/nimo-map-status-stack[\s\S]+?renderActivity\?\.\(moving&&!sleeping\)[\s\S]+?nimo-map-actions/);
-  assert.match(pill,/role="status" className="nimo-activity-pill"[^>]*data-live=\{activityLive\}/);
-  assert.match(pill,/<section className="garden-highlight-card" aria-label="Garden highlight">/);
+  assert.match(pill,/role="status"[^>]*>\{label\}/);
+  assert.match(pill,/<button className="nimo-activity-pill"[^>]*aria-expanded=\{open\}/);
+  assert.match(pill,/<section [^>]*aria-label="Garden highlight" hidden=\{!open\}/);
   assert.match(pill,/nimo-activity-dot" aria-hidden="true"/);
   assert.match(stage,/moving\?"Nimo is walking":activityLabel/);
   assert.doesNotMatch(map,/nimo-action-stack|Latest action/);
