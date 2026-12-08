@@ -25,7 +25,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       try {
         const result = await tick(env);
         if (result.status === "sleeping" || result.status === "budget_wait") break;
-        if (result.status === "action_in_progress") interval = 2000;
+        if (result.status === "action_in_progress" || ("queuedNext" in result && result.queuedNext)) interval = 2000;
       } catch (e) {
         await log(env.DB, "system", `Tick error: ${String(e).slice(0, 180)}`, "ERROR");
       }
