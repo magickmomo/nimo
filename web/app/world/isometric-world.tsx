@@ -10,6 +10,7 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
+import {meadowGroundColor} from "./three-meadow-palette";
 import "./three-world.css";
 
 const HW = 29;
@@ -313,14 +314,15 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             <g key={`tile-${tile.x}-${tile.y}`} transform={`translate(${p.x} ${p.y})`}>
               <polygon points={points}
                 fill={grass}
+                data-three-meadow-color={three.active?meadowGroundColor(tile.x,tile.y):undefined}
                 stroke={showGrid ? "#e2d19c" : "none"} strokeWidth={showGrid ? 1 : 0} />
-              <path d={detail > .5 ? "M-17 0 l4 -3 m17 11 l3 -4 m7 -10 l4 -3" : "M-11 -5 l3 -4 m14 9 l3 -4 m-6 12 l2 -3"}
+              <path data-three-flat-grass="" d={detail > .5 ? "M-17 0 l4 -3 m17 11 l3 -4 m7 -10 l4 -3" : "M-11 -5 l3 -4 m14 9 l3 -4 m-6 12 l2 -3"}
                 stroke="#648f5d" strokeWidth="1.15" strokeLinecap="round" fill="none" opacity=".52"/>
-              {variation > .66 && <g opacity=".42">
+              {variation > .66 && <g data-three-flat-grass="" opacity=".42">
                 <circle cx={-9 + detail * 12} cy={-2} r="1.5" fill="#d9d6a0"/>
                 <circle cx={8 - detail * 7} cy={5} r="1" fill="#e9d8b2"/>
               </g>}
-              {detail > .78 && <path d="M-3 -3 l-3 -4 m3 4 l3 -5 M12 3 l-2 -4 m2 4 l3 -4" fill="none" stroke="#508957" strokeWidth="1.1" opacity=".5"/>}
+              {detail > .78 && <path data-three-flat-grass="" d="M-3 -3 l-3 -4 m3 4 l3 -5 M12 3 l-2 -4 m2 4 l3 -4" fill="none" stroke="#508957" strokeWidth="1.1" opacity=".5"/>}
               {oracleActive && withinOracleInteractionArea(tile) && (
                 <polygon points={points} className="nimo-oracle-ground-glow"
                   fill="#8de4d2" stroke="#a0f7e7" strokeWidth="1.3" aria-hidden="true"/>
@@ -351,6 +353,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-entity={three.active?sprite.id:undefined}
+            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
