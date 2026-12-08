@@ -1,10 +1,10 @@
 import {
-  BoxGeometry, CircleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
+  BoxGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, RingGeometry, SphereGeometry, type BufferGeometry, type Material,
 } from "three";
 
 /** Scene-local meshes share their palette; keep them in the sprite painter pass. */
-function prop(name:string,shadowX:number,shadowZ:number) {
+function prop(name:string,radiusX:number,radiusZ:number) {
   const object=new Group();
   object.name=name;
   const materials=new Map<number,MeshLambertMaterial>();
@@ -21,19 +21,12 @@ function prop(name:string,shadowX:number,shadowZ:number) {
   }
   const box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number)=>
     mesh(new BoxGeometry(w,h,d),color,x,y,z);
-  const shadow=new Mesh(new CircleGeometry(1,32),new MeshBasicMaterial({
-    color:0x213d31,transparent:true,opacity:.26,depthWrite:false,
-  }));
-  shadow.rotation.x=-Math.PI/2;
-  shadow.position.set(.04,.004,.04);
-  shadow.scale.set(shadowX,shadowZ,1);
-  object.add(shadow);
   const selection=new Mesh(new RingGeometry(.94,1,36),new MeshBasicMaterial({
     color:0xf1d58b,transparent:true,depthWrite:false,
   }));
   selection.rotation.x=-Math.PI/2;
   selection.position.y=.013;
-  selection.scale.set(shadowX+.06,shadowZ+.07,1);
+  selection.scale.set(radiusX+.06,radiusZ+.07,1);
   selection.visible=false;
   object.add(selection);
   return {

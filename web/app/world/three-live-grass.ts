@@ -36,6 +36,9 @@ export function makeLiveGrass(compact:boolean){
     colors:{bottom:GRASS_PALETTE[1],top:GRASS_PALETTE[3],backlight:GRASS_PALETTE[4]},
     wind:{localSway:true,strength:.106,speed:.92,frequency:.95,turbulence:.24,lean:.045,direction:38},lighting:{backlightStrength:.58},
   });
+  // Receive the props’ shadow map without making thousands of dynamic blades cast.
+  const receiveShadows=()=>layer.traverse(node=>{if(node instanceof Mesh)node.receiveShadow=true;});
+  receiveShadows();
   return {
     layer,
     setExcludedTiles(positions:readonly Position[]){
@@ -45,6 +48,7 @@ export function makeLiveGrass(compact:boolean){
       maskKey=key;
       exclusionMask=new Set(keys);
       layer.refreshLayout();
+      receiveShadows();
     },
     dispose(){layer.dispose();geometry.dispose();samplingMaterial.dispose();},
   };

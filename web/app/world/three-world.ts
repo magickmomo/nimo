@@ -1,8 +1,10 @@
 import {
-  CanvasTexture, DirectionalLight, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
+  CanvasTexture, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
   Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
+import {DEFAULT_SUN_ELEVATION,makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
+import {illustrateGardenProp,makeGardenToneRamp} from "./three-illustrated-style";
 import {makeFruitTree} from "./three-tree";
 import {makeGardenWell,makeGardenBench} from "./three-garden-props";
 import {makeGardenOracle} from "./three-oracle";
@@ -73,15 +75,20 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   renderer.autoClear=false;
   const canvas=renderer.domElement;
   canvas.dataset.renderer="three";
+  canvas.dataset.sceneStyle="illustrated";
+  canvas.dataset.sunElevation=String(DEFAULT_SUN_ELEVATION);
   canvas.setAttribute("aria-hidden","true");
   host.appendChild(canvas);
-  const backdrop=new Scene(), scene=new Scene(), grassScene=new Scene();
+  const backdrop=new Scene(), scene=new Scene();
   const compact=window.matchMedia("(max-width: 700px)").matches;
   const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
   const grass=makeLiveGrass(compact);
-  grassScene.add(grass.layer);
+  scene.add(grass.layer);
+  const sun=makeGardenSun(renderer,compact);
+  scene.add(sun.light,sun.light.target,sun.surface);
   let inView=true;
   let lastWindFrame=0;
+  const toneRamp=makeGardenToneRamp();
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
   const well=makeGardenWell(),bench=makeGardenBench();
   bench.object.rotation.y=BENCH_ROTATION;
@@ -93,14 +100,11 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const oracle=makeGardenOracle(shopHeading),vending=makeGardenVending(shopHeading);
   const rocks=WORLD_OBJECTS.filter(o=>o.kind==="rock").map(o=>[o.id,makeGardenRock(o.id)] as const);
   const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
-  furnishings.forEach(({object})=>{object.visible=false;scene.add(object);});
+  furnishings.forEach(({object})=>{illustrateGardenProp(object,toneRamp);tagSolidShadowCasters(object);object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
   shopFooting.object.visible=false;
   scene.add(shopFooting.object);
   scene.add(new HemisphereLight(0xfff2d3,0x526a55,1.75));
-  const sunlight=new DirectionalLight(0xffefd8,1.12);
-  sunlight.position.set(-3,7,5);
-  scene.add(sunlight);
   const backdropCamera=new OrthographicCamera(-1,1,1,-1,.1,100);
   backdropCamera.position.z=10;
   const camera=new OrthographicCamera(-1,1,1,-1,.1,160);
@@ -133,6 +137,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   void loadThreeShop().then(model=>{
     if(stopped||failed){disposeThreeShop(model);return;}
     shop=model;
+    illustrateGardenProp(shop,toneRamp);
+    tagSolidShadowCasters(shop);
+    sun.invalidate();
     shop.visible=false;
     scene.add(shop);
     canvas.dataset.shopModel="model";
@@ -144,8 +151,6 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     try {
       renderer.clear();
       renderer.render(backdrop,backdropCamera);
-      renderer.clearDepth();
-      renderer.render(grassScene,camera);
       renderer.clearDepth();
       renderer.render(scene,camera);
       if (!ready && ground.texture && [...entities.values()].every(asset=>asset.texture)) {
@@ -265,6 +270,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           if(tree?.fruit!==fruit){
             if(tree){scene.remove(tree.model.object);tree.model.dispose();}
             tree={fruit,model:makeFruitTree(id,fruit)};
+            illustrateGardenProp(tree.model.object,toneRamp);
+            tagSolidShadowCasters(tree.model.object);
+            sun.invalidate();
             trees.set(id,tree);scene.add(tree.model.object);
           }
           tree.model.object.position.set(x,0,z);
@@ -363,6 +371,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
       shopFooting.dispose();
+      toneRamp.dispose();
+      sun.dispose();
       ground.texture?.dispose();
       groundMesh.geometry.dispose();
       groundMesh.material.dispose();

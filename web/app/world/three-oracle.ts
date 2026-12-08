@@ -1,5 +1,5 @@
 import {
-  CircleGeometry,CylinderGeometry,ExtrudeGeometry,Group,Mesh,MeshBasicMaterial,MeshLambertMaterial,
+  CylinderGeometry,ExtrudeGeometry,Group,Mesh,MeshBasicMaterial,MeshLambertMaterial,
   RingGeometry,Shape,SphereGeometry,Vector3,type BufferGeometry,type Material,
 } from "three";
 
@@ -48,11 +48,6 @@ export function makeGardenOracle(heading=Math.PI/4){
     part.quaternion.setFromUnitVectors(new Vector3(0,1,0),delta.normalize());
   }
 
-  const shadow=mesh(new CircleGeometry(1,36),new MeshBasicMaterial({
-    color:0x213d36,opacity:.29,transparent:true,depthWrite:false,
-  }),.05,.004,.05);
-  shadow.rotation.x=-Math.PI/2;
-  shadow.scale.set(.91,.61,1);
   const selection=mesh(new RingGeometry(.95,1,36),ring,0,.014,0);
   selection.rotation.x=-Math.PI/2;
   selection.scale.set(.98,.64,1);
