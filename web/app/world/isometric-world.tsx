@@ -4,7 +4,7 @@ import {usesThreeRenderer} from "../../lib/garden-renderer";
 import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
+import {eligibleJourneyReplay,movementFrame,replayStepMs,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
@@ -210,19 +210,23 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const [replay,setReplay]=useState<JourneyReplay|null>(null);
   const seenJourneyStarts=useRef<Set<string>>(new Set());
   const journeyStart=journey?.startedAt??null;
-  useEffect(()=>{
-    if(!journeyStart||!journey)return;
+  useLayoutEffect(()=>{
+    if(!journeyStart||!journey||sleeping)return;
     if(journey.status==="travelling"||journey.status==="paused"){
       seenJourneyStarts.current.add(journeyStart);
       setReplay(null);
-    }else if(eligibleJourneyReplay(journey,Date.now())&&!seenJourneyStarts.current.has(journeyStart)){
-      seenJourneyStarts.current.add(journeyStart);
-      setReplay({journeyStart,playbackStartedAt:Date.now()});
+    }else {
+      const playbackStartedAt=Date.now();
+      if(eligibleJourneyReplay(journey,playbackStartedAt)&&!seenJourneyStarts.current.has(journeyStart)){
+        seenJourneyStarts.current.add(journeyStart);
+        setClock(playbackStartedAt);
+        setReplay({journeyStart,playbackStartedAt});
+      }
     }
-  },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length]);
+  },[journeyStart,journey?.status,journey?.stepIndex,journey?.stepMs,journey?.path?.length,sleeping]);
   const replayIsCurrent=!!(replay&&replay.journeyStart===journeyStart);
-  const replayDeadline=replayIsCurrent&&journey
-    ? replay.playbackStartedAt+(journey.path.length-1)*journey.stepMs : 0;
+  const replayDeadline=replayIsCurrent&&journey&&!sleeping
+    ? replay.playbackStartedAt+(journey.path.length-1)*replayStepMs(journey) : 0;
   useEffect(()=>{
     const startsAt=journey?.startedAt?Date.parse(journey.startedAt):NaN;
     const travelling=journey?.status==="travelling"&&Number.isFinite(startsAt)

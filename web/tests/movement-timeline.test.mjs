@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const source=readFileSync(new URL("../lib/movement-timeline.ts",import.meta.url),"utf8");
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {movementFrame,eligibleJourneyReplay}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {movementFrame,eligibleJourneyReplay,replayStepMs}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const start="2026-11-22T10:00:00.000Z",t=Date.parse(start),p={x:4,y:4};
 const trip={status:"travelling",path:[p,{x:5,y:4}],stepIndex:0,stepMs:1500,startedAt:start,pausedAt:null};
 const frame=(journey,at,rest)=>movementFrame({position:p,journey,now:at,lastRestedAt:rest});
@@ -60,6 +60,29 @@ test("completed one-step trip missed by polling can replay once, then finishes c
  assert.equal(b.walking,false);
  assert.deepEqual(b.position,{x:5,y:4});
 });
+test("long instant object travel replays fresh paths within a bounded duration",()=>{
+ const route=Array.from({length:10},(_,x)=>({x,y:3}));
+ const done={...trip,status:"idle",path:route,stepIndex:route.length-1};
+ const arrival=route.at(-1);
+ const observed=t+3000;
+ assert.equal(eligibleJourneyReplay(done,observed),true,"poll saw completion before ordinary walking time");
+ assert.equal(eligibleJourneyReplay(done,t+10000),true,"the usual poll can see a long instant route");
+ assert.equal(eligibleJourneyReplay(done,t+15000),false,"old long routes are not replayed");
+ assert.equal(eligibleJourneyReplay({...done,stepIndex:2},observed),false,"interrupted paths are not replayed");
+ assert.equal(replayStepMs(done),500);
+ const replay={journeyStart:start,playbackStartedAt:observed};
+ const mid=movementFrame({position:arrival,journey:done,now:observed+625,replay});
+ assert.equal(mid.walking,true);
+ assert.equal(mid.position.x,1.25);
+ assert.equal(mid.legSwing,16);
+ const end=movementFrame({position:arrival,journey:done,now:observed+4500,replay});
+ assert.equal(end.walking,false);
+ assert.deepEqual(end.position,arrival);
+ const asleep=movementFrame({position:arrival,journey:done,now:observed+625,replay,sleeping:true});
+ assert.equal(asleep.walking,false);
+ assert.deepEqual(asleep.position,arrival);
+});
+
 test("idle, invalid and sleeping states cannot animate walking",()=>{
  assert.equal(frame({...trip,status:"idle"},t+500).walking,false);
  assert.equal(frame({...trip,startedAt:null},t+500).walking,false);
@@ -95,6 +118,6 @@ test("walking CSS must not have a free-running animation and the worker retains 
  assert.doesNotMatch(css,/@keyframes nimo-leg-left|@keyframes nimo-walk-bob/);
  assert.match(renderer,/frame\.legSwing/);
  assert.match(renderer,/const focalPoint\s*=\s*project\(seated&&nook\?nook:current\)/);
- assert.match(renderer,/eligibleJourneyReplay\(journey,Date\.now\(\)\)/);
+ assert.match(renderer,/eligibleJourneyReplay\(journey,playbackStartedAt\)/);
  assert.match(worker,/SET status='idle', paused_at=NULL/);
 });
