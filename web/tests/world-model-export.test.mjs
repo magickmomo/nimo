@@ -11,7 +11,7 @@ test("live world routes newer reasoning models through structured Responses",()=
   assert.match(worker,/max_output_tokens: 2200/);
   assert.match(worker,/tools, tool_choice:"required", parallel_tool_calls:false/);
   assert.match(worker,/reasoningModel \? "responses" : "chat\/completions"/);
-  assert.match(worker,/data\.output\?\.filter\(o=>o\.type==="function_call"\)/);
+  assert.match(worker,/data\.output\?\.filter\(o=>o(?:\?)?\.type==="function_call"\)/);
 });
 
 test("world export is owner authenticated and reads durable history, not snapshot only",()=>{
