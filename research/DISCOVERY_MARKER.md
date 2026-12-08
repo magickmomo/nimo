@@ -1,4 +1,4 @@
-# One discovery marker (preview)
+# One discovery marker
 
 Nimo may propose a small stone cairn only while standing on a visited,
 walkable tile without an existing flower patch. One pending proposal or one
@@ -13,12 +13,13 @@ Declining allows a fresh proposal. Stale reviews and double approval are
 rejected. The approved marker remains walkable and can be read on the map or
 inspected by Nimo from the tile or a neighbouring tile.
 
-The runtime flag `DISCOVERY_MARKER_ENABLED` is off by default. For an isolated
-deployment only, apply `world-worker/migrations/042_discovery_marker.sql` to
-the isolated database, then run that Worker with the flag set to `true`.
-Never point a preview at the live database. A future approved live rollout
-must explicitly apply the migration before switching on the flag; this
-branch does not turn on the flag or change the production deploy workflow.
+The feature remains off in an unconfigured Worker. The approved canonical
+release opts in via `DISCOVERY_MARKER_ENABLED=true`. Its GitHub Actions
+deployment applies the additive 042 migration, verifies the table and
+approval trigger, then promotes the Worker. For isolated deployments, apply
+042 to the isolated database before enabling the flag; do not use the live
+database as a test fixture. To suspend the feature, turn off its flag without
+removing the table or the journal event.
 When enabled, the worker uses a single-row lookup on a real turn and on a full
 snapshot, not on lightweight polling. No extra model calls.
 
