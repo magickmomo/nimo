@@ -64,7 +64,7 @@ export function buildCapabilityCatalogue(
     ["remember_object","Record a label or note for a known object",["Object must be known and eligible for a note"]],
     ["pick_fruit","Collect fruit from a tree",["Stand next to a stocked fruit tree","Have a free inventory slot"]],
     ["pick_flowers","Pick one wildflower from a blooming patch; each pick has a one-in-five chance to yield a seed",[
-      "Stand on a cardinally adjacent grass tile (north, south, east, or west), not on the flower tile or diagonally",
+      "Stand on the patch or one tile north, south, east, or west",
       "The patch must have at least one bloom",
       garden.capacity-garden.inventoryUsed>=2?"Two inventory slots free for the flower and possible seed":"Free two inventory slots before picking"
     ]],

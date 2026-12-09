@@ -1,5 +1,5 @@
 import {isWalkable,destination,type Direction,type Point,WORLD_SIZE} from "../../shared/world-model/world-map";
-import {adjacent,INVENTORY_CAPACITY} from "./garden";
+import {INVENTORY_CAPACITY} from "./garden";
 
 // Wildflowers are low ground-cover: walkable scenery, not a solid obstacle.
 // The initial three-bloom patch is at displayed tile (14,12).
@@ -13,8 +13,19 @@ export function flowerSeedDrop(randomValue:number):boolean {
  if(!Number.isFinite(randomValue)||randomValue<0||randomValue>=1)throw Error("Invalid seed roll");
  return randomValue<0.2; // Exactly one-in-five over uniform rolls.
 }
-export function adjacentFlowerPatches(position:Point, patches:readonly FlowerPatch[]):string[]{
- return patches.filter(p=>p.blooms>0&&adjacent(position,p)).map(p=>p.id);
+function flowerInReach(position:Point,patch:Point):boolean {
+ return Math.abs(position.x-patch.x)+Math.abs(position.y-patch.y)<=1;
+}
+export function pickableFlowerPatches(position:Point,patches:readonly FlowerPatch[]):string[]{
+ return patches.filter(p=>p.blooms>0&&flowerInReach(position,p)).map(p=>p.id);
+}
+export function visibleFlowerPatches(position:Point,patches:readonly FlowerPatch[],visibleTiles:readonly Point[]){
+ return patches.flatMap(p=>{
+  const x=p.x+1,y=p.y+1;
+  return visibleTiles.some(tile=>tile.x===x&&tile.y===y)
+   ? [{id:p.id,x,y,blooms:p.blooms,inReach:flowerInReach(position,p)}]
+   : [];
+ });
 }
 export function plantableDirections(position:Point,patches:readonly FlowerPatch[]):Direction[]{
  if(patches.length>=FLOWER_PATCH_LIMIT)return [];
@@ -68,8 +79,8 @@ export async function pickFlowers(db:D1Database,pos:Point,patchId:string,key:str
  await refreshWildflowers(db);
  const patch=await db.prepare("SELECT id,x,y,blooms,regrow_at,planted_at FROM wildflower_patches WHERE id=?")
   .bind(patchId).first<FlowerPatch>();
- if(!patch||!adjacent(pos,patch)||patch.blooms<=0)
-  throw Error("Stand directly next to blooming wildflowers to pick them");
+ if(!patch||!flowerInReach(pos,patch)||patch.blooms<=0)
+  throw Error("Stand on or directly next to blooming wildflowers to pick them");
  if(await flowerInventoryRoom(db)<2)throw Error("You need two free bag slots for the flower and a possible seed.");
  const seed=flowerSeedDrop(random());
  const now=Date.now();
