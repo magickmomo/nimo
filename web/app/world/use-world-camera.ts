@@ -10,11 +10,11 @@ const OVERVIEW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95,2.45,3.1,4,5];
 const FOLLOW_STOPS = [.55,.7,.85,1,1.25,1.55,1.95];
 
 /** Owns overview/follow zoom and responsive viewport dimensions, not Nimo's timeline. */
-export function useWorldCamera(focalPoint:Point,seated:boolean,baseWidth:number,baseHeight:number,three:boolean,onPinchStart:()=>void) {
+export function useWorldCamera(focalPoint:Point,seated:boolean,baseWidth:number,baseHeight:number,three:boolean,onPinchStart:()=>void,initialFollow=true) {
   const viewportRef=useRef<HTMLDivElement>(null);
   const [manualZoom,setZoom]=useState<number|null>(null);
   const [center,setCenter]=useState<Point|null>(null);
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = useState(initialFollow);
   const [viewportSize,setViewportSize]=useState({width:baseWidth,height:baseHeight});
   useLayoutEffect(()=>{
     const viewport=viewportRef.current;

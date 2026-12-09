@@ -14,6 +14,8 @@ import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
 import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
+import {CONCEPT_ARCH,CONCEPT_OBJECTS,CONCEPT_SHOP_CENTER,CONCEPT_SHOP_SCALE} from "../garden-layout/layout-concept";
+import {ConceptEntranceArch,ConceptPaths} from "../garden-layout/concept-art-layer";
 import "./three-world.css";
 
 const HW = 29;
@@ -23,7 +25,6 @@ const ORIGIN_Y = 80;
 const BASE_WIDTH = SIZE * HW * 2 + 40;
 const BASE_HEIGHT = SIZE * HH * 2 + 120;
 const MAP_PROJECTION={halfTileWidth:HW,halfTileHeight:HH,originX:ORIGIN_X,originY:ORIGIN_Y,width:BASE_WIDTH,height:BASE_HEIGHT};
-const nook = objects.find(object=>object.id==="garden_nook_001");
 // Stable, coordinate-derived texture variation. No changing textures on refresh.
 const noise = (x: number, y: number, seed = 0) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
@@ -178,8 +179,9 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, wearsMiningHelmet=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, layoutPreview=false, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, wearsMiningHelmet=false, lastRestedAt=null, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
+  layoutPreview?: boolean;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   galleryWall?:GalleryArtwork|null;
@@ -187,6 +189,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
   journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; lastRestedAt?:string|null; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
+  const scenery=layoutPreview?CONCEPT_OBJECTS:objects;
+  const coordOffset=layoutPreview?0:1;
+  const nook=scenery.find(object=>object.id===BENCH_ID);
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
   const stopPress=()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);};
@@ -272,13 +277,13 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const step=Math.floor(frame.progress);
   const heading=moving&&route[step+1]
     ? Math.sign((route[step+1].x-route[step].x)-(route[step+1].y-route[step].y)):0;
-  const oracleActive = withinOracleInteractionArea(current);
+  const oracleActive = !layoutPreview&&withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
   const focalPoint=project(benchFocus?{x:benchFocus.x,y:benchFocus.z}:seated&&nook?nook:current);
   const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
     zoomIn,zoomOut,canZoomIn,canZoomOut,pinchHandlers}=useWorldCamera(
-      focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,
+      focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,!layoutPreview,
     );
   useLayoutEffect(()=>{
     if(!inventoryOpen)return;
@@ -311,7 +316,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     {id:"wildflowers_004",x:13,y:5,blooms:2},
     {id:"wildflowers_005",x:5,y:14,blooms:2},
   ]).map(f=>({...f,kind:"wildflowers" as const}));
-  const sprites = [...objects.map(o => ({ ...o })), ...flowerSprites,
+  const sprites = [...scenery, ...flowerSprites, ...(layoutPreview?[CONCEPT_ARCH]:[]),
     ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
@@ -323,7 +328,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
+      <svg ref={canvasRef} data-layout-preview={layoutPreview||undefined} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -357,10 +362,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
                 <polygon points={points} className="nimo-oracle-ground-glow"
                   fill="#8de4d2" stroke="#a0f7e7" strokeWidth="1.3" aria-hidden="true"/>
               )}
-              <title>{`Column ${tile.x + 1}, row ${tile.y + 1}${hasVisited ? " · visited" : ""}`}</title>
+              <title>{`Column ${tile.x + coordOffset}, row ${tile.y + coordOffset}${hasVisited ? " · visited" : ""}`}</title>
             </g>
           );
         })}
+        {layoutPreview&&<ConceptPaths project={project}/>}
         {moving && (
           <polyline points={route.map(p => {
             const projected = project(p);
@@ -370,11 +376,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         )}
         </GroundLayer>
         {sprites.map(sprite => {
-          const p = project(sprite);
-          const shopPlacement=three.active&&sprite.id===SHOP_ID?shopDisplayCenter(sprite.x,sprite.y):null;
+          const p = project(layoutPreview&&sprite.id===SHOP_ID?{x:CONCEPT_SHOP_CENTER.x,y:CONCEPT_SHOP_CENTER.z}:sprite);
+          const shopPlacement=three.active&&sprite.id===SHOP_ID?(layoutPreview?CONCEPT_SHOP_CENTER:shopDisplayCenter(sprite.x,sprite.y)):null;
           const shopCentre=shopPlacement?project({x:shopPlacement.x,y:shopPlacement.z}):null;
           const shopApron=shopPlacement?shopDisplayCorners().map(({x,z})=>{
-            const point=project({x:shopPlacement.x+x,y:shopPlacement.z+z});
+            const point=project({x:shopPlacement.x+x*(layoutPreview?CONCEPT_SHOP_SCALE:1),y:shopPlacement.z+z});
             return `${point.x-p.x},${point.y-p.y-2}`;
           }).join(" "):null;
           const benchHit=three.active&&sprite.id===BENCH_ID?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
@@ -386,14 +392,14 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const oracleCenter=three.active&&sprite.id===ORACLE_ID?oracleDisplayCenter(sprite.x,sprite.y):null;
           const oracleHit=oracleCenter?project({x:oracleCenter.x,y:oracleCenter.z}):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
-          const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
+          const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo"&&sprite.kind!=="entrance_arch";
           const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-oracle-awake={oracleCenter?oracleActive:undefined}
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
-            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall")?true:undefined}
+            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall"||sprite.kind==="entrance_arch")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
@@ -408,7 +414,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind==="gallery_wall"?"gallery wall":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind==="gallery_wall"?"gallery wall":sprite.kind} at (${Math.round(sprite.x)+coordOffset},${Math.round(sprite.y)+coordOffset})`}
             onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
             onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
             onPointerDown={objectTrigger?e=>{
@@ -425,7 +431,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             onPointerLeave={objectTrigger?stopPress:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
-            {sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
+            {sprite.kind==="entrance_arch"?<><ConceptEntranceArch/><title>Entrance arch</title></>:sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>

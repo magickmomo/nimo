@@ -15,6 +15,7 @@ import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./thr
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {loadThreeNimo} from "./three-nimo";
 import {makeLiveGrass} from "./three-live-grass";
+import {CONCEPT_SHOP_CENTER,CONCEPT_SHOP_SCALE} from "../garden-layout/layout-concept";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
 type Status = "loading" | "ready" | "fallback";
@@ -83,7 +84,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const backdrop=new Scene(), scene=new Scene();
   const compact=window.matchMedia("(max-width: 700px)").matches;
   const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
-  const grass=makeLiveGrass(compact);
+  const concept=svg.dataset.layoutPreview==="true";
+  const grass=makeLiveGrass(compact,concept);
   scene.add(grass.layer);
   const sun=makeGardenSun(renderer,compact);
   scene.add(sun.light,sun.light.target,sun.surface);
@@ -98,12 +100,14 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const shopHeading=shopAnchor&&vendingAnchor
     ? facingAngle({x:vendingAnchor.x,z:vendingAnchor.y},shopDisplayCenter(shopAnchor.x,shopAnchor.y))
     : Math.PI/2;
-  const oracle=makeGardenOracle(shopHeading),vending=makeGardenVending(shopHeading);
+  const oracle=makeGardenOracle(concept?facingAngle({x:13,z:2},CONCEPT_SHOP_CENTER):shopHeading),
+    vending=makeGardenVending(concept?facingAngle({x:14,z:7},CONCEPT_SHOP_CENTER):shopHeading);
   const rocks=WORLD_OBJECTS.filter(o=>o.kind==="rock").map(o=>[o.id,makeGardenRock(o.id)] as const);
   const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
   furnishings.forEach(({object})=>{illustrateGardenProp(object,toneRamp);tagSolidShadowCasters(object);object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
   shopFooting.object.visible=false;
+  if(concept)shopFooting.object.scale.x=CONCEPT_SHOP_SCALE;
   scene.add(shopFooting.object);
   scene.add(new HemisphereLight(0xfff2d3,0x526a55,1.75));
   const backdropCamera=new OrthographicCamera(-1,1,1,-1,.1,100);
@@ -136,6 +140,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   void loadThreeShop().then(model=>{
     if(stopped||failed){disposeThreeShop(model);return;}
     shop=model;
+    if(concept)shop.scale.multiplyScalar(CONCEPT_SHOP_SCALE);
     illustrateGardenProp(shop,toneRamp);
     tagSolidShadowCasters(shop);
     sun.invalidate();
@@ -286,7 +291,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           return;
         }
         let art:SVGGElement=node;
-        let anchor={x,y:0,z};
+        let anchor=concept&&id===SHOP_ID?{...CONCEPT_SHOP_CENTER,y:0}:{x,y:0,z};
         if(fruit==="amber"||fruit==="blue"||fruit==="red"){
           let tree=trees.get(id);
           if(tree?.fruit!==fruit){
@@ -321,7 +326,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           anchor={...benchDisplayPoint(x,z,0,.11),y:.25};
         }
         if(id===SHOP_ID&&shop){
-          const center=shopDisplayCenter(Number(threeX),Number(threeZ));
+          const center=concept?CONCEPT_SHOP_CENTER:shopDisplayCenter(Number(threeX),Number(threeZ));
           shop.position.set(center.x,0,center.z);
           shop.visible=true;
           orderShop(shop,drawOrder);
