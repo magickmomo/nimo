@@ -1,3 +1,4 @@
+import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureReason} from "../decision/decision-failure";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
@@ -11,7 +12,7 @@ import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/
 import { hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
-import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withSocialDraft } from "../action-menu";
+import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withGalleryChoices, withSocialDraft } from "../action-menu";
 import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
 import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
@@ -209,7 +210,7 @@ export async function tick(env: Env, experiment = false) {
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleCounts,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
-     {owned:sketchbook.owned,activeId:sketchbook.active?.id??null},
+     {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:adjacentFlowerPatches(position,wildflowers.patches),
@@ -220,7 +221,8 @@ export async function tick(env: Env, experiment = false) {
   const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
     ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
-  const menu=withSocialDraft(planMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
+  const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
+  const menu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;

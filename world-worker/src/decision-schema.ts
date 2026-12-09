@@ -17,9 +17,11 @@ export type DecisionTool =
   | {name:typeof DRAFT_ACTION;text:string;sketchId:number|null}
   | {name:"read_document";path:string}
   | {name:"search_memory";query:string}
-  | { name:"start_sketch";title:string;intention:string }
-  | { name:"draw_strokes";sketchId:number;strokes:{points:[number,number][];color:string;width:number}[] }
+  | { name:"start_sketch";title:string;intention:string;paper?:string }
+  | { name:"draw_strokes";sketchId:number;strokes:ReturnType<typeof validateStrokes> }
   | { name:"finish_sketch";sketchId:number;status:"finished"|"abandoned" }
+  | { name:"set_sketch_paper";sketchId:number;paper:string }
+  | { name:"review_sketch"|"undo_sketch_stroke"|"hang_artwork";sketchId:number }
   | { name:"inspect_artwork";sketchId:number }
   | { name: "expand_world";changeType:"add"|"modify";title:string;target:string;description:string;reason:string }
   | { name: "ask_oracle";question:string }
@@ -56,7 +58,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = [DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = [DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -161,12 +163,20 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       toolCall={name:DRAFT_ACTION,...socialDraftInput(tool.caption,tool.sketchId)};
     } else if (tool.name === "start_sketch") {
       if(!string(tool.title,100)||!tool.title.trim()||!string(tool.intention,300)||!tool.intention.trim())fail("Invalid sketch intention");
-      toolCall={name:"start_sketch",title:tool.title,intention:tool.intention};
+      const paper=tool.paper;
+      if(paper!=null&&(typeof paper!=="string"||!/^#[0-9a-f]{6}$/i.test(paper)))fail("Invalid paper colour");
+      toolCall={name:"start_sketch",title:tool.title,intention:tool.intention,...(typeof paper==="string"?{paper}:{})};
     } else if (tool.name === "draw_strokes") {
       if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1)fail("Invalid sketch ID");
       // Validation is repeated by the storage boundary before any database mutation.
       const strokes=validateStrokes(tool.strokes);
       toolCall={name:"draw_strokes",sketchId:tool.sketchId as number,strokes};
+    } else if(tool.name==="review_sketch"||tool.name==="undo_sketch_stroke"||tool.name==="hang_artwork"){
+      if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1)fail("Invalid artwork ID");
+      toolCall={name:tool.name,sketchId:tool.sketchId as number};
+    } else if(tool.name==="set_sketch_paper"){
+      if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1||typeof tool.paper!=="string"||!/^#[0-9a-f]{6}$/i.test(tool.paper))fail("Invalid sketch paper");
+      toolCall={name:"set_sketch_paper",sketchId:tool.sketchId as number,paper:tool.paper};
     } else if (tool.name === "inspect_artwork") {
       if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1)fail("Invalid artwork inspection ID");
       toolCall={name:"inspect_artwork",sketchId:tool.sketchId as number};

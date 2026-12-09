@@ -7,6 +7,7 @@ import { autonomousEnabled, manualAutonomousEnabled } from "./world-control";
 import { readGardenMilestone } from "../journal/garden-highlight";
 import { publicEvents } from "../journal/events";
 import { foodView } from "../food";
+import { galleryWallSnapshot } from "../gallery-wall";
 import { gardenSnapshot } from "../garden";
 import { journeySnapshot } from "../journeys";
 import { objectMemory } from "../memory";
@@ -24,6 +25,7 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
   return {
     ...(markerEnabled?{discoveryMarker:visibleMarker(await readMarker(db))}:{}),
     world,events:await publicEvents(db),position:await getPosition(db),
+    galleryWall:await galleryWallSnapshot(db),
     gardenMilestone:cached ? cached.gardenMilestone??null : await readGardenMilestone(db),
     journey:await journeySnapshot(db),environmentMemory:cached?.environmentMemory??await environmentMemory(db),
     objects:await objectMemory(db),food:await foodView(db),

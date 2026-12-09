@@ -14,7 +14,8 @@ import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbook, beginSketch, drawStrokes, closeSketch } from "../sketchbook";
+import { buySketchbook, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
 import { beginJourney, advanceJourney } from "../journeys";
@@ -258,12 +259,23 @@ export async function executeAction(env: Env, {
         toolOutcome="Private draft saved for review. Nothing was posted.";
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
-        toolOutcome=await beginSketch(env.DB,call.title,call.intention);
+        toolOutcome=await beginSketch(env.DB,call.title,call.intention,call.paper);
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await drawStrokes(env.DB,call.sketchId,call.strokes);
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
+      } else if(call.name==="review_sketch"||call.name==="undo_sketch_stroke"||call.name==="set_sketch_paper"){
+        if(!menu.tools.includes(call.name)||!menu.sketchIds.includes(call.sketchId))throw Error("Sketch tool unavailable");
+        if(call.name==="set_sketch_paper")toolOutcome=await setSketchPaper(env.DB,call.sketchId,call.paper);
+        else if(call.name==="review_sketch")toolOutcome=await reviewSketch(env.DB,call.sketchId);
+        else toolOutcome=await undoSketchStroke(env.DB,call.sketchId);
+        const event=call.name==="review_sketch"?"SKETCH_REVIEWED":call.name==="undo_sketch_stroke"?"SKETCH_UNDONE":"SKETCH_PAPER_CHANGED";
+        await recordToolEvent(env.DB,"tool",toolOutcome,event);
+      } else if(call.name==="hang_artwork"){
+        if(!menu.galleryChoices?.some(work=>work.id===call.sketchId))throw Error("Artwork not available to hang here");
+        toolOutcome=await setGalleryArtwork(env.DB,position,call.sketchId);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"GALLERY_ARTWORK_HUNG");
       } else if (call.name === "finish_sketch") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await closeSketch(env.DB,call.sketchId,call.status);

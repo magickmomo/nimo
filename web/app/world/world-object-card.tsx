@@ -1,21 +1,25 @@
 "use client";
 
 import {DISCOVERY_MARKER_ID} from "../../../shared/world-model/discovery-marker";
-import {useEffect,useRef} from "react";
+import {unpackGalleryInk} from "../../../shared/world-model/gallery-wall";
+import {useEffect,useMemo,useRef} from "react";
 import {objectById,observableProperties} from "../../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
 import {objectOptions,saleShelf} from "./world-object-options";
+import {SketchCanvas} from "../artworks/sketch-canvas";
 import type {Snapshot} from "./world-snapshot";
 import "./world-object-card.css";
 
-export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit";
+export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibition";
 const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
-  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",oracle:"Oracle"};
+  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",oracle:"Oracle"};
 
 export default function WorldObjectCard({data,selection,onView,onClose}:{
   data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
 }){
   const {id,view}=selection;
+  const galleryInk=view==="exhibition"?data.galleryWall?.ink:undefined;
+  const galleryStrokes=useMemo(()=>galleryInk?unpackGalleryInk(galleryInk):[],[galleryInk]);
   const object=objectById(id);
   const detail=data.objects?.find(o=>o.id===id);
   const tree=data.food?.trees.find(t=>t.id===id);
@@ -53,15 +57,15 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
   if(!object)return null;
   const name=detail?.label||names[object.kind];
   const stock=object.kind==="store"||object.kind==="machine";
-  const primary:ObjectView=stock?"stock":object.kind==="tree"?"fruit":"options";
-  const primaryLabel=object.kind==="store"?"See what it buys":object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
+  const primary:ObjectView=object.kind==="gallery_wall"?"exhibition":stock?"stock":object.kind==="tree"?"fruit":"options";
+  const primaryLabel=object.kind==="gallery_wall"?"View displayed sketch":object.kind==="store"?"See what it buys":object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
   const options=objectOptions(data,object);
   const shelves=data.vending?.items.length?data.vending.items:VENDING_ITEMS;
   const latest=detail?.observations[0];
   const isOpen=view!=="card"&&view!=="menu";
   return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
     <header>
-      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":"In the garden"}</small><h2>{name}</h2></div>
+      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":view==="exhibition"?"Chosen by Nimo":"In the garden"}</small><h2>{name}</h2></div>
       <div className="garden-object-controls">
         <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
@@ -88,6 +92,11 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
           {latest.properties.appearance!==observableProperties(object).appearance&&latest.properties.appearance&&<><br/>{latest.properties.appearance}</>}</p>}
         {detail?.note&&<p><strong>Nimo’s note</strong><br/>{detail.note}</p>}
       </div>}
+      {view==="exhibition"&&(data.galleryWall?
+        <figure className="garden-gallery-art">
+          <SketchCanvas drawing={{...data.galleryWall,strokes:galleryStrokes}}/>
+          <figcaption>{data.galleryWall.title}</figcaption>
+        </figure>:<p>The frame is empty until Nimo hangs one of his finished sketches.</p>)}
       {view==="fruit"&&<p>{tree?.seen_fruit?
         <>Nimo last saw {tree.last_seen_stock??"an unknown number of"} {tree.seen_fruit} fruit. This isn’t live stock.</>:
         <>Nimo hasn’t recorded fruit on this tree yet.</>}</p>}

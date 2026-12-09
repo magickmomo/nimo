@@ -37,3 +37,7 @@
 }
 
 .nimo-map [data-garden-object]{-webkit-touch-callout:none;user-select:none}
+
+.garden-gallery-art{margin:4px 0 0}
+.garden-gallery-art svg{display:block;width:100%;height:auto;border-radius:5px}
+.garden-gallery-art figcaption{margin-top:7px;color:#f1dca5;overflow-wrap:anywhere}

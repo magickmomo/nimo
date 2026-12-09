@@ -9,27 +9,43 @@ function u32(value:number){return Uint8Array.of((value>>>24)&255,(value>>>16)&25
 function join(parts:readonly Uint8Array[]){const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){out.set(p,i);i+=p.length;}return out;}
 function crc32(input:Uint8Array){let c=0xffffffff;for(const b of input){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;}
 function chunk(type:string,data:Uint8Array){const label=new TextEncoder().encode(type);return join([u32(data.length),label,data,u32(crc32(join([label,data])))]);}
-function brush(pixels:Uint8Array,x:number,y:number,width:number,r:number,g:number,b:number){
+function brush(pixels:Uint8Array,x:number,y:number,width:number,r:number,g:number,b:number,coverage?:Uint8Array){
  const radius=Math.max(.5,width/2);
  for(let py=Math.floor(y-radius);py<=Math.ceil(y+radius);py++){
   if(py<0||py>=HEIGHT)continue;
   for(let px=Math.floor(x-radius);px<=Math.ceil(x+radius);px++){
    if(px<0||px>=WIDTH||(px-x)**2+(py-y)**2>(radius+.25)**2)continue;
-   const at=(py*WIDTH+px)*4;pixels[at]=r;pixels[at+1]=g;pixels[at+2]=b;
+   const index=py*WIDTH+px;
+   if(coverage){coverage[index]=1;continue;}
+   const at=index*4;pixels[at]=r;pixels[at+1]=g;pixels[at+2]=b;
   }
  }
 }
 /** Rasterize the saved polyline exactly as an image, not as text for the vision model. */
-export async function artworkPng(strokes:readonly SketchStroke[]):Promise<Uint8Array>{
+export async function artworkPng(strokes:readonly SketchStroke[],paper="#faf5e9"):Promise<Uint8Array>{
  const pixels=new Uint8Array(WIDTH*HEIGHT*4);
- for(let i=0;i<pixels.length;i+=4){pixels[i]=250;pixels[i+1]=245;pixels[i+2]=233;pixels[i+3]=255;}
+ const colour=/^#[0-9a-f]{6}$/i.test(paper)?parseInt(paper.slice(1),16):0xfaf5e9;
+ for(let i=0;i<pixels.length;i+=4){pixels[i]=colour>>16;pixels[i+1]=(colour>>8)&255;pixels[i+2]=colour&255;pixels[i+3]=255;}
+ let coverage:Uint8Array|undefined;
  for(const stroke of strokes){
   if(!/^#[0-9a-f]{6}$/i.test(stroke.color))continue;
   const r=parseInt(stroke.color.slice(1,3),16),g=parseInt(stroke.color.slice(3,5),16),b=parseInt(stroke.color.slice(5,7),16);
+  const opacity=Number.isFinite(stroke.opacity)?Math.min(1,Math.max(0,stroke.opacity!)):1;
+  if(opacity<=0)continue;
+  const mask=opacity<1?(coverage??=new Uint8Array(WIDTH*HEIGHT)):undefined;
+  mask?.fill(0);
+  const width=Math.min(stroke.media==="brush"?16:8,Math.max(1,stroke.width));
   for(let i=1;i<stroke.points.length;i++){
    const [ax,ay]=stroke.points[i-1],[bx,by]=stroke.points[i];
    const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)*2));
-   for(let t=0;t<=steps;t++)brush(pixels,ax+(bx-ax)*t/steps,ay+(by-ay)*t/steps,stroke.width,r,g,b);
+   for(let t=0;t<=steps;t++)brush(pixels,ax+(bx-ax)*t/steps,ay+(by-ay)*t/steps,width,r,g,b,mask);
+  }
+  // Blend only once per saved stroke, even where its sampled segments overlap.
+  if(mask)for(let i=0;i<mask.length;i++)if(mask[i]){
+   const at=i*4;
+   pixels[at]=Math.round(pixels[at]*(1-opacity)+r*opacity);
+   pixels[at+1]=Math.round(pixels[at+1]*(1-opacity)+g*opacity);
+   pixels[at+2]=Math.round(pixels[at+2]*(1-opacity)+b*opacity);
   }
  }
  const raw=new Uint8Array(HEIGHT*(1+WIDTH*4));
@@ -49,8 +65,8 @@ export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;AR
  if(env.API_BUDGET_ENABLED==="true")throw Error("Paid artwork inspection is temporarily disabled under the budget policy");
  const db=env.DB;
  if(!Number.isSafeInteger(sketchId)||sketchId<1)throw Error("Invalid sketch ID");
- const sketch=await db.prepare("SELECT id,title,intention,status,strokes_json FROM nimo_sketches WHERE id=? AND status='finished'")
-  .bind(sketchId).first<{id:number;title:string;intention:string;status:string;strokes_json:string}>();
+ const sketch=await db.prepare("SELECT id,title,intention,status,strokes_json,paper_color FROM nimo_sketches WHERE id=? AND status='finished'")
+  .bind(sketchId).first<{id:number;title:string;intention:string;status:string;strokes_json:string;paper_color:string}>();
  if(!sketch)throw Error("Only finished drawings can be inspected");
  // A prior Worker may have died after taking coins. Recover a claim only after
  // its lease expires, refunding once in the same D1 transaction. A late owner
@@ -90,7 +106,7 @@ export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;AR
   throw Error("Inspection unavailable: already in progress or requires 10 coins");
  try{
   const strokes=JSON.parse(sketch.strokes_json) as SketchStroke[];
-  const png=await artworkPng(strokes);
+  const png=await artworkPng(strokes,sketch.paper_color);
   const res=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
    body:JSON.stringify({

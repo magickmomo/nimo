@@ -33,6 +33,14 @@ jobs:
           npx wrangler d1 execute nimo-world --remote --file=migrations/037_journal_time_index.sql
           npx wrangler d1 execute nimo-world --remote --file=migrations/043_garden_highlight.sql
           npx wrangler d1 execute nimo-world --remote --file=migrations/039_social_drafts.sql
+          sketches="$(npx wrangler d1 execute nimo-world --remote --json --command="PRAGMA table_info(nimo_sketches)")"
+          if ! jq -e '.[0].success == true and (.[0].results | length > 0)' <<< "$sketches" >/dev/null; then
+            echo "Unable to verify the sketchbook table"; exit 1
+          fi
+          if ! jq -e 'any(.[0].results[]; .name == "paper_color")' <<< "$sketches" >/dev/null; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/044_sketch_media.sql
+          fi
+          npx wrangler d1 execute nimo-world --remote --file=migrations/045_gallery_wall.sql
           schema="$(npx wrangler d1 execute nimo-world --remote --json --command="PRAGMA table_info(oracle_queries)")"
           if ! jq -e '.[0].success == true and (.[0].results | length > 0)' <<< "$schema" >/dev/null; then
             echo "Unable to verify the Oracle table"; exit 1
