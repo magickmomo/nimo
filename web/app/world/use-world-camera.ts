@@ -14,7 +14,7 @@ export function useWorldCamera(focalPoint:Point,seated:boolean,baseWidth:number,
   const viewportRef=useRef<HTMLDivElement>(null);
   const [manualZoom,setZoom]=useState<number|null>(null);
   const [center,setCenter]=useState<Point|null>(null);
-  const [follow, setFollow] = useState(false);
+  const [follow, setFollow] = useState(true);
   const [viewportSize,setViewportSize]=useState({width:baseWidth,height:baseHeight});
   useLayoutEffect(()=>{
     const viewport=viewportRef.current;
