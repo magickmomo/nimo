@@ -2,6 +2,8 @@ import type { BudgetEnv } from "./api-budget";
 
 export type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
+  TERMINAL_ENABLED?: string;
+  WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;

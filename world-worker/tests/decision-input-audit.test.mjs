@@ -99,7 +99,7 @@ test("existing trace writes remain unchanged; no new D1 read, write or migration
  // The model-failure catch ends before a successful selection is archived
  // and before the successful trace UPDATE. A D1 failure must not rewrite R2.
  const modelFailure=worker.indexOf('const auditKey=await archiveDecision({status:"failed",error:message');
- const modelSelected=worker.indexOf('const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d})');
+ const modelSelected=worker.indexOf('const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d})');
  const successTrace=worker.indexOf('await finishTrace(env.DB,modelTrace,"completed"');
  const catchTrace=worker.indexOf('console.error("Failed to persist selected-decision trace"');
  assert.ok(modelFailure>=0 && modelSelected>modelFailure && successTrace>modelSelected && catchTrace>successTrace);

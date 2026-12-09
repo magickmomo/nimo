@@ -1,6 +1,7 @@
 "use client";
 
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
+import {TerminalSprite} from "./terminal-sprite";
 import {GalleryWallSprite} from "./gallery-wall-view";
 import {usesThreeRenderer} from "../../lib/garden-renderer";
 import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
@@ -47,6 +48,7 @@ function GardenNook({withNimo=false,helmet=false}:{withNimo?:boolean;helmet?:boo
  </g>;
 }
 function Scenery({ kind, stage, crop, oracleActive=false }: { kind: ObjectKind; stage?:string; crop?:AllotmentCrop; oracleActive?:boolean }) {
+  if(kind==="terminal")return <TerminalSprite/>;
   if(kind==="garden_nook")return <GardenNook/>;
   if(kind==="oracle")return (
     <g aria-label="Ancient Oracle monument" className={oracleActive?"nimo-oracle-awakened":undefined}>
@@ -393,7 +395,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-oracle-awake={oracleCenter?oracleActive:undefined}
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
-            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall")?true:undefined}
+            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall"||sprite.kind==="terminal")?true:undefined}
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
@@ -408,7 +410,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind==="gallery_wall"?"gallery wall":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind==="gallery_wall"?"gallery wall":sprite.kind==="terminal"?"Terminal":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
             onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
             onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
             onPointerDown={objectTrigger?e=>{

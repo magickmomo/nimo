@@ -1,3 +1,5 @@
+import {TERMINAL_ACTION} from "../action-menu";
+import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
@@ -200,7 +202,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const variants = (format.json_schema.schema.properties.toolCall as {anyOf:unknown[]}).anyOf as unknown as {type:string;properties?:Record<string,{enum?:string[]}>;required?:string[];additionalProperties?:boolean}[];
   const nativeTools = variants.filter(v=>v.properties?.name).map(v=>{
     const {name,...properties}=v.properties!;
-    return {type:"function",name:name.enum![0],...(compact?{}:{description:"Execute "+name.enum![0]}),strict:true,parameters:{type:"object",properties:{...properties,goal:{type:["string","null"]},intentDisposition:{type:"string",enum:["keep","complete","abandon"]}},required:[...Object.keys(properties),"goal","intentDisposition"],additionalProperties:false}};
+    return {type:"function",name:name.enum![0],...(name.enum![0]===TERMINAL_ACTION?{description:terminalToolDescription}:compact?{}:{description:"Execute "+name.enum![0]}),strict:true,parameters:{type:"object",properties:{...properties,goal:{type:["string","null"]},intentDisposition:{type:"string",enum:["keep","complete","abandon"]}},required:[...Object.keys(properties),"goal","intentDisposition"],additionalProperties:false}};
   });
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
@@ -289,7 +291,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   let parsed: unknown;
   try { parsed = JSON.parse(raw); }
   catch (error) {
-    throw new DecisionFailure("decision_json_invalid",`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
+    throw new DecisionFailure("decision_json_invalid",menu.tools.includes(TERMINAL_ACTION)?"Invalid JSON with private Terminal enabled":`Invalid AI decision: malformed JSON (${error instanceof Error ? error.message : String(error)}). Model output: ${raw.slice(0, 900)}`);
   }
   // Keep a bounded record of what the model *actually attempted* when a
   // structured response fails validation, rather than hiding its chosen action.
@@ -303,12 +305,13 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
       raw: raw.slice(0, 900),
     }).slice(0, 1600);
   };
+  const terminalPrivate=menu.tools.includes(TERMINAL_ACTION);
   const invalid = (reason: string): never => {
-    throw new DecisionFailure("decision_validation_failed",`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
+    throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
-    if(decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
+    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
     return structuredThought?{...decision,structuredThought}:intentionUpdate?{...decision,intentionUpdate}:decision;
   } catch (error) {

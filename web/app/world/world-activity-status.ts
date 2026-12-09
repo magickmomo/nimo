@@ -15,6 +15,7 @@ const tools = new Map([
   ["RETRIEVAL_OK","looking something up"],["RESTED","resting"],
   ["FLOWER_DISCARDED","sorting his bag"],["DISCARD_OK","sorting his bag"],
   ["TAKE_CAN_OK","collecting a watering can"],["FILL_CAN_OK","refilling his watering can"],
+  ["TERMINAL_DRAFT_SAVED","writing code at Terminal"],
   ["PROJECT_CREATED","planning a project"],["PROJECT_UPDATED","working on a project"],
 ]);
 

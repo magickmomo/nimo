@@ -1,3 +1,5 @@
+import {TERMINAL_ACTION} from "../action-menu";
+import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureReason} from "../decision/decision-failure";
@@ -227,8 +229,10 @@ export async function tick(env: Env, experiment = false) {
     ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
   const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
-  const menu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
+  const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
+  const menu=withTerminalAction(socialMenu,position,env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
+    !pendingMessage&&!urgentNeed&&state.lastTerminalAttemptDay!==day(now));
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;
   let modelTrace:number|undefined;
@@ -332,9 +336,9 @@ export async function tick(env: Env, experiment = false) {
     // Model selection is now final. Archive it once; a failed D1 trace update
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-    const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
     invitedDay=invitation;
-    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -345,7 +349,7 @@ export async function tick(env: Env, experiment = false) {
     if(d.sequenceTail?.length)carrySequence=beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed));
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -419,6 +423,7 @@ export async function tick(env: Env, experiment = false) {
     ...state, identity, saleQuote:newSaleQuote,
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
+    ...(d.toolCall?.name===TERMINAL_ACTION?{lastTerminalAttemptDay:day(now),...(!toolFailed?{lastTerminalDraftDay:day(now)}:{})}:{}),
     ...(invitedDay?{lastSocialInvitationDay:invitedDay}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,

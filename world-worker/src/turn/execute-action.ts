@@ -1,3 +1,4 @@
+import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
@@ -23,7 +24,7 @@ import { destination, objectAt, displayPoint, type modelPerception, type Point, 
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
-import { DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
+import { TERMINAL_ACTION,DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
 import {saveSocialDraft} from "../social-drafts";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
@@ -72,7 +73,11 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
-      if(call.name===PROPOSE_MARKER){
+      if(call.name===TERMINAL_ACTION){
+        await saveTerminalProject(env,position,menu,call,now);
+        toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_SAVED");
+      } else if(call.name===PROPOSE_MARKER){
         if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(PROPOSE_MARKER))throw Error("Marker proposal is unavailable here");
         await proposeMarker(env.DB,position,call.note,now);
         toolOutcome="Discovery marker proposed. Nothing was placed; the owner can review it in Settings.";
@@ -339,6 +344,11 @@ export async function executeAction(env: Env, {
       }
     } catch (err) {
       toolFailed=true;
+      if(call.name===TERMINAL_ACTION){
+        toolOutcome="Terminal could not confirm a private draft save.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
+        return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined};
+      }
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
         noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined};
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;

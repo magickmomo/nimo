@@ -1,6 +1,8 @@
 import type { SaleQuote } from "./garden";
 import type { PriorityPolicy } from "./priority-policy";
 
+export const TERMINAL_ACTION="write_code_draft" as const;
+
 export const PROPOSE_MARKER="propose_discovery_marker";
 export const INSPECT_MARKER="inspect_discovery_marker";
 export const DRAFT_ACTION = "draft_social_post" as const;
@@ -120,6 +122,8 @@ const obj=(properties:Record<string,unknown>)=>({
 export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false) {
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
+    if(menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},
+      slug:string(40),indexHtml:string(7000),readme:string(2000),stylesheet:nullableString(2000),script:nullableString(4000)}));
     if(menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
     if(menu.tools.includes(INSPECT_MARKER))variants.push(obj({name:{type:"string",enum:[INSPECT_MARKER]}}));
     if(menu.tools.includes("read_document"))variants.push(obj({name:{type:"string",enum:["read_document"]},path:string(44)}));

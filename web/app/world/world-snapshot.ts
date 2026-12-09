@@ -19,6 +19,7 @@ export type Snapshot = {
   cachedAt?:string;
   objects?: ObjectRecord[];
   galleryWall?:GalleryArtwork|null;
+  terminal?:{enabled:boolean;savedToday:boolean;usedToday?:boolean};
   discoveryMarker?:DiscoveryMarker|null;
   actionTrace?: TraceRecord[];
   world: { state: WorldState; next_tick: string };
