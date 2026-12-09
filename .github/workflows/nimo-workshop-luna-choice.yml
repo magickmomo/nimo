@@ -1,0 +1,32 @@
+name: One-turn Workshop choice test
+on:
+  push:
+    branches: [experiment/workshop-luna-choice-1209]
+    paths: ['.github/workflows/nimo-workshop-luna-choice.yml']
+permissions:
+  contents: read
+concurrency:
+  group: workshop-luna-choice-1209
+  cancel-in-progress: false
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate locally without model calls
+        run: node experiments/workshop-choice/choose.mjs --offline
+      - name: Try exactly one isolated Luna turn
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node experiments/workshop-choice/choose.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workshop-luna-choice
+          path: workshop-result.json
+          if-no-files-found: ignore
+          retention-days: 1
