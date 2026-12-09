@@ -88,3 +88,8 @@ export default {
     }
   },
 };
+
+// Preserve the old isolated test object's class binding; never run or reset it.
+export class WorkshopRun {
+  fetch(){return new Response(null,{status:410});}
+}
