@@ -13,7 +13,7 @@ import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
-import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,galleryDisplayCenter,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
+import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
 import "./three-world.css";
 
 const HW = 29;
@@ -370,8 +370,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         )}
         </GroundLayer>
         {sprites.map(sprite => {
-          const gallery=three.active&&three.status!=="fallback"&&sprite.kind==="gallery_wall"?galleryDisplayCenter(sprite.x,sprite.y):null;
-          const p = project(gallery?{x:gallery.x,y:gallery.z}:sprite);
+          const p = project(sprite);
           const shopPlacement=three.active&&sprite.id===SHOP_ID?shopDisplayCenter(sprite.x,sprite.y):null;
           const shopCentre=shopPlacement?project({x:shopPlacement.x,y:shopPlacement.z}):null;
           const shopApron=shopPlacement?shopDisplayCorners().map(({x,z})=>{
@@ -395,8 +394,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
             data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall")?true:undefined}
-            data-three-x={three.active?(gallery?.x??sprite.x):undefined}
-            data-three-z={three.active?(gallery?.z??sprite.y):undefined}
+            data-three-x={three.active?sprite.x:undefined}
+            data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
             data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
