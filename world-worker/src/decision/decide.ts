@@ -1,3 +1,4 @@
+import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
@@ -55,13 +56,14 @@ type DecisionContext = {
   creatorRequests: Awaited<ReturnType<typeof requestContext>>;
   sketchbook: Awaited<ReturnType<typeof sketchbookSnapshot>>;
   oracleHistory: Awaited<ReturnType<typeof recentOracle>>;
+  socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
 export type ModelDecision = Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
-  knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,
+  knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
 }: {
@@ -78,7 +80,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const markerGuidance=menu.tools.includes(PROPOSE_MARKER)
     ? "\nYou may privately propose a stone marker on your current tile. Explain what makes this spot worth marking, without private details. It appears only if approved." : "";
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
-    ? "\nOptional private draft: share a thought about your world or caption a finished sketch. Never include visitor messages, personal data or private documents. Nothing gets posted."
+    ? socialDraftGuidance(Boolean(socialDraftInvitation))
     : "";
   const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds);
   const offeredActions=menu.tools.map(name =>

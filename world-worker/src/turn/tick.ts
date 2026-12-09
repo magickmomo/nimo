@@ -41,6 +41,7 @@ import { drainAgentInbox } from "../http/agent-mailbox";
 import { log } from "../journal/write-event";
 import { utcDay as day } from "../utc-day";
 import { executeAction } from "./execute-action";
+import { dueSocialDraftInvitation } from "../social-draft-invitation";
 
 type BudgetPause = {startedAt:string;retryAt:string;status:"exhausted"|"paced"|"stopped"};
 type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
@@ -91,10 +92,14 @@ export async function tick(env: Env, experiment = false) {
     "UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?"
   ).bind(leaseUntil, world.next_tick).run();
   if (claimed.meta.changes !== 1) return { status: "already_claimed" };
+  let invitedDay:string|undefined;
   const releaseDecisionSlot = async (runAt=Date.now() + DECISION_INTERVAL_MS) => {
     // Minimum 30s after finishing, not simply 30s after starting the LLM call.
     const eligibleAt = new Date(runAt).toISOString();
-    await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
+    if(invitedDay){
+      await env.DB.prepare("UPDATE world SET next_tick=?,state=json_set(state,'$.lastSocialInvitationDay',?) WHERE id=1 AND next_tick=?")
+        .bind(eligibleAt,invitedDay,leaseUntil).run();
+    }else await env.DB.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?")
       .bind(eligibleAt,leaseUntil).run();
   };
   if (!(await isAwake(env.DB))) {
@@ -262,6 +267,8 @@ export async function tick(env: Env, experiment = false) {
     modelTrace=await startTrace(env.DB,"decide",
       pendingMessage ? "LLM deciding reply to visitor" : "LLM deciding next action",
       {model:env.OPENAI_MODEL || "gpt-6-luna"});
+    const invitation=!experiment&&!urgentNeed&&menu.tools.includes(DRAFT_ACTION)
+      ?dueSocialDraftInvitation(now,state.lastSocialInvitationDay):undefined;
     let sentRequest:unknown=null;
     let dispatchedModel=env.OPENAI_MODEL || "gpt-6-luna";
     let requestCapturedAt=now.toISOString();
@@ -284,7 +291,7 @@ export async function tick(env: Env, experiment = false) {
       d=await decide(env,{
         state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
-        sketchbook,oracleHistory,oracleEncounter,
+        sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
       },{
         onUsage:value=>{usage=value;},
         onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();
@@ -303,6 +310,9 @@ export async function tick(env: Env, experiment = false) {
           .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
         return {status:"budget_wait"};
       }
+      // Budget-blocked calls above never consumed the invitation. Other
+      // dispatched attempts count even if the model response was unusable.
+      invitedDay=sentRequest===null?undefined:invitation;
       const message=menu.tools.includes(DRAFT_ACTION)
         ? "Model decision failed (private draft option was offered)"
         : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
@@ -311,7 +321,7 @@ export async function tick(env: Env, experiment = false) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
@@ -323,11 +333,12 @@ export async function tick(env: Env, experiment = false) {
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
     const loggedTool=draftSelected||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    invitedDay=invitation;
     const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -408,6 +419,7 @@ export async function tick(env: Env, experiment = false) {
     ...state, identity, saleQuote:newSaleQuote,
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
+    ...(invitedDay?{lastSocialInvitationDay:invitedDay}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,
