@@ -71,3 +71,11 @@ body:has(.shop-corner-preview) main {
   .shop-corner-caption {align-items: center;}
   .shop-corner-actions span {display: none;}
 }
+.shop-corner-zoom {display:flex;gap:4px;}
+.shop-corner-zoom button {min-width:36px;font-size:1rem;padding:6px;}
+@media (max-width: 620px) {
+  .whole-garden-preview .shop-corner-frame {height: clamp(274px, 79vw, 420px);min-height: 0;}
+  .whole-garden-preview .shop-corner-caption {gap: .5rem;}
+  .whole-garden-preview .shop-corner-actions {gap: .35rem;}
+  .whole-garden-preview .shop-corner-actions button {padding: 6px 8px;}
+}
