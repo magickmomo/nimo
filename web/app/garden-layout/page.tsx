@@ -16,7 +16,7 @@ export default function GardenLayoutPreview(){
   const [selected,setSelected]=useState<string|null>(null);
   const three=useGardenRendererChoice();
   const object=CONCEPT_OBJECTS.find(o=>o.id===selected);
-  return <main className="garden-layout-preview">
+  return <div className="garden-layout-preview">
     <header>
       <div><p>LAYOUT PREVIEW · 16 × 16</p><h1>Nimo’s Garden</h1></div>
       <button type="button" aria-pressed={three} onClick={toggleGardenRenderer}>{three?"3D view":"Original map"}</button>
@@ -34,5 +34,5 @@ export default function GardenLayoutPreview(){
       </details>
       <Link href="/world">Back to the live garden</Link>
     </footer>
-  </main>;
+  </div>;
 }

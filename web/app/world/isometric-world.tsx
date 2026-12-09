@@ -283,7 +283,7 @@ export default function IsometricWorld({ position, layoutPreview=false, visited 
   const focalPoint=project(benchFocus?{x:benchFocus.x,y:benchFocus.z}:seated&&nook?nook:current);
   const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
     zoomIn,zoomOut,canZoomIn,canZoomOut,pinchHandlers}=useWorldCamera(
-      focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,!layoutPreview,
+      focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,!layoutPreview&&three.active&&three.status!=="fallback",stopPress,!layoutPreview,
     );
   useLayoutEffect(()=>{
     if(!inventoryOpen)return;
@@ -431,7 +431,7 @@ export default function IsometricWorld({ position, layoutPreview=false, visited 
             onPointerLeave={objectTrigger?stopPress:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
-            {sprite.kind==="entrance_arch"?<><ConceptEntranceArch/><title>Entrance arch</title></>:sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
+            {sprite.kind==="entrance_arch"?<><ConceptEntranceArch/><title>Entrance arch</title></>:sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>{`Wildflowers at (${sprite.x+coordOffset},${sprite.y+coordOffset}) · ${sprite.blooms} blooms`}</title></> : <>
               {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
