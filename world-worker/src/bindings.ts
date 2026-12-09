@@ -3,6 +3,7 @@ import type { BudgetEnv } from "./api-budget";
 export type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   TERMINAL_ENABLED?: string;
+  AFFECT_SHADOW?: string;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
