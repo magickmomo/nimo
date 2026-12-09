@@ -1,3 +1,4 @@
+import {recordShadowAffect} from "../affect/shadow";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
@@ -476,6 +477,15 @@ export async function tick(env: Env, experiment = false) {
       WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
       ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
   } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
+  if(env.AFFECT_SHADOW==="true"){
+    try{
+      await recordShadowAffect(env.DB,decisionKey+":"+now.toISOString(),Date.now(),{
+        action:chosen,failed:toolFailed,effect,novelty:novelty.novelty,
+        pending:(d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||!!newSaleQuote,
+        newPlace:foundNewPlace,oracleAnswered:researchCompleted,
+      });
+    }catch(error){console.warn("Shadow affect telemetry unavailable",error);}
+  }
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
   }
