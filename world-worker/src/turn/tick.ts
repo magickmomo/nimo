@@ -8,6 +8,7 @@ import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import { BudgetBlocked } from "../api-budget";
+import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
 import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
 import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/world";
@@ -45,7 +46,6 @@ import { utcDay as day } from "../utc-day";
 import { executeAction } from "./execute-action";
 import { dueSocialDraftInvitation } from "../social-draft-invitation";
 
-type BudgetPause = {startedAt:string;retryAt:string;status:"exhausted"|"paced"|"stopped"};
 type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
 function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
 
@@ -73,14 +73,17 @@ export async function tick(env: Env, experiment = false) {
   await drainAgentInbox(env);
   // Complete or advance an existing journey before considering another LLM call.
   // No AI decisions occur while the physical action remains in progress.
-  const journey = await advanceJourney(env.DB, now, true);
+  const world = await getWorld(env.DB);
+  const paused=budgetPause(world.state);
+  const benchWalk=!experiment&&env.API_BUDGET_ENABLED==="true"&&isBudgetBenchRestDue(paused,now);
+  const journey = await advanceJourney(env.DB, now, !benchWalk);
   if (journey.status === "travelling" || journey.status === "paused")
     return {status:"action_in_progress"};
-  const world = await getWorld(env.DB);
+  if (benchWalk) return continueBudgetBenchRest(env.DB,paused,now);
   // A completed journey does not alter next_tick. The existing persisted
   // deadline was established AFTER the previous decision finished; lastTick
   // records its start and must never be used to shorten that cooldown.
-  if (Date.parse(world.next_tick) > now.getTime() && budgetPause(world.state) && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
+  if (Date.parse(world.next_tick) > now.getTime() && paused && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
   const fastQueue=env.FAST_ACTION_QUEUE==="true"&&env.ACTION_SEQUENCES==="true";
@@ -110,7 +113,6 @@ export async function tick(env: Env, experiment = false) {
   }
 
   const last = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
-  const paused=budgetPause(world.state);
   const needsUntil=paused ? new Date(Math.min(now.getTime(),Date.parse(paused.startedAt))) : now;
   const elapsed = Number.isFinite(last) ? awakeElapsedSeconds(new Date(last),needsUntil) : 60;
   // Recall and perception are read-side preparation, not meaningful autonomous
@@ -306,11 +308,13 @@ export async function tick(env: Env, experiment = false) {
       if(error instanceof BudgetBlocked){
         await finishTrace(env.DB,modelTrace,"failed",error.message);
         const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
-        const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status};
+        const goToBench=!experiment&&error.status==="exhausted";
+        const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status,
+          ...(goToBench?{benchRest:"pending"}:{})};
         // Preserve lastTick as the last successful decision; freeze needs during the pause.
-        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
+        const stored=await env.DB.prepare("UPDATE world SET state=json_set(state,'$.budgetPause',json(?)),next_tick=? WHERE id=1 AND next_tick=?")
           .bind(JSON.stringify(pause),retryAt,leaseUntil).run();
-        return {status:"budget_wait"};
+        return {status:goToBench&&stored.meta.changes===1?"action_in_progress":"budget_wait"};
       }
       // Budget-blocked calls above never consumed the invitation. Other
       // dispatched attempts count even if the model response was unusable.

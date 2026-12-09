@@ -318,8 +318,17 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           orderShop(furnishing.object,drawOrder);
           const seated=node.querySelector<SVGGElement>("[data-three-seated]");
           if(!seated)return;
+          const seat=benchDisplayPoint(x,z,0,.06);
+          const mode=seated.dataset.threeSeated==="bench-sleep"?"bench-sleep":"bench-rest";
+          if(nimo){
+            const helmet=seated.dataset.threeNimoHelmet==="true";
+            nimo.place(seat.x,seat.z,mode,0,0,0,false,helmet,drawOrder+1,.31);
+            canvas.dataset.nimoPose=mode;
+            canvas.dataset.nimoHelmet=helmet?"worn":"off";
+            return;
+          }
           art=seated;
-          anchor={...benchDisplayPoint(x,z,0,.11),y:.25};
+          anchor={...seat,y:.25};
         }
         if(id===SHOP_ID&&shop){
           const center=shopDisplayCenter(Number(threeX),Number(threeZ));

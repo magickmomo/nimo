@@ -45,7 +45,7 @@ export type Snapshot = {
 };
 
 export function getBudgetPause(state:WorldState|undefined) {
-  const pause=(state as (WorldState & {budgetPause?:{status:"exhausted"|"paced"|"stopped";retryAt:string}})|undefined)?.budgetPause;
+  const pause=(state as (WorldState & {budgetPause?:{status:"exhausted"|"paced"|"stopped";retryAt:string;benchRest?:"pending"|"seated"|"unavailable"}})|undefined)?.budgetPause;
   const pauseLabel=pause?.status==="paced"?"Budget pacing":pause?.status==="stopped"?"Budget safety stop":"Budget exhausted";
   return {pause,pauseLabel};
 }

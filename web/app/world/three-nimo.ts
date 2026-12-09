@@ -51,7 +51,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const sleep=makeNimoSleep(shell,[leftEye,rightEye]);
   object.add(shadow,oracleGlow,sleep.object);
   object.visible=false;
-  let walking=false,sleeping=false,wearsHelmet=false,helmetLoading=false,disposed=false;
+  let walking=false,sleeping=false,seated=false,wearsHelmet=false,helmetLoading=false,disposed=false;
   let mintHelmet:Group|undefined;
   let modelOrder=0;
 
@@ -77,9 +77,9 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
     const swing=still||sleeping?0:stride;
-    const crouch=sleeping ? .70 : 1;
+    const crouch=seated ? .56 : sleeping ? .70 : 1;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=shellRestY-(sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
+    shell.position.y=shellRestY-(seated ? .20 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
     for(const {node,restY,direction} of legs){
       const step=swing*direction;
       node.rotation.x=step;
@@ -90,13 +90,15 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,wearsHelmet:boolean,order:number){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0){
       walking=mode==="walk";
-      sleeping=mode==="sleep";
-      sleep.setActive(sleeping);
+      seated=mode==="bench-rest"||mode==="bench-sleep";
+      sleeping=mode==="sleep"||mode==="bench-sleep";
+      sleep.setMode(seated||sleeping,sleeping);
+      shadow.visible=!seated;
       stride=gait*.72*Math.PI/180; // Keep the steps compact with the narrower stance.
       bob=lift*.017;
-      object.position.set(x,0,z);
+      object.position.set(x,seatHeight,z);
       // A slight turn into the direction of travel keeps the face readable
       // from the fixed isometric camera, even at the normal overview zoom.
       pivot.rotation.y=FRONT+(walking?heading*.51:0);

@@ -27,8 +27,10 @@ test("rest is offered only at a cardinally adjacent tile and validated again by 
  assert.match(menu,/if\(restAtNook\)tools\.push\("rest"\)/);
  assert.match(menu,/if\(menu\.restAtNook\)variants\.push\(obj\(\{name:/);
  assert.match(schema,/toolCall=\{name:"rest"\}/);
- assert.match(actionSource,/if\(!menu\.restAtNook\|\|!nearObject\(position,"garden_nook_001"\)\)/);
- assert.match(actionSource,/await recordToolEvent\(env\.DB,"tool",toolOutcome,"RESTED"\)/);
+ assert.match(actionSource,/if\(!menu\.restAtNook\)/);
+ assert.match(actionSource,/toolOutcome=restAtGardenNook\(position\)/);
+ assert.match(read("../src/turn/bench-rest.ts"),/if\(!nearObject\(position,NOOK\)\)/);
+ assert.match(actionSource,/await recordToolEvent\(env\.DB,"tool",toolOutcome,RESTED_EVENT\)/);
 });
 test("rest is passive and does not change curiosity; Worker records no meter adjustment",()=>{
  const {activityFor,curiosityStep}=curiosity;
@@ -39,7 +41,7 @@ test("rest is passive and does not change curiosity; Worker records no meter adj
  assert.deepEqual(result.history,["drawing","drawing"]);
  const worker=read("../src/turn/tick.ts");
  assert.match(worker,/lastRestedAt: !toolFailed&&d\.toolCall\?\.name==="rest"/);
- assert.match(actionSource,/toolOutcome="RESTED: Sat quietly on the garden nook bench\."/);
+ assert.match(read("../src/turn/bench-rest.ts"),/return "RESTED: Sat quietly on the garden nook bench\."/);
 });
 test("map uses shared position and pose timeline with accessible motion",()=>{
  const map=read("../../web/app/world/isometric-world.tsx");
@@ -52,7 +54,7 @@ test("map uses shared position and pose timeline with accessible motion",()=>{
  assert.match(map,/walking=\{moving\}/);
  assert.match(map,/withNimo=\{seated\}/);
  assert.match(timeline,/REST_POSE_MS=60000/);
- assert.match(timeline,/const seated=!sleeping&&!walking/);
+ assert.match(timeline,/const seated=byBench&&!walking/);
  assert.match(timeline,/journey!.status==="paused"/);
  assert.match(css,/@keyframes nimo-sit-breathe/);
  assert.doesNotMatch(css,/@keyframes nimo-walk-bob/);

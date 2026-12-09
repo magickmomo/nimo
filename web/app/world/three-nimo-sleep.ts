@@ -45,12 +45,12 @@ export function makeNimoSleep(shell:Object3D,eyeNodes:readonly Object3D[]){
   let startedAt:number|undefined;
   return {
     object:zGroup,
-    setActive(value:boolean){
-      if(active===value)return;
-      active=value;
-      startedAt=undefined;
-      for(const eye of eyeNodes)eye.visible=!active;
-      lids.visible=zGroup.visible=active;
+    setMode(eyesClosed:boolean,sleeping:boolean){
+      if(active!==sleeping)startedAt=undefined;
+      active=sleeping;
+      for(const eye of eyeNodes)eye.visible=!eyesClosed;
+      lids.visible=eyesClosed;
+      zGroup.visible=sleeping;
     },
     pose(time:number,still:boolean){
       if(!active)return;

@@ -1,3 +1,4 @@
+import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -169,10 +170,9 @@ export async function executeAction(env: Env, {
           `${found.objectId}: ${found.comparison}`);
       } else if (call.name === "rest") {
         // Rest is a place-specific, observable action, not a meter refill.
-        if(!menu.restAtNook||!nearObject(position,"garden_nook_001"))
-          throw Error("Rest is available only beside the quiet garden nook");
-        toolOutcome="RESTED: Sat quietly on the garden nook bench.";
-        await recordToolEvent(env.DB,"tool",toolOutcome,"RESTED");
+        if(!menu.restAtNook)throw Error("Rest is available only beside the quiet garden nook");
+        toolOutcome=restAtGardenNook(position);
+        await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
