@@ -47,19 +47,34 @@ test("fruit picking reports shared bag capacity, then succeeds at the same tree 
  assert.equal(f.tool(2),undefined);
 });
 
-test("a blooming patch reports the two-slot rule without losing a bloom",async t=>{
+test("standing on a visible wildflower patch permits picking without bypassing the two-slot rule",async t=>{
  const f=fixture(t,"pick_flowers",{patchId:"wildflowers_001"},`
-   UPDATE world_position SET x=12,y=11;
+   UPDATE world_position SET x=13,y=11;
    ${flowers(8)}`);
  const blooms=()=>f.sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id='wildflowers_001'").get().blooms;
  assert.match((await f.run()).toolOutcome,/two free bag slots/);
  assert.deepEqual(f.tool(0).parameters.properties.patchId.enum,["wildflowers_001"]);
+ const view=i=>JSON.parse(f.requests[i].input.split("\n\n")[1]).perception;
+ assert.deepEqual(view(0).position,{x:14,y:12});
+ assert.deepEqual(view(0).wildflowers.find(p=>p.id==="wildflowers_001"),
+  {id:"wildflowers_001",x:14,y:12,blooms:3,inReach:true});
  assert.equal(blooms(),3);
  assert.equal(count(f.sqlite,"wildflower_inventory"),8);
  f.sqlite.exec(removeFlower);
  assert.match((await f.run()).toolOutcome,/Picked a wildflower/);
  assert.equal(blooms(),2);
  assert.ok(f.saw(1,"two free bag slots"));
+ f.sqlite.exec("UPDATE wildflower_patches SET blooms=0,regrow_at=NULL WHERE id='wildflowers_001'");
+ await f.run();
+ assert.deepEqual(view(2).wildflowers.find(p=>p.id==="wildflowers_001"),
+  {id:"wildflowers_001",x:14,y:12,blooms:0,inReach:true});
+ assert.equal(f.tool(2),undefined);
+ f.sqlite.exec("UPDATE world_position SET x=12,y=10; UPDATE wildflower_patches SET blooms=3 WHERE id='wildflowers_001'");
+ await f.run();
+ assert.deepEqual(view(3).wildflowers.find(p=>p.id==="wildflowers_001"),
+  {id:"wildflowers_001",x:14,y:12,blooms:3,inReach:false});
+ assert.equal(f.tool(3),undefined);
+ assert.equal(blooms(),3);
 });
 
 test("only adjacent dry plots are offered; watering distinguishes a missing and empty can",async t=>{

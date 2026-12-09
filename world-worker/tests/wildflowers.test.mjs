@@ -10,12 +10,11 @@ const src=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8")
  .replace(/^import .*;\n/g,"");
 const helpers=`
 const WORLD_SIZE=16, INVENTORY_CAPACITY=9;
-const adjacent=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1;
 const destination=(p,d)=>({x:p.x+(d==="east"?1:d==="west"?-1:0),y:p.y+(d==="south"?1:d==="north"?-1:0)});
 const isWalkable=(p)=>p.x>=0&&p.y>=0&&p.x<16&&p.y<16&&!((p.x===10&&p.y===10)||(p.x===11&&p.y===10));
 `;
 const js=ts.transpileModule(helpers+src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {flowerSeedDrop,adjacentFlowerPatches,plantableDirections,flowerRegrowth,FLOWER_START,FLOWER_REGROW_MS}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {flowerSeedDrop,pickableFlowerPatches,plantableDirections,flowerRegrowth,FLOWER_START,FLOWER_REGROW_MS}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 
 test("wildflower patch is anchored at displayed (14,12)",()=>{
  assert.equal(FLOWER_START.x+1,14);
@@ -35,15 +34,15 @@ test("five seeded patches are well-spaced and avoid solid world objects",async()
  for(let i=0;i<positions.length;i++)
   assert.ok(ui.includes(`{id:"wildflowers_00${i+1}",x:${positions[i].x},y:${positions[i].y},blooms:${positions[i].blooms}}`),"Preview must match migration");
 });
-test("pick is available only in the four directly adjacent positions with blooms",()=>{
+test("pick is available on the patch or directly adjacent when it has blooms",()=>{
  const patch={id:"wildflowers_001",x:13,y:11,blooms:3};
- assert.deepEqual(adjacentFlowerPatches({x:13,y:10},[patch]),[patch.id]);
- assert.deepEqual(adjacentFlowerPatches({x:12,y:11},[patch]),[patch.id]);
- assert.deepEqual(adjacentFlowerPatches({x:14,y:11},[patch]),[patch.id]);
- assert.deepEqual(adjacentFlowerPatches({x:13,y:12},[patch]),[patch.id]);
- assert.deepEqual(adjacentFlowerPatches({x:13,y:11},[patch]),[]);
- assert.deepEqual(adjacentFlowerPatches({x:12,y:10},[patch]),[]);
- assert.deepEqual(adjacentFlowerPatches({x:13,y:10},[{...patch,blooms:0}]),[]);
+ assert.deepEqual(pickableFlowerPatches({x:13,y:10},[patch]),[patch.id]);
+ assert.deepEqual(pickableFlowerPatches({x:12,y:11},[patch]),[patch.id]);
+ assert.deepEqual(pickableFlowerPatches({x:14,y:11},[patch]),[patch.id]);
+ assert.deepEqual(pickableFlowerPatches({x:13,y:12},[patch]),[patch.id]);
+ assert.deepEqual(pickableFlowerPatches({x:13,y:11},[patch]),[patch.id]);
+ assert.deepEqual(pickableFlowerPatches({x:12,y:10},[patch]),[]);
+ assert.deepEqual(pickableFlowerPatches({x:13,y:10},[{...patch,blooms:0}]),[]);
 });
 test("seed drop is exactly 20% for uniform one-fifth roll partitions",()=>{
  const rolls=Array.from({length:100},(_,i)=>(i+.5)/100);
@@ -72,9 +71,9 @@ test("Worker and action menu enforce flower proximity at both offer and executio
  const logic=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8");
  assert.match(menu,/if\(flowers\.pickableIds\.length\)tools\.push\("pick_flowers"\)/);
  assert.match(menu,/enum:menu\.flowerPatchIds/);
- assert.match(worker,/adjacentFlowerPatches\(position,wildflowers\.patches\)/);
+ assert.match(worker,/pickableFlowerPatches\(position,wildflowers\.patches\)/);
  assert.match(actionSource,/if\(!menu\.flowerPatchIds\.includes\(call\.patchId\)\)/);
- assert.match(logic,/if\(!patch\|\|!adjacent\(pos,patch\)\|\|patch\.blooms<=0\)/);
+ assert.match(logic,/if\(!patch\|\|!flowerInReach\(pos,patch\)\|\|patch\.blooms<=0\)/);
  assert.match(logic,/flowerSeedDrop\(random\(\)\)/);
  assert.match(routerSource,/wildflowers:await wildflowerSnapshot/);
 });

@@ -22,7 +22,7 @@ import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { refreshWildflowers, wildflowerSnapshot, adjacentFlowerPatches, plantableDirections } from "../wildflowers";
+import { refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -128,9 +128,7 @@ export async function tick(env: Env, experiment = false) {
   const wildflowers=await wildflowerSnapshot(env.DB);
   const perception = modelPerception(position,WORLD_SIZE);
   const flowerPerception = {...perception,
-    wildflowers:wildflowers.patches
-      .map(p=>({id:p.id,x:p.x+1,y:p.y+1,blooms:p.blooms,
-        directlyAdjacent:adjacent(position,p),description:"Low wildflowers in a sparse patch of grass"}))};
+    wildflowers:visibleFlowerPatches(position,wildflowers.patches,perception.visibleTiles)};
   await refreshFood(env.DB,now.getTime());
   const food=await foodView(env.DB);
   const vending=await vendingSnapshot(env.DB);
@@ -220,7 +218,7 @@ export async function tick(env: Env, experiment = false) {
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:adjacentFlowerPatches(position,wildflowers.patches),
+     {pickableIds:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
