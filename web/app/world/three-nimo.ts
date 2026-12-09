@@ -77,12 +77,12 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
     const swing=still||sleeping?0:stride;
-    const crouch=seated ? .56 : sleeping ? .70 : 1;
+    const crouch=seated ? .30 : sleeping ? .70 : 1;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=shellRestY-(seated ? .20 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
+    shell.position.y=shellRestY-(seated ? .26 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
     for(const {node,restY,direction} of legs){
       const step=swing*direction;
-      node.rotation.x=step;
+      node.rotation.x=seated ? .22 : step;
       node.scale.y=crouch;
       node.position.y=restY*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
     }
