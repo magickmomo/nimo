@@ -4,6 +4,8 @@ import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-sty
 import {disposeThreeShop, orderShop} from "./three-shop";
 import {makeNimoSleep} from "./three-nimo-sleep";
 import {loadMiningHelmet} from "./three-mining-helmet";
+import {BENCH_ROTATION} from "./three-garden-placement";
+import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
 const ASSET="/models/world-005/nimo.glb?v=mining-helmet";
 const FRONT=Math.PI/4-.16;
@@ -23,8 +25,8 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     throw new Error("Incomplete Nimo model");
   }
   // Diagonal legs alternate so he walks on four little feet.
-  const legs=[{node:frontLeft,direction:1},{node:frontRight,direction:-1},
-    {node:hindLeft,direction:-1},{node:hindRight,direction:1}]
+  const legs=[{node:frontLeft,direction:1,seat:NIMO_SEATED_LEGS.front},{node:frontRight,direction:-1,seat:NIMO_SEATED_LEGS.front},
+    {node:hindLeft,direction:-1,seat:NIMO_SEATED_LEGS.hind},{node:hindRight,direction:1,seat:NIMO_SEATED_LEGS.hind}]
     .map(leg=>({...leg,restY:leg.node.position.y}));
   const shellRestY=shell.position.y;
   // Cosmetic gear should never change the base character's ground pivot.
@@ -77,12 +79,18 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
     const swing=still||sleeping?0:stride;
-    const crouch=seated ? .30 : sleeping ? .70 : 1;
+    const crouch=sleeping ? .70 : 1;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
     shell.position.y=shellRestY-(seated ? .26 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
-    for(const {node,restY,direction} of legs){
+    for(const {node,restY,direction,seat} of legs){
+      if(seated){
+        node.rotation.x=seat.pitch;
+        node.scale.y=seat.length;
+        node.position.y=seat.hipHeight;
+        continue;
+      }
       const step=swing*direction;
-      node.rotation.x=seated ? .22 : step;
+      node.rotation.x=step;
       node.scale.y=crouch;
       node.position.y=restY*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
     }
@@ -101,7 +109,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       object.position.set(x,seatHeight,z);
       // A slight turn into the direction of travel keeps the face readable
       // from the fixed isometric camera, even at the normal overview zoom.
-      pivot.rotation.y=FRONT+(walking?heading*.51:0);
+      pivot.rotation.y=seated?BENCH_ROTATION:FRONT+(walking?heading*.51:0);
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);
