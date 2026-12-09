@@ -45,6 +45,7 @@ export function objectOptions(data:Snapshot,object:WorldObject){
         "Can try · no seeds in the bag":null)),inspect];
       return [inspect];
     }
+    case "terminal":return [title("Write a code draft",place??(!data.terminal?.enabled?"Private writer not connected":data.terminal.savedToday?"Already saved a draft today":data.terminal.usedToday?"Can try again tomorrow":null)),inspect];
     case "garden_nook":return [title("Rest",place),inspect];
     case "oracle":return [title("Ask the Oracle",position&&withinOracleInteractionArea(position)?
       "Subject to Oracle availability":"Needs to come closer"),inspect];

@@ -232,7 +232,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const cached=age>=0&&age<11*60_000&&recent?.snapshot.environmentMemory?recent.snapshot:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true");
+        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER);
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));

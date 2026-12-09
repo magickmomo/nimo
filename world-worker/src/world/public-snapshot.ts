@@ -15,16 +15,21 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false):Promise<Record<string,unknown>> {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false):Promise<Record<string,unknown>> {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
   delete world.state.lastSocialInvitationDay;
+  const savedTerminalToday=world.state.lastTerminalDraftDay===new Date().toISOString().slice(0,10);
+  const usedTerminalToday=world.state.lastTerminalAttemptDay===new Date().toISOString().slice(0,10);
+  delete world.state.lastTerminalDraftDay;
+  delete world.state.lastTerminalAttemptDay;
   delete world.state.saleQuote;
   delete world.state.actionSequence;
   delete world.state.lastActionPlan;
   delete world.state.actionQueueStats;
   return {
     ...(markerEnabled?{discoveryMarker:visibleMarker(await readMarker(db))}:{}),
+    terminal:{enabled:terminalEnabled,savedToday:savedTerminalToday,usedToday:usedTerminalToday},
     world,events:await publicEvents(db),position:await getPosition(db),
     galleryWall:await galleryWallSnapshot(db),
     gardenMilestone:cached ? cached.gardenMilestone??null : await readGardenMilestone(db),

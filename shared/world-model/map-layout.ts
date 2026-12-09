@@ -1,6 +1,6 @@
 export type Point = { x: number; y: number };
 export type Direction = "north" | "south" | "east" | "west";
-export type SceneryKind = "tree" | "rock" | "shrub" | "machine" | "well" | "store" | "plot" | "oracle" | "garden_nook" | "gallery_wall";
+export type SceneryKind = "tree" | "rock" | "shrub" | "machine" | "well" | "store" | "plot" | "oracle" | "garden_nook" | "gallery_wall" | "terminal";
 export type WorldObject = Point & { id: string; kind: SceneryKind };
 
 export type ObjectFootprint = { width: number; height: number };

@@ -109,3 +109,31 @@ export function makeGardenBench() {
     mesh(new SphereGeometry(.024,8,6),0x6e654e,x,.493+i*.154,-.220-i*.02);
   return model;
 }
+
+/** A one-tile desk with a cream CRT, a glowing prompt and a little keyboard. */
+export function makeGardenTerminal() {
+  const model=prop("Terminal desk",.46,.34);
+  const {box}=model;
+  const dark=0x6f4a36,wood=0xad7953,top=0xc69666,cream=0xd5c49f;
+  for(const x of [-.35,.35])for(const z of [-.22,.22]){
+    box(dark,x,.215,z,.075,.43,.075);
+    box(wood,x,.043,z,.093,.075,.09);
+  }
+  box(wood,0,.426,0,.82,.085,.54);
+  for(let i=0;i<3;i++)box(i===1?0xd3a576:top,0,.486,-.18+i*.18,.92,.056,.176);
+  box(dark,.125,.548,-.065,.28,.06,.24);
+  box(cream,.125,.724,-.072,.39,.314,.24);
+  box(0xb3a483,.125,.724,.052,.342,.267,.022);
+  const face=box(0x264f3d,.125,.734,.067,.268,.194,.016);
+  face.material.emissive.setHex(0x285b3f);
+  face.material.emissiveIntensity=.48;
+  const markA=box(0xb9e7a3,.057,.752,.078,.044,.009,.007);
+  const markB=box(0xb9e7a3,.057,.723,.078,.044,.009,.007);
+  markA.rotation.z=-.65;markB.rotation.z=.65;
+  box(0xb9e7a3,.125,.702,.078,.052,.009,.007);
+  box(0xc6b897,-.055,.535,.172,.35,.038,.144);
+  for(let i=0;i<5;i++)for(const j of [0,1])
+    box(0xeee0c1,-.184+i*.062,.559,.144+j*.051,.046,.012,.032);
+  box(0x8b9b70,.269,.635,.068,.024,.014,.008);
+  return model;
+}

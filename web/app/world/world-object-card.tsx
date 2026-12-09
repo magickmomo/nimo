@@ -12,7 +12,7 @@ import "./world-object-card.css";
 
 export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibition";
 const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
-  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",oracle:"Oracle"};
+  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",terminal:"Terminal",oracle:"Oracle"};
 
 export default function WorldObjectCard({data,selection,onView,onClose}:{
   data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;

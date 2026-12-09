@@ -17,7 +17,13 @@ database_id = "adf7b04a-0a03-40b7-8389-b02d7339a31f"
 binding = "ARCHIVES"
 bucket_name = "nimo-daily-archives"
 
+# Secret lives only in this un-routed service. The garden sends source, not credentials.
+[[services]]
+binding = "WORKSHOP_WRITER"
+service = "nimo-workshop-test"
+
 [vars]
+TERMINAL_ENABLED = "true"
 OPENAI_MODEL = "gpt-6-luna"
 ACTION_SEQUENCES = "true"
 FAST_ACTION_QUEUE = "true"

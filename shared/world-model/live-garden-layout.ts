@@ -1,5 +1,6 @@
 import type { GardenLayout } from "./map-layout";
 import {GALLERY_WALL} from "./gallery-wall";
+import {TERMINAL} from "./terminal";
 
 // Current garden. Keep these IDs and coordinates stable for existing saves.
 export const LIVE_GARDEN_LAYOUT = {
@@ -18,6 +19,7 @@ export const LIVE_GARDEN_LAYOUT = {
     {id:"plot_003",x:12,y:10,kind:"plot"},
     {id:"garden_nook_001",x:5,y:12,kind:"garden_nook"}, // displayed (6,13); bench and light planting
     GALLERY_WALL,
+    TERMINAL,
     // Monument is visually anchored here and occupies four collision tiles.
     {id:"oracle_001",x:1,y:13,kind:"oracle"},
   ],

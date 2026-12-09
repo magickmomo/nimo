@@ -6,7 +6,8 @@ import {fitMapView, isometricCamera, type MapProjection} from "./three-world-pro
 import {DEFAULT_SUN_ELEVATION,makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
 import {illustrateGardenProp,makeGardenToneRamp} from "./three-illustrated-style";
 import {makeFruitTree} from "./three-tree";
-import {makeGardenWell,makeGardenBench} from "./three-garden-props";
+import {TERMINAL_ID} from "../../../shared/world-model/terminal";
+import {makeGardenWell,makeGardenBench,makeGardenTerminal} from "./three-garden-props";
 import {makeGardenOracle} from "./three-oracle";
 import {makeGardenRock,makeGardenVending} from "./three-rock-and-vending";
 import {WORLD_OBJECTS} from "../../lib/world-map";
@@ -91,7 +92,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   let lastWindFrame=0;
   const toneRamp=makeGardenToneRamp();
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
-  const well=makeGardenWell(),bench=makeGardenBench();
+  const well=makeGardenWell(),bench=makeGardenBench(),terminal=makeGardenTerminal();
   bench.object.rotation.y=BENCH_ROTATION;
   const shopAnchor=WORLD_OBJECTS.find(o=>o.id===SHOP_ID);
   const vendingAnchor=WORLD_OBJECTS.find(o=>o.id===VENDING_ID);
@@ -100,7 +101,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     : Math.PI/2;
   const oracle=makeGardenOracle(shopHeading),vending=makeGardenVending(shopHeading);
   const rocks=WORLD_OBJECTS.filter(o=>o.kind==="rock").map(o=>[o.id,makeGardenRock(o.id)] as const);
-  const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
+  const furnishings=new Map<string,Furnishing>([[WELL_ID,well],[BENCH_ID,bench],[TERMINAL_ID,terminal],[ORACLE_ID,oracle],[VENDING_ID,vending],...rocks]);
   furnishings.forEach(({object})=>{illustrateGardenProp(object,toneRamp);tagSolidShadowCasters(object);object.visible=false;scene.add(object);});
   const shopFooting=makeShopFooting();
   shopFooting.object.visible=false;
