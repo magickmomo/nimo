@@ -100,7 +100,14 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="SELL_QUANTITY_REQUEST"));
+  const model = env.OPENAI_MODEL || "gpt-6-luna";
+  const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
+  const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
+  // A rejected model response is diagnostic, not a new world experience.
+  // Keep the same four slots and stop consecutive errors evicting outcomes.
+  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&
+    e.action!=="SELL_QUANTITY_REQUEST"&&!(structuredThinking&&e.kind==="system"&&
+      e.action==="ERROR"&&e.content.startsWith("Decision failed:"))));
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.
   const priorReason=state.intentionProgress?.lastTransition?.reason;
@@ -109,10 +116,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const visitorInstructions = pendingMessage
     ? `A visitor is speaking to you now. Use top-level action REPLY with toolCall:null and make monologue the actual answer to the question below, not a promise to answer later. Your normal movement tools are temporarily unavailable during a REPLY, but they return on your next autonomous turn. If you choose to accept an actionable request, store what you intend to do in replyIntent; do not claim you already did it. Question: ${JSON.stringify(pendingMessage.content)}`
     : "";
-  const model = env.OPENAI_MODEL || "gpt-6-luna";
-  const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
-  const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
   const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
@@ -192,7 +196,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
     : "";
   const messages = [
-    {role:"system",content:system+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nIf you choose THINK, record a short assessment and optional advisory next step. Cite only verified outcomes in recentExperiences or use an empty list." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
+    {role:"system",content:system+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -205,7 +209,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields:{text:textField}),intentDisposition:disposition}))];
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields(eligibleThoughtEvidence):{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
