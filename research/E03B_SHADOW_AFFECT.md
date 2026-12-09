@@ -1,0 +1,5 @@
+# E03B — shadow affect
+Observation only. Apply world-worker/affect-shadow-migration.sql to an approved target, then set AFFECT_SHADOW=true. Defaults off. No prompt, policy, tool, model, reward or existing emotion changes.
+One bounded latest-row read and one insert per completed turn; no extra LLM calls. Inspect private Worker logs NIMO_AFFECT_SHADOW or query SELECT * FROM affect_shadow ORDER BY id DESC LIMIT 100. No public exposure.
+Appraisals use verified observable effects and existing novelty milestones. Missing evidence, pending actions and failed tools are not classified as unpleasant; state decays only. Surprise and friction are unmeasured (zero placeholder), not real measurements. Async discovery signals are attributed to the receiving turn, not its selected action. The first pilot is partial: routine actions with no structured effect may be unappraised.
+Compare trajectories by action and evidence, coverage, saturation and recovery. No live deployment or paid replay without approval.
