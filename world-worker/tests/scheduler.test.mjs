@@ -33,7 +33,7 @@ test("journey arrival must not shorten an already persisted completion-based dea
   assert.ok(started + 30_000 <= arrived, "start-based cooldown has expired");
   assert.ok(arrived < persistedNextTick, "completion-based cooldown has not expired");
 
-  const arrivalSection = worker.split("const journey = await advanceJourney(env.DB, now, true);")[1]
+  const arrivalSection = worker.split("const journey = await advanceJourney(env.DB, now, !benchWalk);")[1]
     .split("if (!experiment && Date.parse(world.next_tick) > now.getTime())")[0];
   assert.doesNotMatch(arrivalSection, /UPDATE world SET next_tick/);
   assert.doesNotMatch(arrivalSection, /lastDecision \+ DECISION_INTERVAL_MS/);
@@ -50,9 +50,9 @@ test("tracked production Wrangler config preserves the every-minute schedule",()
   assert.match(pkg.scripts.deploy,/check-wrangler-config\.mjs/);
 });
 
-test("production uses full perception and instant travel independently of experiment mode",()=>{
+test("ordinary model-selected travel stays instant; only the scripted exhaustion walk is timed",()=>{
   assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
-  assert.match(worker,/advanceJourney\(env\.DB, now, true\)/);
+  assert.match(worker,/advanceJourney\(env\.DB, now, !benchWalk\)/);
   assert.match(actionSource,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*const arrival=await advanceJourney\(env\.DB,new Date\(\),true\)/);
   assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\)/);
 });

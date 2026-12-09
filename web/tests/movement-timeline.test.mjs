@@ -4,7 +4,7 @@ import {test} from "node:test";
 import ts from "typescript";
 
 const source=readFileSync(new URL("../lib/movement-timeline.ts",import.meta.url),"utf8");
-const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const js=ts.transpileModule(source.replace('import {objectById,type Point} from "./world-map";','const objectById=()=>({x:5,y:12}); type Point={x:number;y:number};'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {movementFrame,eligibleJourneyReplay}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const start="2026-11-22T10:00:00.000Z",t=Date.parse(start),p={x:4,y:4};
 const trip={status:"travelling",path:[p,{x:5,y:4}],stepIndex:0,stepMs:1500,startedAt:start,pausedAt:null};
@@ -71,6 +71,14 @@ test("rest appears near bench and expires on the same timeline",()=>{
  assert.equal(movementFrame({position:near,now:t+100,lastRestedAt:restTime}).seated,true);
  assert.equal(movementFrame({position:near,now:t+60000,lastRestedAt:restTime}).seated,false);
  assert.equal(movementFrame({position:p,now:t+100,lastRestedAt:restTime}).seated,false);
+});
+test("budget rest stays seated past the pose timer and through scheduled sleep",()=>{
+ const near={x:4,y:12};
+ const view={position:near,now:t+3600000,budgetBenchRest:true,lastRestedAt:start};
+ assert.equal(movementFrame(view).seated,true);
+ assert.equal(movementFrame({...view,sleeping:true}).seated,true);
+ assert.equal(movementFrame({...view,position:p}).seated,false);
+ assert.equal(movementFrame({...view,budgetBenchRest:false}).seated,false);
 });
 test("late travelling snapshots advance the clock before checking if a timer is needed",()=>{
  const renderer=readFileSync(new URL("../app/world/isometric-world.tsx",import.meta.url),"utf8");
