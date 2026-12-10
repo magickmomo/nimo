@@ -29,3 +29,25 @@ export function updateAffect(previous:AffectState, now:number, event?:Appraisal)
   for (const axis of axes) affect[axis]=clamp(affect[axis]+delta[axis]);
   return {...previous,tick:previous.tick+1,updatedAt:now,affect,appraisals:{...event},momentum:{monotonyStreak,strain:nextStrain}};
 }
+
+// Missing dimensions contribute no impulse, rather than pretending to be measured zero.
+// Complete appraisals use the exact legacy equations.
+export function updatePartialAffect(previous:AffectState,now:number,event?:{[K in keyof Appraisal]:number|null}):AffectState {
+  if(!event||Object.values(event).every(v=>v===null))return updateAffect(previous,now);
+  for(const v of Object.values(event))if(v!==null&&(!Number.isFinite(v)||v<0||v>1))throw Error("Invalid appraisal");
+  if(Object.values(event).every(v=>v!==null))return updateAffect(previous,now,event as Appraisal);
+  const decayed=updateAffect(previous,now);
+  const {agency,novelty,friction,surprise}=event;
+  const monotonyStreak=novelty===null?previous.momentum.monotonyStreak:novelty<0.15?Math.min(20,previous.momentum.monotonyStreak+1):0;
+  const strain=agency!==null&&friction!==null?clamp(decayed.momentum.strain+0.15*friction*(1-agency)-0.1*agency*(1-friction),0,1):decayed.momentum.strain;
+  const mono=novelty===null?0:0.004*monotonyStreak;
+  const a=agency===null?0:agency-0.5;
+  const f=friction??0;
+  const delta:PAD={pleasure:0.12*a-0.07*f-(agency!==null&&friction!==null?0.06*strain:0)-mono,arousal:0.10*(surprise??0)+(novelty===null?0:0.10*(novelty-0.5))+0.05*f-mono,dominance:0.13*a-0.10*f};
+  const affect={...decayed.affect};
+  for(const axis of axes)affect[axis]=clamp(affect[axis]+delta[axis]);
+  // Legacy appraisals field represents last observed values; raw nullable scores are retained in the replay audit.
+  const appraisals={...previous.appraisals};
+  for(const key of ["agency","novelty","friction","surprise"] as const)if(event[key]!==null)appraisals[key]=event[key]!;
+  return {...decayed,tick:previous.tick+1,affect,appraisals,momentum:{monotonyStreak,strain}};
+}
