@@ -51,3 +51,29 @@ export function updatePartialAffect(previous:AffectState,now:number,event?:{[K i
   for(const key of ["agency","novelty","friction","surprise"] as const)if(event[key]!==null)appraisals[key]=event[key]!;
   return {...decayed,tick:previous.tick+1,affect,appraisals,momentum:{monotonyStreak,strain}};
 }
+
+// E03D: goal progress and achievement are separate from immediate control.
+// The legacy control arm remains unchanged. Unknown is not zero.
+export type ExtendedAppraisal={ [K in keyof Appraisal]:number|null } & {progress:number|null;achievement:number|null};
+export function updateExperientialAffect(previous:AffectState,now:number,event?:ExtendedAppraisal):AffectState{
+ const decayed=updateAffect(previous,now);
+ if(!event||Object.values(event).every(v=>v===null))return decayed;
+ for(const v of Object.values(event))if(v!==null&&(!Number.isFinite(v)||v<0||v>1))throw Error("Invalid appraisal");
+ const {agency,novelty,friction,surprise,progress,achievement}=event;
+ const productive=(progress!==null&&progress>=0.1)||(achievement!==null&&achievement>=0.1);
+ const monotonyStreak=productive?0:novelty!==null&&progress!==null&&achievement!==null?(novelty<0.15&&progress<0.1&&achievement<0.1?Math.min(20,previous.momentum.monotonyStreak+1):0):previous.momentum.monotonyStreak;
+ const mono=!productive&&novelty!==null&&novelty<0.15&&progress!==null&&achievement!==null?0.004*monotonyStreak:0;
+ const strain=agency!==null&&friction!==null?clamp(decayed.momentum.strain+0.15*friction*(1-agency)-0.1*agency*(1-friction),0,1):decayed.momentum.strain;
+ const a=agency===null?0:agency-0.5,f=friction??0,p=progress??0,h=achievement??0;
+ const n=novelty===null?0:novelty-0.5;
+ const delta:PAD={
+  pleasure:0.06*a+0.06*p+0.12*h-0.07*f-(agency!==null&&friction!==null?0.06*strain:0)-mono,
+  arousal:0.10*(surprise??0)+0.10*(productive?Math.max(0,n):n)+0.03*p+0.04*h+0.05*f-mono,
+  dominance:0.13*a+0.03*p+0.04*h-0.10*f
+ };
+ const affect={...decayed.affect};
+ for(const axis of axes)affect[axis]=clamp(affect[axis]+delta[axis]);
+ const appraisals={...previous.appraisals};
+ for(const key of ["agency","novelty","friction","surprise"] as const)if(event[key]!==null)appraisals[key]=event[key]!;
+ return {...decayed,tick:previous.tick+1,affect,appraisals,momentum:{monotonyStreak,strain}};
+}
