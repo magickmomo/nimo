@@ -3,6 +3,7 @@ import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
 import {disposeThreeShop, orderShop} from "./three-shop";
 import {makeNimoSleep} from "./three-nimo-sleep";
+import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
@@ -51,7 +52,8 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   oracleGlow.scale.set(1.55,1.1,1);
   oracleGlow.visible=false;
   const sleep=makeNimoSleep(shell,[leftEye,rightEye]);
-  object.add(shadow,oracleGlow,sleep.object);
+  const thought=makeNimoThought();
+  object.add(shadow,oracleGlow,sleep.object,thought.object);
   object.visible=false;
   let walking=false,sleeping=false,seated=false,wearsHelmet=false,helmetLoading=false,disposed=false;
   let mintHelmet:Group|undefined;
@@ -74,7 +76,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     }).catch(()=>{/* The built-in helmet stays visible if the download fails. */});
   };
 
-  let stride=0,bob=0;
+  let stride=0,bob=0,lastHeading=FRONT;
 
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
@@ -98,18 +100,18 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false){
       walking=mode==="walk";
       seated=mode==="bench-rest"||mode==="bench-sleep";
       sleeping=mode==="sleep"||mode==="bench-sleep";
-      sleep.setMode(seated||sleeping,sleeping);
+      sleep.setMode(sleeping);
+      thought.setMode(thinking&&!sleeping&&!walking,seated,wearsHelmet);
       shadow.visible=!seated;
       stride=gait*.72*Math.PI/180; // Keep the steps compact with the narrower stance.
       bob=lift*.017;
       object.position.set(x,seatHeight,z);
-      // A slight turn into the direction of travel keeps the face readable
-      // from the fixed isometric camera, even at the normal overview zoom.
-      pivot.rotation.y=seated?BENCH_ROTATION:FRONT+(walking?heading*.51:0);
+      if(heading!==undefined&&Number.isFinite(heading))lastHeading=heading;
+      pivot.rotation.y=seated?BENCH_ROTATION:lastHeading;
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);
@@ -119,6 +121,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     dispose(){
       disposed=true;
       sleep.dispose();
+      thought.dispose();
       disposeThreeShop(pivot);
       shadow.geometry.dispose();
       shadow.material.dispose();
