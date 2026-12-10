@@ -1,5 +1,5 @@
 import { JourneyError } from "./navigation";
-import { shortestPath, visibleTiles, displayPoint, WORLD_SIZE, inBounds, isWalkable, type Point } from "../../shared/world-model/world-map";
+import { shortestPath, visibleTiles, displayPoint, WORLD_SIZE, inBounds, isWalkable, crossesBench, type Point } from "../../shared/world-model/world-map";
 import { completedStepIndex, resumeStartTime } from "./journey-clock";
 import { sightInsertSql } from "./sight-sql";
 
@@ -75,8 +75,23 @@ export async function beginJourney(db: D1Database, from: Point, to: Point, now =
 export async function advanceJourney(db: D1Database, now = new Date(), instant = false):
   Promise<{status:"idle"|"travelling"|"paused"|"completed";position?:Point;route?:Point[];arrivalEventId?:number}> {
   const row = await journeyRow(db);
-  if (row.status !== "travelling") return {status:row.status};
+  if(row.status==="idle")return {status:"idle"};
   const route = parsePath(row.path);
+  // A route persisted before the bench footprint changed may cross its
+  // second tile. Cancel that route before applying any further waypoints.
+  if(crossesBench(route.slice(row.step_index))){
+    const [cancelled]=await db.batch([
+      db.prepare(`UPDATE world_journey
+        SET status='idle',path='[]',step_index=0,started_at=NULL,paused_at=NULL
+        WHERE id=1 AND status=? AND step_index=? AND started_at IS ? AND path=?`)
+        .bind(row.status,row.step_index,row.started_at,row.path),
+      db.prepare(`UPDATE action_trace SET status='failed',result='Bench now blocks route',
+        finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE changes()=1 AND id=(SELECT MAX(id) FROM action_trace WHERE kind='travel' AND status='running')`),
+    ]);
+    return {status:cancelled.meta.changes===1?"idle":row.status};
+  }
+  if(row.status==="paused")return {status:"paused"};
   const start = Date.parse(row.started_at || "");
   if (!Number.isFinite(start) || route.length < 2) throw new Error("Invalid active journey");
   const targetIndex = instant ? route.length-1 : completedStepIndex(start,now.getTime(),row.step_ms,route.length,row.step_index);

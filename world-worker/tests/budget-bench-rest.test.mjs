@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
-const {tick}=await loadWorldWorker();
+const {tick,advanceJourney}=await loadWorldWorker();
 const now="2026-12-09T14:00:00Z";
 function setup(t,charge,position){
   t.mock.timers.enable({apis:["Date"],now:new Date(now)});
@@ -40,7 +40,8 @@ test("exhaustion scripts one timed walk and invokes ordinary Rest, without a mod
   t.mock.timers.tick(moving.step_ms*(path.length-2));
   await f.run();
   const position=f.sqlite.prepare("SELECT x,y FROM world_position WHERE id=1").get();
-  assert.equal(Math.abs(position.x-5)+Math.abs(position.y-12),1);
+  assert.ok([11,12].some(y=>Math.abs(position.x-5)+Math.abs(position.y-y)===1));
+  assert.ok(!(position.x===5&&[11,12].includes(position.y)));
   assert.equal(f.journey().status,"idle");
   assert.equal(f.rests()[0]?.content,"RESTED: Sat quietly on the garden nook bench.");
   const seated=JSON.parse(f.world().state);
@@ -100,4 +101,26 @@ test("an expired budget pause from an older Worker does not create a morning res
   assert.equal(f.journey().status,"idle");
   assert.equal(f.rests().length,0);
   assert.equal(f.calls(),1);
+});
+
+
+test("an old route through the second bench tile is cancelled before entering",async t=>{
+ const f=setup(t,0,{x:4,y:11});
+ f.sqlite.prepare("UPDATE world_journey SET status='travelling',path=?,step_index=0,started_at=? WHERE id=1")
+  .run(JSON.stringify([{x:4,y:11},{x:5,y:11},{x:6,y:11}]),"2026-12-09T13:58:00Z");
+ const {sqliteAdapter}=await import("../scripts/isolated-world.mjs");
+ const r=await advanceJourney(sqliteAdapter(f.sqlite),new Date(now),true);
+ assert.equal(r.status,"idle");
+ const position=f.sqlite.prepare("SELECT x,y FROM world_position WHERE id=1").get();
+ assert.deepEqual({...position},{x:4,y:11});
+});
+
+test("an existing position under the bench is recovered onto adjacent grass before normal Rest",async t=>{
+ const f=setup(t,250000,{x:5,y:11});
+ await f.run();
+ await f.run();
+ const position=f.sqlite.prepare("SELECT x,y FROM world_position WHERE id=1").get();
+ assert.deepEqual({...position},{x:6,y:11});
+ assert.equal(f.rests().length,1);
+ assert.equal(f.calls(),0);
 });

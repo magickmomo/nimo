@@ -51,21 +51,26 @@ export function createGardenMap(layout: GardenLayout) {
   const WORLD_OBJECTS = layout.objects.map(o => ({ ...o }));
   const objectsById = new Map<string, WorldObject>();
   const occupied = new Map<string, WorldObject>();
+  const occupiedTiles = new Map<string, Point[]>();
   const tileKey = (p: Point) => `${p.x},${p.y}`;
   for (const object of WORLD_OBJECTS) {
     if (!object.id || objectsById.has(object.id)) throw new Error("Missing or duplicate garden object ID");
     objectsById.set(object.id, object);
-    const { width, height } = layout.footprints?.[object.id] ?? { width: 1, height: 1 };
+    const {width=1,height=1,offsetX=0,offsetY=0}=layout.footprints?.[object.id]??{};
+    const origin={x:object.x+offsetX,y:object.y+offsetY};
     if (![width, height].every(n => Number.isSafeInteger(n) && n > 0) ||
-        !inBounds(object) || !inBounds({ x: object.x + width - 1, y: object.y + height - 1 })) {
+        !inBounds(object) || !inBounds(origin) || !inBounds({x:origin.x+width-1,y:origin.y+height-1})) {
       throw new Error(`Invalid footprint: ${object.id}`);
     }
-    for (let y = object.y; y < object.y + height; y++)
-      for (let x = object.x; x < object.x + width; x++) {
+    const footprint:Point[]=[];
+    for(let y=origin.y;y<origin.y+height;y++)
+      for(let x=origin.x;x<origin.x+width;x++) {
         const key = tileKey({ x, y });
         if (occupied.has(key)) throw new Error(`Overlapping garden objects at ${key}`);
         occupied.set(key, object);
+        footprint.push({x,y});
       }
+    occupiedTiles.set(object.id,footprint);
   }
   for (const id of Object.keys(layout.footprints ?? {}))
     if (!objectsById.has(id)) throw new Error(`Footprint for unknown object: ${id}`);
@@ -75,14 +80,9 @@ export function createGardenMap(layout: GardenLayout) {
   const radius = layout.oracle?.interactionRadius ?? 0;
   if (layout.oracle && (oracle?.kind !== "oracle" || !Number.isFinite(radius) || radius <= 0))
     throw new Error("Invalid garden Oracle configuration");
-  const oracleFootprint = oracle && layout.footprints?.[oracle.id];
-  const oracleWidth = oracleFootprint?.width ?? 1;
-  const oracleHeight = oracleFootprint?.height ?? 1;
   function distanceToOracleFootprint(position: Point): number {
     if (!oracle) return Infinity;
-    const dx = Math.max(oracle.x - position.x, 0, position.x - (oracle.x + oracleWidth - 1));
-    const dy = Math.max(oracle.y - position.y, 0, position.y - (oracle.y + oracleHeight - 1));
-    return dx + dy;
+    return distanceToObject(position,oracle.id);
   }
   function withinOracleInteractionArea(position: Point): boolean {
     const distance = distanceToOracleFootprint(position);
@@ -100,6 +100,10 @@ export function createGardenMap(layout: GardenLayout) {
   function isWalkable(p: Point) {
     return inBounds(p) && !objectAt(p);
   }
+  function distanceToObject(position:Point,id:string){
+    return Math.min(Infinity,...(occupiedTiles.get(id)??[]).map(p=>Math.abs(p.x-position.x)+Math.abs(p.y-position.y)));
+  }
+  function isBesideObject(position:Point,id:string){return isWalkable(position)&&distanceToObject(position,id)===1;}
   function visibleTiles(position: Point, radius = PERCEPTION_RADIUS): Point[] {
     const tiles: Point[] = [];
     for (let y = Math.max(0,position.y-radius); y <= Math.min(WORLD_SIZE-1,position.y+radius); y++)
@@ -113,7 +117,7 @@ export function createGardenMap(layout: GardenLayout) {
       Math.abs(o.x-position.x) <= radius &&
       Math.abs(o.y-position.y) <= radius
     ).map(o => ({ id:o.id, type:o.kind, x:o.x, y:o.y,
-      distance: Math.abs(o.x-position.x)+Math.abs(o.y-position.y) }));
+      distance: o.kind==="garden_nook"?distanceToObject(position,o.id):Math.abs(o.x-position.x)+Math.abs(o.y-position.y) }));
     const directions = (["north","south","east","west"] as const).map(direction => {
       const to = destination(position,direction);
       const obstacle = objectAt(to);
@@ -180,6 +184,6 @@ export function createGardenMap(layout: GardenLayout) {
 
   return {
     objects: WORLD_OBJECTS as readonly WorldObject[], inBounds, objectById, objectAt, isWalkable,
-    visibleTiles, perceive, shortestPath, modelPerception, distanceToOracleFootprint, withinOracleInteractionArea,
+    visibleTiles, perceive, shortestPath, modelPerception, distanceToOracleFootprint, withinOracleInteractionArea,isBesideObject,
   };
 }

@@ -14,5 +14,17 @@ export const PERCEPTION_RADIUS = LIVE_GARDEN_LAYOUT.perceptionRadius;
 export const ORACLE_INTERACTION_RADIUS = LIVE_GARDEN_LAYOUT.oracle.interactionRadius;
 export const {
   inBounds, objectById, objectAt, isWalkable, visibleTiles, perceive, shortestPath, modelPerception,
-  distanceToOracleFootprint, withinOracleInteractionArea,
+  distanceToOracleFootprint, withinOracleInteractionArea,isBesideObject,
 } = map;
+
+
+// A position from before the bench acquired its second collision tile may
+// still be inside it. The nearest tile on its front is safe to stand on.
+export function clearBenchOverlap(position:Point):Point {
+  if(objectAt(position)?.kind!=="garden_nook")return position;
+  const front={x:position.x+1,y:position.y};
+  return isWalkable(front)?front:position;
+}
+export function crossesBench(path:readonly Point[]):boolean {
+  return path.some(p=>objectAt(p)?.kind==="garden_nook");
+}
