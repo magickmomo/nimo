@@ -54,3 +54,5 @@ jobs:
         run: rm -f "$RUNNER_TEMP/affect-input.json"
 
 # Run 2: preserve evidence rejections without retrying individual model calls.
+
+# Run 3: six independent dimensions, productive repetition and achievement.
