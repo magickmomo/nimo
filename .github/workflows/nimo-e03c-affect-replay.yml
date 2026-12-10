@@ -52,3 +52,5 @@ jobs:
       - name: Delete temporary historical input
         if: always()
         run: rm -f "$RUNNER_TEMP/affect-input.json"
+
+# Run 2: preserve evidence rejections without retrying individual model calls.
