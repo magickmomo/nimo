@@ -45,3 +45,13 @@ test("dates use London time; keep recent days and reject stale, malformed or fut
   assert.equal(previousGardenVisit(String(now-5),now),now-5);
   for(const stale of [null,"no","0",String(now+5)])assert.equal(previousGardenVisit(stale,now),null);
 });
+
+test("a new public gallery display supersedes a finished drawing without surfacing private drafts",()=>{
+  const finished=event("SKETCH_FINISHED","finished","2026-12-07T17:00:00Z");
+  const first=event("GALLERY_ARTWORK_HUNG","Hung finished drawing #301 on the gallery wall.","2026-12-08T06:03:20Z");
+  const swap=event("GALLERY_ARTWORK_HUNG","","2026-12-08T06:03:53Z");
+  const privateDraft=event("CODE_DRAFT_CREATED","private draft","2026-12-08T10:00:00Z");
+  const latest=findGardenHighlight([swap,finished,privateDraft,first],now,Date.parse(first.created_at));
+  assert.deepEqual(latest,{text:"Nimo hung a drawing in the gallery.",at:Date.parse(swap.created_at),newSinceVisit:true});
+  assert.equal(highlightIsToday(latest.at,now),true);
+});

@@ -13,9 +13,9 @@ export async function readGardenMilestone(db:D1Database,now=Date.now()) {
              ELSE '' END
         WHEN action='SKETCH_FINISHED' THEN 'finished'
         ELSE '' END AS content
-      FROM events INDEXED BY events_garden_highlight
+      FROM events INDEXED BY events_garden_highlight_gallery
       WHERE kind='tool' AND (
-        action IN ('HARVEST_CROP_OK','PLANT_SEED_OK','FLOWER_SEED_PLANTED')
+        action IN ('HARVEST_CROP_OK','PLANT_SEED_OK','FLOWER_SEED_PLANTED','GALLERY_ARTWORK_HUNG')
         OR (action='SKETCH_FINISHED' AND content GLOB 'Finished drawing #[0-9]*')
       ) AND created_at BETWEEN ? AND ?
       ORDER BY created_at DESC LIMIT 1`)
