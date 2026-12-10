@@ -273,6 +273,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       if(nimo)nimo.object.visible=false;
       canvas.dataset.nimoPose="sprite";
       delete canvas.dataset.nimoHelmet;
+      delete canvas.dataset.nimoThought;
       shopFooting.object.visible=false;
       svg.querySelectorAll<SVGGElement>(":scope > [data-three-entity]").forEach((node,order)=>{
         const {threeEntity:id,threeX,threeZ,threeFruit:fruit}=node.dataset;
@@ -281,7 +282,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         if(nimo&&node.dataset.threeNimo){
           const mode=node.dataset.threeNimo;
           nimo.place(x,z,mode,Number(node.dataset.threeStride??0),Number(node.dataset.threeLift??0),
-            Number(node.dataset.threeHeading??0),node.dataset.threeNimoGlow==="true",node.dataset.threeNimoHelmet==="true",drawOrder);
+            node.dataset.threeHeading===undefined?undefined:Number(node.dataset.threeHeading),node.dataset.threeNimoGlow==="true",
+            node.dataset.threeNimoHelmet==="true",drawOrder,0,mode==="think");
+          canvas.dataset.nimoThought=String(mode==="think");
           canvas.dataset.nimoPose=mode;
           canvas.dataset.nimoHelmet=node.dataset.threeNimoHelmet==="true"?"worn":"off";
           return;
@@ -322,7 +325,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           const mode=seated.dataset.threeSeated==="bench-sleep"?"bench-sleep":"bench-rest";
           if(nimo){
             const helmet=seated.dataset.threeNimoHelmet==="true";
-            nimo.place(seat.x,seat.z,mode,0,0,0,false,helmet,drawOrder+1,.31);
+            const thinking=mode==="bench-rest"&&seated.dataset.threeNimoThinking==="true";
+            nimo.place(seat.x,seat.z,mode,0,0,undefined,false,helmet,drawOrder+1,.31,thinking);
+            canvas.dataset.nimoThought=String(thinking);
             canvas.dataset.nimoPose=mode;
             canvas.dataset.nimoHelmet=helmet?"worn":"off";
             return;

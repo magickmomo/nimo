@@ -1,5 +1,5 @@
 import {ALLOTMENT_CROPS,allotmentCropForSeed,allotmentGrowthMs,allotmentLabel,type AllotmentCrop,type AllotmentProduce,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
-import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
+import { isBesideObject, type Point } from "../../shared/world-model/world-map";
 import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
 import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
@@ -11,10 +11,7 @@ export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
 export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string})[];coins:number;capacity:number;inventoryUsed:number};
 export const adjacent=(a:Point,b:Point)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1;
-export const nearObject=(position:Point,id:string)=>{
-  const obj=WORLD_OBJECTS.find(o=>o.id===id);
-  return !!obj&&adjacent(position,obj);
-};
+export const nearObject=isBesideObject;
 export const plotStage = (plot:GardenPlot,now:number):"empty"|"dry"|"growing"|"ready"=>
  plot.planted_at===null?"empty":plot.watered_at===null?"dry":now-plot.watered_at>=allotmentGrowthMs(plot.crop??"turnip")?"ready":"growing";
 const started = (plot:GardenPlot,now:number)=>plotStage(plot,now)==="ready";

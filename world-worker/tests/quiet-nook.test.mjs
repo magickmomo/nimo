@@ -17,8 +17,18 @@ test("garden nook at (6,13) is a discoverable, non-walkable bench landmark",()=>
  const nook=world.WORLD_OBJECTS.find(o=>o.id==="garden_nook_001");
  assert.deepEqual({x:nook?.x,y:nook?.y,kind:nook?.kind},{x:5,y:12,kind:"garden_nook"});
  assert.equal(world.isWalkable(nook),false);
+ const northSeat={x:5,y:11};
+ assert.equal(world.objectAt(northSeat)?.id,nook.id);
+ assert.equal(world.isWalkable(northSeat),false);
+ assert.equal(world.shortestPath({x:4,y:11},northSeat),null);
+ const around=world.shortestPath({x:4,y:11},{x:6,y:11});
+ assert.ok(around.length>3);
+ assert.equal(world.crossesBench(around),false);
+ assert.equal(world.isBesideObject({x:6,y:11},nook.id),true);
+ assert.equal(world.isBesideObject(northSeat,nook.id),false);
+ assert.deepEqual(world.clearBenchOverlap(northSeat),{x:6,y:11});
  assert.match(world.inspectedDescription("garden_nook"),/bench/);
- for(const p of [{x:4,y:12},{x:6,y:12},{x:5,y:11},{x:5,y:13}])
+ for(const p of [{x:4,y:12},{x:6,y:12},{x:5,y:10},{x:5,y:13}])
   assert.equal(world.isWalkable(p),true,"The surrounding grass remains accessible");
 });
 test("rest is offered only at a cardinally adjacent tile and validated again by Worker",()=>{

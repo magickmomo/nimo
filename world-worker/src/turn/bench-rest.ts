@@ -2,7 +2,7 @@ import {modelPerception,WORLD_SIZE,type Point} from "../../../shared/world-model
 import {nearObject} from "../garden";
 import {beginJourney} from "../journeys";
 import {JourneyError,objectTravelDestination} from "../navigation";
-import {getPosition} from "../world/position";
+import {getWalkablePosition} from "../world/position";
 
 const NOOK="garden_nook_001";
 export const RESTED_EVENT="RESTED";
@@ -20,7 +20,7 @@ export function restAtGardenNook(position:Point) {
 }
 
 export async function continueBudgetBenchRest(db:D1Database,pause:BudgetPause,now:Date) {
-  const position=await getPosition(db);
+  const position=await getWalkablePosition(db);
   const pauseGuard=`WHERE id=1 AND json_extract(state,'$.budgetPause.status')='exhausted'
     AND json_extract(state,'$.budgetPause.retryAt')=?
     AND COALESCE(json_extract(state,'$.budgetPause.benchRest'),'pending')='pending'`;

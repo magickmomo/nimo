@@ -1,6 +1,4 @@
-import {objectById,type Point} from "./world-map";
-
-const nook=objectById("garden_nook_001");
+import {clearBenchOverlap,crossesBench,isBesideObject,type Point} from "./world-map";
 
 export type TimelineJourney={
   status:"idle"|"travelling"|"paused";
@@ -24,7 +22,7 @@ const validTime=(value:string|null|undefined):number|null=>{
 // Retaining the completed route lets the browser play that journey exactly
 // once when it learns about it. No extra D1 polling is necessary.
 export function eligibleJourneyReplay(journey:TimelineJourney|undefined,now:number):boolean {
-  if(!journey||journey.status!=="idle"||journey.path.length<2||journey.stepMs<=0)return false;
+  if(!journey||journey.status!=="idle"||journey.path.length<2||journey.stepMs<=0||crossesBench(journey.path))return false;
   const started=validTime(journey.startedAt);
   if(started===null)return false;
   const duration=(journey.path.length-1)*journey.stepMs;
@@ -43,11 +41,13 @@ export function movementFrame({
 }{
  const route=journey?.path??[];
  const started=validTime(journey?.startedAt);
- const valid=!!journey&&route.length>1&&journey.stepMs>0&&started!==null;
+ const valid=!!journey&&route.length>1&&journey.stepMs>0&&started!==null
+   &&!crossesBench(journey.status==="idle"?route:route.slice(journey.stepIndex));
  const replaying=!!(valid&&replay&&replay.journeyStart===journey?.startedAt
    &&journey?.status==="idle"&&now-replay.playbackStartedAt<(route.length-1)*journey.stepMs);
  let progress=0;
- let current=position;
+ const standing=clearBenchOverlap(position);
+ let current=standing;
  let walking=false;
  if(valid){
    const steps=route.length-1;
@@ -70,7 +70,7 @@ export function movementFrame({
  const legSwing=walking?Math.sin(phase)*16:0;
  const bodyBob=walking?(1-Math.cos(phase))*1.5:0;
  const restStarted=validTime(lastRestedAt);
- const byBench=!!nook&&Math.abs(position.x-nook.x)+Math.abs(position.y-nook.y)===1;
+ const byBench=isBesideObject(standing,"garden_nook_001");
  const voluntaryRest=!sleeping&&restStarted!==null&&now-restStarted>=0&&now-restStarted<REST_POSE_MS;
  const seated=byBench&&!walking&&!replaying&&journey?.status!=="travelling"&&journey?.status!=="paused"
    &&(budgetBenchRest||voluntaryRest);

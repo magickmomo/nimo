@@ -23,6 +23,9 @@ export const LIVE_GARDEN_LAYOUT = {
     // Monument is visually anchored here and occupies four collision tiles.
     {id:"oracle_001",x:1,y:13,kind:"oracle"},
   ],
-  footprints: { oracle_001: { width: 2, height: 2 } },
+  footprints: {
+    garden_nook_001: { width: 1, height: 2, offsetY: -1 },
+    oracle_001: { width: 2, height: 2 },
+  },
   oracle: { objectId: "oracle_001", interactionRadius: 2 },
 } as const satisfies GardenLayout;

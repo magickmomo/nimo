@@ -4,7 +4,12 @@ import {test} from "node:test";
 import ts from "typescript";
 
 const source=readFileSync(new URL("../lib/movement-timeline.ts",import.meta.url),"utf8");
-const js=ts.transpileModule(source.replace('import {objectById,type Point} from "./world-map";','const objectById=()=>({x:5,y:12}); type Point={x:number;y:number};'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const benchFixture=`type Point={x:number;y:number};
+const onBench=(p:Point)=>p.x===5&&(p.y===11||p.y===12);
+const crossesBench=(path:Point[])=>path.some(onBench);
+const clearBenchOverlap=(p:Point)=>onBench(p)?{x:6,y:p.y}:p;
+const isBesideObject=(p:Point)=>!onBench(p)&&[11,12].some(y=>Math.abs(p.x-5)+Math.abs(p.y-y)===1);`;
+const js=ts.transpileModule(source.replace('import {clearBenchOverlap,crossesBench,isBesideObject,type Point} from "./world-map";',benchFixture),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {movementFrame,eligibleJourneyReplay}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 const start="2026-11-22T10:00:00.000Z",t=Date.parse(start),p={x:4,y:4};
 const trip={status:"travelling",path:[p,{x:5,y:4}],stepIndex:0,stepMs:1500,startedAt:start,pausedAt:null};
@@ -105,4 +110,20 @@ test("walking CSS must not have a free-running animation and the worker retains 
  assert.match(renderer,/const focalPoint\s*=\s*project\(benchFocus\?[^\n]+:seated&&nook\?nook:current\)/);
  assert.match(renderer,/eligibleJourneyReplay\(journey,Date\.now\(\)\)/);
  assert.match(worker,/SET status='idle', paused_at=NULL/);
+});
+
+
+test("an old route cannot render Nimo walking or standing within the bench",()=>{
+ const oldWalk={...trip,path:[{x:4,y:11},{x:5,y:11},{x:6,y:11}]};
+ const frame=movementFrame({position:{x:5,y:11},journey:oldWalk,now:t+1800});
+ assert.equal(frame.walking,false);
+ assert.deepEqual(frame.position,{x:6,y:11});
+ assert.equal(frame.seated,false);
+ assert.equal(eligibleJourneyReplay({...oldWalk,status:"idle",stepIndex:2},t+3005),false);
+});
+test("standing on either side is separate from sitting via Rest",()=>{
+ for(const position of [{x:6,y:11},{x:4,y:12},{x:5,y:10}]){
+  assert.equal(movementFrame({position,now:t+100}).seated,false);
+  assert.equal(movementFrame({position,now:t+100,lastRestedAt:start}).seated,true);
+ }
 });

@@ -36,7 +36,7 @@ import { events, INTENTION_RATIONALE } from "../journal/events";
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
 import { decisionEnvironmentMemory } from "../world/environment-memory";
-import { getPosition } from "../world/position";
+import { getWalkablePosition } from "../world/position";
 import { getWorld, type WorldState } from "../world/read-world";
 import { autonomousEnabled, manualAutonomousEnabled } from "../world/world-control";
 import type { Env } from "../bindings";
@@ -124,7 +124,7 @@ export async function tick(env: Env, experiment = false) {
     decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
   ]);
   let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
-  const position = await getPosition(env.DB);
+  const position = await getWalkablePosition(env.DB);
   await recordSight(env.DB,position);
   await refreshWildflowers(env.DB,now.getTime());
   const wildflowers=await wildflowerSnapshot(env.DB);

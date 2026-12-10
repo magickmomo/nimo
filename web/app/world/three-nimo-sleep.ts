@@ -1,3 +1,4 @@
+import {nimoBlink} from "./nimo-animation";
 import {
   CanvasTexture,Group,Mesh,MeshBasicMaterial,QuadraticBezierCurve3,Sprite,SpriteMaterial,
   SRGBColorSpace,TubeGeometry,Vector3,type Object3D,
@@ -45,14 +46,15 @@ export function makeNimoSleep(shell:Object3D,eyeNodes:readonly Object3D[]){
   let startedAt:number|undefined;
   return {
     object:zGroup,
-    setMode(eyesClosed:boolean,sleeping:boolean){
+    setMode(sleeping:boolean){
       if(active!==sleeping)startedAt=undefined;
       active=sleeping;
-      for(const eye of eyeNodes)eye.visible=!eyesClosed;
-      lids.visible=eyesClosed;
       zGroup.visible=sleeping;
     },
     pose(time:number,still:boolean){
+      const closed=active||nimoBlink(time,still);
+      for(const eye of eyeNodes)eye.visible=!closed;
+      lids.visible=closed;
       if(!active)return;
       startedAt??=time;
       for(const [index,letter] of letters.entries()){
