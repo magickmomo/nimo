@@ -99,7 +99,10 @@ test("model failures cannot crowd verified outcomes out of the next THINK reques
     (12,'tool','Ate an amber fruit.','EAT_OK'),
     (13,'thought','What stands out?','OBSERVE');`);
   const add=sqlite.prepare("INSERT INTO events(kind,content,action) VALUES('system',?,'ERROR')");
-  for(let i=0;i<8;i++)add.run("Decision failed: Model decision failed (private draft option was offered)");
+  // The 10 Dec live checkpoint saw 27 such rejections in an hour.
+  // Model a worst case here: every one lands after the last verified outcome.
+  const rejectedDecisions=27;
+  for(let i=0;i<rejectedDecisions;i++)add.run("Decision failed: Model decision failed (private draft option was offered)");
   let payload,calls=0;
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     payload=JSON.parse(init.body);
@@ -115,7 +118,7 @@ test("model failures cannot crowd verified outcomes out of the next THINK reques
   assert.equal(calls,1);
   const saved=sqlite.prepare("SELECT thought_json FROM structured_thoughts").get();
   assert.deepEqual(JSON.parse(saved.thought_json).evidenceEventIds,[11]);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM events WHERE kind='system' AND action='ERROR'").get().n,8);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM events WHERE kind='system' AND action='ERROR'").get().n,rejectedDecisions);
   if(process.env.NIMO_THINK_PAYLOAD_SAMPLE){
     const {writeFileSync}=await import("node:fs");
     writeFileSync(process.env.NIMO_THINK_PAYLOAD_SAMPLE,JSON.stringify(payload));
