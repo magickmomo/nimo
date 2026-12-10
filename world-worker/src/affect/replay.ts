@@ -10,10 +10,13 @@ export async function replayAffect(events:ReplayEvent[],provider:AppraisalProvid
  for(const {baseline,...current} of events){
   const old=appraise(baseline);
   control=updateAffect(control,current.at,old?.scores);
-  const appraisal=await dynamicAppraise({current,history},provider);
+  let appraisal: Awaited<ReturnType<typeof dynamicAppraise>>=null;
+  let rejection:string|undefined;
+  try { appraisal=await dynamicAppraise({current,history},provider); }
+  catch(error){const message=error instanceof Error?error.message:String(error);if(!/^(Invalid appraisal|Invalid score:|Invalid evidence:|Invalid explanation:|Surprise requires prior expectation)/.test(message))throw error;rejection=message;}
   const scores=appraisal?.scores;
   dynamic=updatePartialAffect(dynamic,current.at,scores);
-  rows.push({id:current.id,at:current.at,action:current.action,model:provider.model,control:control.affect,dynamic:dynamic.affect,baseline:old,appraisal,applied:!!scores&&Object.values(scores).some(v=>v!==null)});
+  rows.push({id:current.id,at:current.at,action:current.action,model:provider.model,control:control.affect,dynamic:dynamic.affect,baseline:old,appraisal,rejection,applied:!!scores&&Object.values(scores).some(v=>v!==null)});
   history.push(current);
  }
  return rows;
