@@ -28,3 +28,14 @@ test("paired replay holds affect dynamics constant and records model provenance"
  const rows=await replayAffect([{...first,baseline},{...second,baseline}],{model:"mock",complete:async(_,input)=>{const x=JSON.parse(input);return appraisal(x.current,x.history.length?.05:.9)}});
  assert.equal(rows.length,2);assert.equal(rows[0].model,"mock");assert.equal(rows[0].applied,true);assert.notDeepEqual(rows[0].control,rows[0].dynamic);
 });
+
+test("partial appraisal keeps known agency when surprise is unknown",async()=>{
+ const {initialAffect,updateAffect,updatePartialAffect}=await import("../src/affect/engine.ts");
+ const before=initialAffect(0);
+ const known={agency:.9,novelty:.6,friction:0,surprise:0};
+ assert.deepEqual(updatePartialAffect(before,1000,known),updateAffect(before,1000,known));
+ const partial=updatePartialAffect(before,1000,{...known,surprise:null});
+ assert.ok(partial.affect.pleasure>before.affect.pleasure);
+ assert.ok(partial.affect.dominance>before.affect.dominance);
+ assert.deepEqual(updatePartialAffect(before,1000,{agency:null,novelty:null,friction:null,surprise:null}),updateAffect(before,1000));
+});
