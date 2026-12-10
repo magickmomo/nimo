@@ -245,3 +245,27 @@ test("picking and an intention to eat do not establish an effect on fullness",as
   confidence:0.7,evidenceIds:[12112,12113]}]},events,[]);
  assert.equal(saved.statement,"Picked red from tree_003 (inventory capacity 9).");
 });
+
+
+test("memory consolidation defaults to Luna with reasoning disabled and preserves the strict review schema",async t=>{
+ const {consolidatePersonalExperiences}=await loadTs("../src/memory/personal-memory-consolidation.ts");
+ const start=new Date(Date.now()-7200000);start.setUTCMinutes(0,0,0);
+ const db={prepare(sql){return {bind(){return this;},async first(){return {last_event_id:0,last_completed_hour:null,updated_at:start.toISOString()};},async all(){return {results:sql.includes("FROM events LEFT JOIN")?[{id:1,kind:"thought",action:"THINK",content:"Considered the garden",created_at:start.toISOString()}]:[]};}};}};
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async(url,init)=>{requests.push({url,body:JSON.parse(init.body)});return Response.json({choices:[{message:{content:JSON.stringify({reviewSummary:"Nothing lasting",memories:[]})}}]});});
+ const env={DB:db,OPENAI_API_KEY:"test"};
+ const result=await consolidatePersonalExperiences(env,new Date(),start.toISOString());
+ assert.equal(result.stored,0);
+ const first=requests[0];
+ assert.equal(first.url,"https://api.openai.com/v1/chat/completions");
+ assert.equal(first.body.model,"gpt-6-luna");
+ assert.equal(first.body.reasoning_effort,"none");
+ assert.equal(first.body.max_completion_tokens,1800);
+ assert.equal(first.body.temperature,undefined);
+ assert.equal(first.body.max_tokens,undefined);
+ assert.equal(first.body.response_format.json_schema.strict,true);
+ await consolidatePersonalExperiences({...env,MEMORY_MODEL:"gpt-4.1-mini"},new Date(),start.toISOString());
+ assert.equal(requests[1].body.model,"gpt-4.1-mini");
+ assert.equal(requests[1].body.max_tokens,1800);
+ assert.equal(requests[1].body.temperature,0);
+});

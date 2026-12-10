@@ -13,7 +13,7 @@ test("successful calls settle; concurrent reservations cannot exceed cap; unknow
  let calls=0;
  t.mock.method(globalThis,"fetch",async()=>{calls++;return Response.json({usage:{input_tokens:1000,output_tokens:100}})});
  await budgetFetch(env,"cognition",url,request,when);
- assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,94);
+ assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,188);
  globalThis.fetch.mock.mockImplementation(async()=>{calls++;return Response.json({error:"unknown"},{status:500})});
  const results=await Promise.allSettled(Array.from({length:500},()=>budgetFetch(env,"cognition",url,request,when)));
  const state=await budgetSnapshot(DB,when);
@@ -69,7 +69,7 @@ test("memory has its own unpaced daily and monthly limits, isolated in both dire
  await assert.rejects(budgetFetch(env,"cognition",url,request,early),/paced/);
  await budgetFetch(env,"memory",url,request,early);
  assert.equal((await budgetSnapshot(DB,early)).dailyMicropounds,0);
- assert.equal((await memoryBudgetSnapshot(env,early)).dailyMicropounds,94);
+ assert.equal((await memoryBudgetSnapshot(env,early)).dailyMicropounds,188);
  await DB.prepare("UPDATE api_budget_calls SET charged=? WHERE purpose='memory'").bind(50000).run();
  await assert.rejects(budgetFetch(env,"memory",url,request,early),err=>err.retryAt==="2026-12-06T00:00:00.000Z");
  const late=new Date("2026-12-05T16:00:00Z");
@@ -120,5 +120,14 @@ test("new Worker can claim safely before migration 038 exists",async t=>{
  const provider=t.mock.method(globalThis,"fetch",async()=>Response.json({usage:{input_tokens:1000,output_tokens:100}}));
  await budgetFetch(env,"cognition",url,request,when);
  assert.equal(provider.mock.callCount(),1);
- assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,94);
+ assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,188);
+});
+
+
+test("Luna memory requests reserve against standard rates and completion cap",()=>{
+ const body=JSON.stringify({model:"gpt-6-luna",reasoning_effort:"none",max_completion_tokens:1800,messages:[{role:"user",content:"Review"}]});
+ const q=quote(body);
+ assert.deepEqual(q.price,[0.10,0.50]);
+ assert.equal(q.reserve,Math.ceil(((new TextEncoder().encode(body).length+4096)*0.10+1800*0.50)*1.25));
+ assert.throws(()=>quote(JSON.stringify({model:"gpt-6-luna",max_completion_tokens:2201})));
 });
