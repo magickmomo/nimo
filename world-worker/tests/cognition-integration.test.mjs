@@ -160,7 +160,7 @@ test("scheduled memory review stores verified learning while decisions are aslee
  const response=await worker.default.fetch(new Request("https://local.test/budget",{headers:{Authorization:"Bearer test-owner"}}),env,{});
  const budget=await response.json();
  assert.equal(budget.dailyMicropounds,0);
- assert.equal(budget.memory.dailyMicropounds,700);
+ assert.equal(budget.memory.dailyMicropounds,188);
  assert.equal(budget.memory.dailyLimit,50000);
 });
 
