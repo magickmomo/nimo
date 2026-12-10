@@ -14,6 +14,14 @@ export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibi
 const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
   store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",terminal:"Terminal",oracle:"Oracle"};
 
+function CloseObjectCardButton({onClose}:{onClose:()=>void}){
+  return <button type="button" aria-label="Close object card" onClick={onClose}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="M4 4l8 8M12 4l-8 8"/>
+    </svg>
+  </button>;
+}
+
 export default function WorldObjectCard({data,selection,onView,onClose}:{
   data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
 }){
@@ -46,7 +54,7 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
     return <aside ref={panel} className="garden-object-card" aria-label="Discovery marker">
       <header>
         <div><small>Field notes</small><h2>Discovery marker</h2></div>
-        <div className="garden-object-controls"><button type="button" aria-label="Close object card" onClick={onClose}>×</button></div>
+        <div className="garden-object-controls"><CloseObjectCardButton onClose={onClose}/></div>
       </header>
       <div className="garden-object-body">
         <p>A small cairn at ({marker.x+1}, {marker.y+1}), proposed by Nimo.</p>
@@ -72,7 +80,7 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
             <circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/>
           </svg>
         </button>
-        <button type="button" aria-label="Close object card" onClick={onClose}>×</button>
+        <CloseObjectCardButton onClose={onClose}/>
       </div>
     </header>
     {view==="card"&&<div className="garden-object-summary">

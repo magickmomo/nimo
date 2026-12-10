@@ -12,8 +12,7 @@
 .garden-object-card button{cursor:pointer;color:inherit;background:#d8ebcc0d;border:1px solid #c0dabe33;border-radius:10px;font:inherit}
 .garden-object-card button:hover,.garden-object-card button:focus-visible{background:#d8ebcc25}
 .garden-object-card button:focus-visible{outline:2px solid #efdb9d;outline-offset:1px}
-.garden-object-controls button{width:34px;height:34px;font-size:20px;line-height:1}
-.garden-object-controls button[aria-expanded]{display:grid;place-items:center;padding:0}
+.garden-object-controls button{display:grid;place-items:center;width:34px;height:34px;padding:0}
 .garden-object-summary,.garden-object-menu{display:flex;gap:6px;padding:3px 12px 12px 15px}
 .garden-object-summary{flex-wrap:wrap}
 .garden-object-menu{flex-direction:column}
