@@ -1,0 +1,20 @@
+import {initialAffect,updateAffect} from "./engine";
+import {appraise,type ShadowObservation} from "./appraise";
+import {dynamicAppraise,completeScores,type AppraisalProvider,type Experience} from "./dynamic-appraisal";
+export type ReplayEvent=Experience & {baseline:ShadowObservation};
+export async function replayAffect(events:ReplayEvent[],provider:AppraisalProvider){
+ if(!events.length)return [];
+ let control=initialAffect(events[0].at),dynamic=initialAffect(events[0].at);
+ const rows=[];
+ const history:Experience[]=[];
+ for(const {baseline,...current} of events){
+  const old=appraise(baseline);
+  control=updateAffect(control,current.at,old?.scores);
+  const appraisal=await dynamicAppraise({current,history},provider);
+  const scores=completeScores(appraisal);
+  dynamic=updateAffect(dynamic,current.at,scores);
+  rows.push({id:current.id,at:current.at,action:current.action,model:provider.model,control:control.affect,dynamic:dynamic.affect,baseline:old,appraisal,applied:!!scores});
+  history.push(current);
+ }
+ return rows;
+}
