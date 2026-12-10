@@ -1,6 +1,6 @@
-import {initialAffect,updateAffect} from "./engine.ts";
+import {initialAffect,updateAffect,updatePartialAffect} from "./engine.ts";
 import {appraise,type ShadowObservation} from "./appraise.ts";
-import {dynamicAppraise,completeScores,type AppraisalProvider,type Experience} from "./dynamic-appraisal.ts";
+import {dynamicAppraise,type AppraisalProvider,type Experience} from "./dynamic-appraisal.ts";
 export type ReplayEvent=Experience & {baseline:ShadowObservation};
 export async function replayAffect(events:ReplayEvent[],provider:AppraisalProvider){
  if(!events.length)return [];
@@ -11,9 +11,9 @@ export async function replayAffect(events:ReplayEvent[],provider:AppraisalProvid
   const old=appraise(baseline);
   control=updateAffect(control,current.at,old?.scores);
   const appraisal=await dynamicAppraise({current,history},provider);
-  const scores=completeScores(appraisal);
-  dynamic=updateAffect(dynamic,current.at,scores);
-  rows.push({id:current.id,at:current.at,action:current.action,model:provider.model,control:control.affect,dynamic:dynamic.affect,baseline:old,appraisal,applied:!!scores});
+  const scores=appraisal?.scores;
+  dynamic=updatePartialAffect(dynamic,current.at,scores);
+  rows.push({id:current.id,at:current.at,action:current.action,model:provider.model,control:control.affect,dynamic:dynamic.affect,baseline:old,appraisal,applied:!!scores&&Object.values(scores).some(v=>v!==null)});
   history.push(current);
  }
  return rows;
