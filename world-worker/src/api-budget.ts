@@ -1,6 +1,6 @@
 import {londonHour} from "./sleep-schedule";
 // Integer micro-pounds; conservative 1.25 GBP per USD including tax/FX buffer.
-// Price snapshot: https://developers.openai.com/api/docs/pricing (2026-12-03).
+// Standard price snapshot: https://developers.openai.com/api/docs/models/gpt-6-luna (2026-12-10).
 export type BudgetEnv={
  DB:D1Database;
  API_BUDGET_ENABLED?:string;
@@ -15,7 +15,7 @@ function memoryLimits(env:BudgetEnv):Limits|null{
  return Number.isSafeInteger(daily)&&daily>0&&Number.isSafeInteger(monthly)&&monthly>=daily?{daily,monthly}:null;
 }
 export const DAILY_LIMIT=250_000, MONTHLY_LIMIT=8_000_000;
-const prices:Record<string,[number,number]>={"gpt-6-luna":[0.05,0.25],"gpt-4.1-mini":[0.4,1.6]};
+const prices:Record<string,[number,number]>={"gpt-6-luna":[0.10,0.50],"gpt-4.1-mini":[0.4,1.6]};
 export class BudgetBlocked extends Error {
  constructor(reason:string,public retryAt?:string,public status:"exhausted"|"paced"|"stopped"="stopped"){super(reason);this.name="BudgetBlocked";}
 }
@@ -41,8 +41,8 @@ export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,
 }
 const micros=(input:number,output:number,price:[number,number])=>Math.ceil((input*price[0]+output*price[1])*1.25);
 export function quote(body:string){
- const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
- const price=prices[payload.model], max=payload.max_output_tokens??payload.max_tokens;
+ const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_completion_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
+ const price=prices[payload.model], max=payload.max_output_tokens??payload.max_completion_tokens??payload.max_tokens;
  const bytes=new TextEncoder().encode(body).length;
  if(!price||!Number.isSafeInteger(max)||!max||max<1||max>2200||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
   throw new BudgetBlocked("Unsupported model, tool or request size");
