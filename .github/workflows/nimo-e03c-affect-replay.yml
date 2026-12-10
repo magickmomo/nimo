@@ -1,0 +1,54 @@
+name: Nimo E03C historical affect replay
+on:
+  push:
+    branches: [experiment/e03c-dynamic-appraisal]
+    paths: ['.github/workflows/nimo-e03c-affect-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nimo-e03c-affect-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate worker before paid calls
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+          node --test world-worker/tests/affect-engine.test.mjs world-worker/tests/affect-appraisal.test.mjs world-worker/tests/dynamic-affect.test.mjs
+      - name: Read selected historical observations only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_D1_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: world-worker
+        run: |
+          set -euo pipefail
+          export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_D1_API_TOKEN:-$CLOUDFLARE_API_TOKEN}"
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler d1 execute nimo-world --remote --json --command "SELECT e.id,e.created_at,e.action,e.content,ep.outcome_json,ep.context_json FROM events e LEFT JOIN episodic_memory ep ON ep.event_id=e.id WHERE e.id BETWEEN 16562 AND 16626 AND e.kind='tool' AND (ep.event_id IS NOT NULL OR e.action IN ('TERMINAL_DRAFT_SAVED','SKETCH_REVIEWED')) ORDER BY e.id LIMIT 30" > "$RUNNER_TEMP/affect-input.json"
+      - name: Compare fixed baseline with Luna appraisals
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/affect-experiment.mjs "$RUNNER_TEMP/affect-input.json" "$RUNNER_TEMP/affect-results.json"
+      - name: Preserve experiment results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e03c-affect-results
+          path: ${{ runner.temp }}/affect-results.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Delete temporary historical input
+        if: always()
+        run: rm -f "$RUNNER_TEMP/affect-input.json"
