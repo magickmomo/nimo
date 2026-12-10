@@ -33,7 +33,7 @@ export default function AnimationPreview(){
     return()=>window.clearInterval(timer);
   },[choose]);
   return <div className="world-page world-dashboard">
-    <section style={{padding:".75rem 1rem"}} aria-label="Animation preview controls">
+    <section style={{position:"relative",zIndex:5,flex:"0 0 auto",padding:".75rem 1rem",background:"#222824"}} aria-label="Animation preview controls">
       <strong>Nimo animation preview</strong>
       <p style={{margin:".3rem 0 .55rem"}}>Test poses below. This is a separate test garden, not live Nimo.</p>
       <div className="nimo-map-actions" style={{display:"flex",flexWrap:"wrap",gap:".35rem"}}>
@@ -42,8 +42,8 @@ export default function AnimationPreview(){
       {error&&<p role="alert">{error}</p>}
       {loading&&!snapshot&&<p role="status">Loading preview…</p>}
     </section>
-    {snapshot&&<div className="world-main">
+    {snapshot&&<div className="world-layout is-sidebar-collapsed"><div className="world-main">
       <WorldStage data={snapshot} isOwner={false} clock={clock} activityLive={true} onMapReady={noop} journalEvents={[]}/>
-    </div>}
+    </div></div>}
   </div>;
 }
