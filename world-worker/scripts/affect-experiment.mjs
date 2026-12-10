@@ -11,13 +11,13 @@ const events=data.map(x=>{
  return {id:String(x.id),at:Date.parse(x.created_at),action:x.action,outcome:x.content,intention:c.intention,status:"observed",baseline:{action:c.action??x.action,failed:false,effect:o.effect,novelty:"none",pending:false,newPlace:false,oracleAnswered:false}};
 });
 if(!process.env.OPENAI_API_KEY)throw Error("Missing existing OpenAI key");
-const dimensions=["novelty","agency","surprise","friction"];
+const dimensions=["novelty","agency","surprise","friction","progress","achievement"];
 const obj=properties=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 const schema=obj({scores:obj(Object.fromEntries(dimensions.map(d=>[d,{type:["number","null"]}]))),evidence:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"array",items:{type:"string"}}]))),explanation:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"string"}])))});
 let calls=0;const usage=[];
 const provider={model:"gpt-6-luna",async complete(system,input){
  if(++calls>30)throw Error("Call cap exceeded");
- const res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"gpt-6-luna",reasoning_effort:"none",max_completion_tokens:900,messages:[{role:"system",content:system},{role:"user",content:input}],response_format:{type:"json_schema",json_schema:{name:"affect_appraisal",strict:true,schema}}}),signal:AbortSignal.timeout(45000)});
+ const res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"gpt-6-luna",reasoning_effort:"none",max_completion_tokens:1400,messages:[{role:"system",content:system},{role:"user",content:input}],response_format:{type:"json_schema",json_schema:{name:"affect_appraisal",strict:true,schema}}}),signal:AbortSignal.timeout(45000)});
  if(!res.ok)throw Error("OpenAI HTTP "+res.status+"; no retry");
  const body=await res.json();usage.push(body.usage);
  const message=body.choices?.[0]?.message;
@@ -26,6 +26,7 @@ const provider={model:"gpt-6-luna",async complete(system,input){
 }};
 const rows=await replayAffect(events,provider);
 const totals=usage.reduce((a,u)=>({input:a.input+(u?.prompt_tokens??0),output:a.output+(u?.completion_tokens??0)}),{input:0,output:0});
-const summary={calls,totals,estimatedUsd:(totals.input*.1+totals.output*.5)/1e6,baselineCoverage:rows.filter(r=>r.baseline).length,dynamicCoverage:rows.filter(r=>r.applied).length,rows};
+const dimensionCoverage=Object.fromEntries(dimensions.map(d=>[d,{known:rows.filter(r=>typeof r.appraisal?.scores[d]==='number').length,rejected:rows.filter(r=>r.appraisal?.rejections?.[d]).length}]));
+const summary={calls,totals,dimensionCoverage,estimatedUsd:(totals.input*.1+totals.output*.5)/1e6,baselineCoverage:rows.filter(r=>r.baseline).length,dynamicCoverage:rows.filter(r=>r.applied).length,rows};
 writeFileSync(output,JSON.stringify(summary,null,2));
-console.log("E03C_RESULT="+JSON.stringify(summary));
+console.log("E03D_RESULT="+JSON.stringify(summary));
