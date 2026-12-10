@@ -87,3 +87,55 @@ test("invalid, duplicate, unverified and off-request evidence use existing model
   }
   assert.equal(calls,cases.length+6);
 });
+
+test("model failures cannot crowd verified outcomes out of the next THINK request",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  t.after(()=>sqlite.close());
+  const {tick}=await loadWorldWorker();
+  sqlite.exec(`INSERT INTO events(id,kind,content,action) VALUES
+    (9,'tool','Older observation','INSPECT_OK'),
+    (10,'tool','Arrived beside the tree.','TRAVEL_OK'),
+    (11,'tool','I picked an amber fruit.','PICK_OK'),
+    (12,'tool','Ate an amber fruit.','EAT_OK'),
+    (13,'thought','What stands out?','OBSERVE');`);
+  const add=sqlite.prepare("INSERT INTO events(kind,content,action) VALUES('system',?,'ERROR')");
+  // The 10 Dec live checkpoint saw 27 such rejections in an hour.
+  // Model a worst case here: every one lands after the last verified outcome.
+  const rejectedDecisions=27;
+  for(let i=0;i<rejectedDecisions;i++)add.run("Decision failed: Model decision failed (private draft option was offered)");
+  let payload,calls=0;
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    payload=JSON.parse(init.body);
+    calls++;
+    const upcoming=context(payload);
+    assert.deepEqual(upcoming.recentExperiences.map(e=>e.id),[13,12,11,10]);
+    const field=payload.tools.find(tool=>tool.name==="think").parameters.properties.evidenceEventIds;
+    assert.deepEqual(field.items.enum,[12,11,10]);
+    assert.equal(field.maxItems,3);
+    return response("think",{...args,evidenceEventIds:[11]});
+  });
+  assert.equal((await tick({...env(DB),COMPACT_CONTEXT:"true",INTENTION_PROGRESS:"true",ACTION_SEQUENCES:"true",SOCIAL_DRAFTS_ENABLED:"true"},true)).action,"THINK");
+  assert.equal(calls,1);
+  const saved=sqlite.prepare("SELECT thought_json FROM structured_thoughts").get();
+  assert.deepEqual(JSON.parse(saved.thought_json).evidenceEventIds,[11]);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM events WHERE kind='system' AND action='ERROR'").get().n,rejectedDecisions);
+  if(process.env.NIMO_THINK_PAYLOAD_SAMPLE){
+    const {writeFileSync}=await import("node:fs");
+    writeFileSync(process.env.NIMO_THINK_PAYLOAD_SAMPLE,JSON.stringify(payload));
+  }
+});
+
+test("THINK explicitly takes an empty list when no citable outcome is visible",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  t.after(()=>sqlite.close());
+  const {tick}=await loadWorldWorker();
+  sqlite.exec("INSERT INTO events(kind,content,action) VALUES('thought','Yesterday was quiet.','OBSERVE')");
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    const payload=JSON.parse(init.body);
+    const field=payload.tools.find(tool=>tool.name==="think").parameters.properties.evidenceEventIds;
+    assert.equal(field.maxItems,0);
+    assert.equal(field.items.enum,undefined);
+    return response("think",{...args,evidenceEventIds:[]});
+  });
+  assert.equal((await tick(env(DB),true)).action,"THINK");
+});

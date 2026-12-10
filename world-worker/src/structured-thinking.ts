@@ -8,12 +8,16 @@ export type StructuredThought = {
   evidenceEventIds:number[];
 };
 
-export const thoughtFields = {
+export const thoughtFields = (eligibleIds:ReadonlySet<number>) => ({
   purpose:{type:"string",enum:purposes},
   assessment:{type:"string",description:"Brief assessment of what is known, uncertain, or changed (1–500 characters)."},
   nextStep:{type:["string","null"],description:"Optional suggestion (1–200 characters), with no commitment."},
-  evidenceEventIds:{type:"array",items:{type:"integer"},description:"Up to four distinct verified recent outcome event IDs, or []."},
-};
+  evidenceEventIds:{
+    type:"array",maxItems:Math.min(4,eligibleIds.size),
+    items:{type:"integer",...(eligibleIds.size?{enum:[...eligibleIds]}:{})},
+    description:"Use distinct IDs, or [].",
+  },
+});
 
 export function validateThought(args:Record<string,unknown>, eligibleIds:ReadonlySet<number>):StructuredThought {
   const {purpose,assessment,nextStep,evidenceEventIds,intentDisposition}=args;
