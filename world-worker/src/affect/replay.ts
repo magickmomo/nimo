@@ -1,6 +1,6 @@
-import {initialAffect,updateAffect} from "./engine";
-import {appraise,type ShadowObservation} from "./appraise";
-import {dynamicAppraise,completeScores,type AppraisalProvider,type Experience} from "./dynamic-appraisal";
+import {initialAffect,updateAffect} from "./engine.ts";
+import {appraise,type ShadowObservation} from "./appraise.ts";
+import {dynamicAppraise,completeScores,type AppraisalProvider,type Experience} from "./dynamic-appraisal.ts";
 export type ReplayEvent=Experience & {baseline:ShadowObservation};
 export async function replayAffect(events:ReplayEvent[],provider:AppraisalProvider){
  if(!events.length)return [];
