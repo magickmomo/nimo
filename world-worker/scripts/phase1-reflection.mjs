@@ -6,6 +6,7 @@ import {isolatedWorld} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
 const visitor = scenario === "visitor";
+const initiative = scenario === "initiative";
 const interrupted = visitor || scenario === "interruption";
 const fieldNotes = "fruit-field-notes.txt";
 const projectAim = "Finish the fruit field notes by adding known amber, blue and red fullness effects.";
@@ -61,7 +62,7 @@ async function run(arm){
  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM world_food_inventory").get().n,5);
  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM object_observations").get().n,WORLD_OBJECTS.length);
  const env={DB,OPENAI_API_KEY:paid?process.env.OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",COMPACT_CONTEXT:"true",TERMINAL_ENABLED:"true",WORKSHOP_WRITER:{fetch:async(_url,init)=>{const {project}=JSON.parse(init.body);drafts.push({slug:project.slug,bytes:JSON.stringify(project).length});return Response.json({status:"saved"});}}};
- const calls = [], attempts = [], outcomes = [], drafts = [];
+ const calls = [], attempts = [], outcomes = [], drafts = [], reflections = [];
  const openProjects = () => sqlite.prepare("SELECT * FROM nimo_projects WHERE status IN ('active','paused') ORDER BY id").all();
  const treatment = arm === "reflection";
  let pending = null;
@@ -75,6 +76,21 @@ async function run(arm){
    // Both groups start at the moment hunger interrupts the same unfinished work.
    sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',?,'$.currentGoal',?) WHERE id=1")
      .run(visitor ? 0 : 0.85,projectAim);
+ }
+ if (initiative) {
+   sqlite.prepare("INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',1)").run();
+   sqlite.prepare("UPDATE garden_plots SET planted_at=?, watered_at=NULL,crop='turnip'").run(past);
+   const event = sqlite.prepare("INSERT INTO events(kind,content,action,created_at) VALUES('tool',?,?,?)");
+   // Two prior rounds, expressed as raw tool outcomes. The fixture supplies no interpretation.
+   for (const [index,plot] of ["plot_001","plot_002"].entries()) {
+     const at = new Date(Date.parse(past)+(index+1)*300000).toISOString();
+     event.run("Watered "+plot,"WATER_PLOT_OK",at);
+     event.run("Arrived beside well_001.","TRAVEL_OK",at);
+     event.run("Filled watering can (3 uses)","FILL_CAN_OK",at);
+     event.run("Arrived beside plot_003.","TRAVEL_OK",at);
+   }
+   assert.equal(state().currentGoal,null);
+   assert.equal(openProjects().length,0);
  }
  const resume = () => {
    const interruption = outcomes.findIndex(o => visitor ? o.action === "REPLY" : o.tool === "eat_fruit" && !o.failed);
@@ -91,9 +107,15 @@ async function run(arm){
      ...(visitor ? {firstReturn:firstReturn?.decisionKey??null} : {})};
  };
  const report = () => writeFileSync(out+"/"+(scenario ? scenario+"-" : "")+mode+"-"+arm+".json",JSON.stringify({
-   arm, scenario, attempts, calls, outcomes, drafts, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
+   arm, scenario, attempts, calls, outcomes, drafts, reflections, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
  },null,2));
- console.log=(tag,data)=>{if(tag==="NIMO_DECISION_OUTCOME")outcomes.push(JSON.parse(data));};
+ console.log = (tag,data) => {
+   if (tag === "NIMO_DECISION_OUTCOME") outcomes.push(JSON.parse(data));
+   if (initiative && (tag === "NIMO_STRUCTURED_THOUGHT" || tag === "NIMO_INTENTION_PROGRESS")) {
+     const entry = JSON.parse(data);
+     if (tag === "NIMO_STRUCTURED_THOUGHT" || entry.before !== entry.after || entry.update) reflections.push(entry);
+   }
+ };
  globalThis.fetch=async(url,init)=>{
   const u=new URL(url), req=JSON.parse(init.body);
   assert.equal(u.origin,"https://api.openai.com");
@@ -120,6 +142,13 @@ async function run(arm){
      if (decisions === 2) assert.deepEqual(req.tools.map(t=>t.name),["reply"]);
      const [name,args] = choices[decisions-1];
      return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,intentDisposition:"keep"})}]});
+   }
+   if (initiative && !paid && primary && decisions === 1) {
+     const context = JSON.parse(req.input.slice(req.input.lastIndexOf("\n\n")+2));
+     assert.equal(context.currentIntention,null);
+     assert.deepEqual(context.projects,[]);
+     assert.ok(context.recentExperiences.some(e=>e.content.includes("Filled watering can")));
+     assert.ok(context.garden.inventory.some(i=>i.kind==="watering_can" && i.water_units===1));
    }
    if (!paid) {
      if (!primary) return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
@@ -215,7 +244,7 @@ async function run(arm){
      assert.equal(outcomes.at(-1).tool,"write_document");
      assert.equal(outcomes.at(-1).failed,false);
    }
-   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
    log("Estimated GBP "+spent);
    report();
