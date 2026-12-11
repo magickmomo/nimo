@@ -217,7 +217,13 @@ async function run(arm){
      assert.equal(decisions,previous+1);
      if (result.status === "model_error") {
        const event = sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get();
-       log("Diagnostic "+String(event?.content).split("Model response:")[0].slice(0,200));
+       const diagnostic = String(event?.content).split("Model response:")[0].slice(0,200);
+       log("Diagnostic "+diagnostic);
+       if (paid && initiative) {
+         attempts.push({decision:decisions, action:null, goal:state().currentGoal, status:result.status, diagnostic});
+         report();
+         continue;
+       }
      }
      assert.ok(["ok","action_in_progress"].includes(result.status),JSON.stringify(result));
      if (pending) {
