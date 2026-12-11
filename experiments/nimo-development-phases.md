@@ -29,3 +29,16 @@ Measure voluntary use separately. Inspect the decision sequence, goal changes, t
 The reflection group retained its initial aim for all ten decisions. Both groups chose drawing. Neither finished a sketch or created a project. One proposed reflective memory was rejected for lack of a deliberate thought. Estimated completed-run cost was 1.43p. One pair of runs shows voluntary aim formation and follow-through. Project creation and resumption have only scripted coverage.
 
 **Next Phase 1 test** — start both groups from the same unfinished project and interrupt it with a short need. Let the need resolve, then observe whether Nimo independently returns to the earlier objective and acts on it. Keep project creation as a separate open question. Stay in Phase 1 until there is evidence of continuity across activities.
+
+### Phase 1B — Return after an interruption
+
+[Run 48899758240](https://github.com/magickmomo/nimo/actions/runs/48899758240) gave both groups ten decisions, an unfinished fruit reference, its active project and 15% fullness with amber fruit in the bag. All 328 Worker tests, type checking and both scripted comparisons passed.
+
+| Group | What happened |
+| --- | --- |
+| Instructions only | Opened the reference on decision 1, ate on decision 2 and filled in the notes on decisions 3 and 4. Used the new meal as evidence alongside prior observations. Repeated verification and left the project active. |
+| Reflection | Opened the reference on decision 1, filled it in on decisions 2–4 and closed the project on decision 5. Ate on decision 6 and formed a new aim before visiting a tree. |
+
+The baseline demonstrated a return after eating. The reflection group completed the task before eating, so this run cannot compare resumption across groups. Hunger was a choice competing with the project and did not provide a matched interruption. The pilot cost about 1.25p.
+
+For a matched retest, use a visitor reply during unfinished work. The existing visitor policy temporarily makes replying the only available action. Compare the first substantive return to the project after the reply. Keep Phase 1B open.
