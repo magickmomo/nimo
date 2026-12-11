@@ -283,7 +283,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           const mode=node.dataset.threeNimo;
           nimo.place(x,z,mode,Number(node.dataset.threeStride??0),Number(node.dataset.threeLift??0),
             node.dataset.threeHeading===undefined?undefined:Number(node.dataset.threeHeading),node.dataset.threeNimoGlow==="true",
-            node.dataset.threeNimoHelmet==="true",drawOrder,0,mode==="think");
+            node.dataset.threeNimoHelmet==="true",drawOrder,0,mode==="think",
+            node.dataset.threeLookHeading===undefined?undefined:Number(node.dataset.threeLookHeading));
           canvas.dataset.nimoThought=String(mode==="think");
           canvas.dataset.nimoPose=mode;
           canvas.dataset.nimoHelmet=node.dataset.threeNimoHelmet==="true"?"worn":"off";
