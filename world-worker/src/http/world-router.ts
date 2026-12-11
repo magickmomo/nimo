@@ -1,3 +1,4 @@
+import {affectHistory} from "../affect/live";
 import {ownerMarker,reviewMarker} from "../world/discovery-marker";
 import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
 import { budgetSnapshot, memoryBudgetSnapshot } from "../api-budget";
@@ -96,6 +97,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       return json({enabled:true,remaining:active?queue.remaining:[],lastPlan:state.lastActionPlan??null});
     }
     if (path === "/budget" && request.method === "GET") return json({...await budgetSnapshot(env.DB),enabled:env.API_BUDGET_ENABLED==="true",memory:await memoryBudgetSnapshot(env)});
+    if (path === "/affect/shadow" && request.method === "GET") return new Response(JSON.stringify(await affectHistory(env)),{headers:{"Content-Type":"application/json","Cache-Control":"private, no-store"}});
     if (path === "/experience" && request.method === "GET") {
       return json({evaluations:await recentExperiences(env.DB,60),mode:"observation_only"});
     }
