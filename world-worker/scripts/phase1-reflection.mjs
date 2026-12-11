@@ -107,7 +107,7 @@ async function run(arm){
   // Conservative local experiment ceiling, independent of production ledgers.
   if(calls.length>=250){fatal="Request count cap";throw Error(fatal);}
   const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
-  if(spent+reserve>(target<=10?.05:.16)){fatal="Arm cost ceiling";throw Error(fatal);}
+  if(spent+reserve>0.04){fatal="Arm cost ceiling";throw Error(fatal);}
   spent+=reserve;
   const response=await originalFetch(url,init);
   const body=await response.clone().json().catch(()=>null);
@@ -116,6 +116,7 @@ async function run(arm){
   if(Number.isFinite(input)&&Number.isFinite(output))spent+=input*.000000125+output*.000000625-reserve;
   calls.push({primary,model:req.model,status:response.status,usage});
   if(primary&&Number.isFinite(input)&&input>6000){fatal="Decision input exceeded 6000 tokens";throw Error(fatal); }
+  return primary && treatment && response.ok ? deliver(body) : response;
  };
  try {
    let loops = 0;
@@ -130,6 +131,10 @@ async function run(arm){
        continue;
      }
      assert.equal(decisions,previous+1);
+     if (result.status === "model_error") {
+       const event = sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get();
+       log("Diagnostic "+String(event?.content).split("Model response:")[0].slice(0,200));
+     }
      assert.ok(["ok","action_in_progress"].includes(result.status),JSON.stringify(result));
      if (pending) {
        assert.equal(result.status,"ok");
@@ -150,6 +155,7 @@ async function run(arm){
    }
    log("PHASE1 "+JSON.stringify({arm,attempts,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
+   log("Estimated GBP "+spent);
    report();
    globalThis.fetch=originalFetch;
    console.log=log;
