@@ -1,0 +1,28 @@
+name: I01 appraisal validation
+on:
+  push:
+    branches: [experiment/i01-intrinsic-preferences]
+    paths: ['.github/workflows/i01-validation.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 5
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: node --check world-worker/scripts/i01-intrinsic.mjs
+      - run: node world-worker/scripts/i01-intrinsic.mjs validate "$RUNNER_TEMP/i01-validation"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i01-validation
+          path: ${{ runner.temp }}/i01-validation/*.json
+          if-no-files-found: ignore
