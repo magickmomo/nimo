@@ -42,3 +42,9 @@ The reflection group retained its initial aim for all ten decisions. Both groups
 The baseline demonstrated a return after eating. The reflection group completed the task before eating, so this run cannot compare resumption across groups. Hunger was a choice competing with the project and did not provide a matched interruption. The pilot cost about 1.25p.
 
 For a matched retest, use a visitor reply during unfinished work. The existing visitor policy temporarily makes replying the only available action. Compare the first substantive return to the project after the reply. Keep Phase 1B open.
+
+### Phase 1B — Matched visitor interruption
+
+[Run 48900822199](https://github.com/magickmomo/nimo/actions/runs/48900822199) used one scripted opening of the same unfinished fruit reference, then the same visitor question and ten autonomous decisions per group. Both replied, returned to write the original notes on the first turn after replying, verified the document and closed the project. All 328 Worker tests, type checking and scripted checks passed. The paired run cost about 1.22p.
+
+After closing the project, the instructions-only run moved on to drawing. The reflection run thought and then spent five decisions reading documents. Neither used the optional reflection commitment. This test shows resumption after a one-turn interruption with the current goal and project visible in both groups. Leave the broader phase in progress. Mark 1B demonstrated in this setup and move to 1C, which asks whether Nimo notices a recurring problem in the world without a project or solution supplied.
