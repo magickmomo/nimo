@@ -1,4 +1,5 @@
 import type {Env} from "../bindings";
+import {readNeedEvidence} from "../memory";
 import {quote} from "../api-budget";
 import {dynamicAppraise,dimensions,type Experience,type AppraisalProvider} from "./dynamic-appraisal";
 import {initialAffect,updateExperientialAffect,type AffectState} from "./engine";
@@ -15,10 +16,21 @@ export function asExperience(row:EventRow):Experience|null{
  const at=Date.parse(row.created_at);
  if(!Number.isFinite(at))return null;
  const status=a==="ORACLE_ASK"||a==="TRAVEL_START"||a==="SELL_QUANTITY_REQUEST"?"pending":/Object journey did not complete|Model decision failed/i.test(row.content)?"infrastructure_error":"observed";
- return {id:String(row.id),at,action:a,outcome:row.content.slice(0,480),intention:typeof context.intention==="string"?context.intention.slice(0,180):undefined,status};
+ let needEffects:Experience["needEffects"];
+ if(row.outcome_json){
+  // Structured measurements are engine-owned; never recover scores from journal prose.
+  let outcome:unknown;
+  try { outcome=JSON.parse(row.outcome_json); } catch { /* no trusted measurement */ }
+  if(outcome){
+   const effects=readNeedEvidence(JSON.stringify([{eventId:row.id,action:a,outcome}]))
+     .map(({eventId:_,...effect})=>effect);
+   if(effects.length)needEffects=effects;
+  }
+ }
+ return {id:String(row.id),at,action:a,outcome:row.content.slice(0,480),intention:typeof context.intention==="string"?context.intention.slice(0,180):undefined,needEffects,status};
 }
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
-const schema=obj({scores:obj(Object.fromEntries(dimensions.map(d=>[d,{type:["number","null"]}]))),evidence:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"array",items:{type:"string"}}]))),explanation:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"string"}])))});
+const schema=obj({scores:obj(Object.fromEntries(dimensions.map(d=>[d,{type:["number","null"]}]))),evidence:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"array",items:{type:"string"}}]))),explanation:obj(Object.fromEntries(dimensions.map(d=>[d,{type:"string"}]))),progressBasis:{anyOf:[{type:"null"},obj({metric:{type:"string"},direction:{type:"string",enum:["increase","decrease"]}})]}});
 export function appraisalRequest(system:string,input:string){return JSON.stringify({model:MODEL,reasoning_effort:"none",max_completion_tokens:1400,messages:[{role:"system",content:system},{role:"user",content:input}],response_format:{type:"json_schema",json_schema:{name:"affect_appraisal",strict:true,schema}}});}
 export async function runLiveAffect(env:Env,now=new Date()){
  if(env.AFFECT_SHADOW_ENABLED!=="true"||!env.OPENAI_API_KEY)return;
