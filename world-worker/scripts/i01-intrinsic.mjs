@@ -63,7 +63,7 @@ async function validate(){
 async function worker(arm){
  const {outputFiles}=await build({entryPoints:[new URL("../src/index.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node",plugins:[{name:"d01-experiment-only",setup(ctx){
   ctx.onLoad({filter:/\/src\/index\.ts$/},({path})=>({contents:readFileSync(path,"utf8")+'\nexport { advanceJourney } from "./journeys";\nexport { dynamicAppraise } from "./affect/dynamic-appraisal";\nexport { appraisalRequest } from "./affect/live";\nexport { WORLD_OBJECTS,WORLD_SIZE,isWalkable,observableProperties } from "../../shared/world-model/world-map";\nexport { inspectAndRemember } from "./memory";\n',loader:"ts"}));
-  if(arm==="intrinsic")ctx.onLoad({filter:/\/src\/decision\/decide\.ts$/},({path})=>{
+  if(arm!=="control")ctx.onLoad({filter:/\/src\/decision\/decide\.ts$/},({path})=>{
    let s=readFileSync(path,"utf8");const old="Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.";
    assert.ok(s.includes(old)); s=s.replace(old,guidance);
    const k="curiosity:Math.round((modelEmotions.curiosity??0.35)*100)";
@@ -71,7 +71,7 @@ async function worker(arm){
    const context="const workingContext={";assert.ok(s.includes(context));s=s.replace(context,context+"\n    intrinsicPreferences:(env as any).INTRINSIC_PREFERENCES??[],");
    return {contents:s,loader:"ts"};
   });
-  if(arm==="intrinsic")ctx.onLoad({filter:/\/src\/turn\/tick\.ts$/},({path})=>{
+  if(arm!=="control")ctx.onLoad({filter:/\/src\/turn\/tick\.ts$/},({path})=>{
    let s=readFileSync(path,"utf8");
    const k="(emotions.curiosity??0.35)-asyncNovelty";
    assert.ok(s.includes(k));s=s.replace(k,"(emotions.curiosity??0.35)");
@@ -126,7 +126,7 @@ async function run(arm){
   // Conservative local experiment ceiling, independent of production ledgers.
   if(calls.length>=250){fatal="Request count cap";throw Error(fatal);}
   const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
-  if(spent+reserve>.25){fatal="Arm cost ceiling";throw Error(fatal);}
+  if(spent+reserve>.16){fatal="Arm cost ceiling";throw Error(fatal);}
   spent+=reserve;
   const response=await originalFetch(url,init);
   const body=await response.clone().json().catch(()=>null);
@@ -143,7 +143,7 @@ async function run(arm){
   for(const row of events){
    seenEvent=row.id;
    if(row.kind!=="tool"||!row.action||["ORACLE_ASK","TRAVEL_START","SELL_QUANTITY_REQUEST","RETRIEVAL_OK"].includes(row.action)||/_ERROR$/.test(row.action)||/FAILED:/.test(row.content))continue;
-   const current={id:String(row.id),at:Date.parse(row.created_at),action:row.action,outcome:row.content.slice(0,480),intention:outcomes.at(-1)?.goal??null};
+   const current={id:String(row.id),at:Date.parse(row.created_at),action:row.action,outcome:row.content.slice(0,480),intention:state().currentGoal??null};
    if(!Number.isFinite(current.at))continue;
    if(paid){
     try{
@@ -180,15 +180,16 @@ async function run(arm){
    }
    assert.equal(result.status,"ok",JSON.stringify(result));
    await observe();
-   attempts.push({ordinal:decisions,status:"ok",fullnessBefore,fullnessAfter:100*(1-state().emotions.hunger),pressureBefore:before,pressureAfter:state().emotions.curiosity,preferenceCount:preferences.size});
+   attempts.push({ordinal:decisions,status:"ok",fullnessBefore,fullnessAfter:100*(1-state().emotions.hunger),pressureBefore:before,pressureAfter:state().emotions.curiosity,preferenceCount:preferences.size,goal:state().currentGoal,activity:state().currentActivity,visiblePreferences:env.INTRINSIC_PREFERENCES});
    report();log(arm+" "+decisions+"/"+target);
   }
   assert.equal(decisions,target);
+  if(arm==="intrinsic"&&paid)assert.ok(preferenceUpdates.length>0,"No learned preferences applied");
  }finally{report();globalThis.fetch=originalFetch;console.log=log;sqlite.close();}
 }
 if(mode==="validate"){await validate();}else{
 const failures=[];
-for(const arm of ["intrinsic","control"]){
+for(const arm of ["intrinsic","instructions","control"]){
  try{await run(arm);}catch(e){failures.push({arm,error:String(e)});log(arm+" stopped: "+String(e));}
 }
 if(failures.length)process.exitCode=1;
