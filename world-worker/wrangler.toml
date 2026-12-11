@@ -46,3 +46,6 @@ SOCIAL_DRAFTS_ENABLED = "true"
 
 # Oracle research has its own UTC-day reservation ledger. 10p per day.
 ORACLE_DAILY_LIMIT_MICROPOUNDS = "100000"
+
+# Observation only; independent 5p UTC daily ledger.
+AFFECT_SHADOW_ENABLED = "true"
