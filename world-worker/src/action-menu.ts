@@ -161,8 +161,23 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     }
     if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300),paper:nullableString(7)}));
     if(menu.sketchIds.length){
-      variants.push(obj({name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:{type:"array",items:obj({points:{type:"array",items:{type:"array",items:{type:"integer"}}},color:{type:"string"},width:{type:"integer"},
-        media:{type:"string",enum:["pencil","brush"]},shape:{type:"string",enum:["line","curve"]}})}}));
+      const stroke = (shape: "line" | "curve") => obj({
+        points: {
+          type: "array",
+          minItems: shape === "curve" ? 3 : 2,
+          maxItems: shape === "curve" ? 3 : 24,
+          items: {type:"array", minItems:2, maxItems:2, items:{type:"integer", minimum:0, maximum:240}}
+        },
+        color: {type:"string"},
+        width: {type:"integer"},
+        media: {type:"string", enum:["pencil","brush"]},
+        shape: {type:"string", enum:[shape]}
+      });
+      variants.push(obj({
+        name: {type:"string", enum:["draw_strokes"]},
+        sketchId: {type:"integer", enum:menu.sketchIds},
+        strokes: {type:"array", minItems:1, maxItems:8, items:{anyOf:[stroke("line"), stroke("curve")]}}
+      }));
       for(const name of ["set_sketch_paper","review_sketch","undo_sketch_stroke"]){
         if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
           ...(name==="set_sketch_paper"?{paper:string(7)}:{})}));
