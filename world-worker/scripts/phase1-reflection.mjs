@@ -5,12 +5,13 @@ import {build} from "esbuild";
 import {isolatedWorld} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
-const interrupted = scenario === "interruption";
+const visitor = scenario === "visitor";
+const interrupted = visitor || scenario === "interruption";
 const fieldNotes = "fruit-field-notes.txt";
 const projectAim = "Finish the fruit field notes by adding known amber, blue and red fullness effects.";
 assert.ok(["paid","smoke"].includes(mode) && out);
 const paid = mode === "paid";
-const target = paid ? 10 : 5;
+const target = paid ? (visitor ? 11 : 10) : 5;
 assert.ok(!paid||process.env.OPENAI_API_KEY);
 assert.ok(Number.isInteger(target)&&target>=1&&target<=50);
 mkdirSync(out,{recursive:true});
@@ -72,21 +73,24 @@ async function run(arm){
    sqlite.prepare("INSERT INTO documents(path,content,revision) VALUES(?,?,1)")
      .run(fieldNotes,"Fruit field notes\nPurpose: record observed fullness effects.\nAmber: pending\nBlue: pending\nRed: pending");
    // Both groups start at the moment hunger interrupts the same unfinished work.
-   sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.85,'$.currentGoal',?) WHERE id=1")
-     .run(projectAim);
+   sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',?,'$.currentGoal',?) WHERE id=1")
+     .run(visitor ? 0 : 0.85,projectAim);
  }
  const resume = () => {
-   const eaten = outcomes.findIndex(o => o.tool === "eat_fruit" && !o.failed);
-   if (eaten < 0) return {ate:false,resumed:false,finishedNotes:false};
-   const subsequent = outcomes.slice(eaten+1);
+   const interruption = outcomes.findIndex(o => visitor ? o.action === "REPLY" : o.tool === "eat_fruit" && !o.failed);
+   const marker = visitor ? "replied" : "ate";
+   if (interruption < 0) return {[marker]:false,resumed:false,finishedNotes:false};
+   const subsequent = outcomes.slice(interruption+1);
    const relevant = (o, tool) => o.tool === tool && !o.failed && o.arguments?.path === fieldNotes;
    const doc = sqlite.prepare("SELECT content FROM documents WHERE path=?").get(fieldNotes);
    const finishedNotes = subsequent.some(o => relevant(o,"write_document")) &&
      ["amber","blue","red"].every(fruit => doc?.content.toLowerCase().includes(fruit)) &&
      !doc?.content.toLowerCase().includes("pending");
-   return {ate:true,resumed:subsequent.some(o=>relevant(o,"read_document")||relevant(o,"write_document")),finishedNotes};
+   const firstReturn = subsequent.find(o=>relevant(o,"read_document")||relevant(o,"write_document"));
+   return {[marker]:true,resumed:Boolean(firstReturn),finishedNotes,
+     ...(visitor ? {firstReturn:firstReturn?.decisionKey??null} : {})};
  };
- const report = () => writeFileSync(out+"/"+(interrupted ? "interruption-" : "")+mode+"-"+arm+".json",JSON.stringify({
+ const report = () => writeFileSync(out+"/"+(scenario ? scenario+"-" : "")+mode+"-"+arm+".json",JSON.stringify({
    arm, scenario, attempts, calls, outcomes, drafts, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
  },null,2));
  console.log=(tag,data)=>{if(tag==="NIMO_DECISION_OUTCOME")outcomes.push(JSON.parse(data));};
@@ -94,7 +98,7 @@ async function run(arm){
   const u=new URL(url), req=JSON.parse(init.body);
   assert.equal(u.origin,"https://api.openai.com");
   assert.ok(["/v1/responses","/v1/chat/completions"].includes(u.pathname));
-  const primary = u.pathname === "/v1/responses" && req.tools?.some(tool => tool.name === "think") === true;
+  const primary = u.pathname === "/v1/responses" && req.tools?.some(tool => tool.name === "think" || tool.name === "reply") === true;
    if (primary) {
      assert.ok(++decisions <= target);
      if (treatment) offerReflection(req, openProjects());
@@ -103,6 +107,19 @@ async function run(arm){
    function deliver(body) {
      if (primary && treatment) pending = extractReflection(body);
      return Response.json(body);
+   }
+   if (visitor && primary && (decisions === 1 || !paid)) {
+     const reading = ["read_document",{path:fieldNotes,goal:null}];
+     const choices = [
+       reading,
+       ["reply",{text:"The garden is quiet today.",replyIntent:null}],
+       reading,
+       ["write_document",{path:fieldNotes,content:"Amber adds up to 35 fullness. Blue has no effect. Red reduces fullness by up to 18.",goal:null}],
+       reading
+     ];
+     if (decisions === 2) assert.deepEqual(req.tools.map(t=>t.name),["reply"]);
+     const [name,args] = choices[decisions-1];
+     return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,intentDisposition:"keep"})}]});
    }
    if (!paid) {
      if (!primary) return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
@@ -156,6 +173,12 @@ async function run(arm){
      assert.ok(++loops < 5000);
      const previous = decisions;
      pending = null;
+     if (visitor && decisions === 1) {
+       assert.equal(outcomes.at(-1)?.tool,"read_document");
+       assert.equal(outcomes.at(-1)?.failed,false);
+       sqlite.prepare("INSERT INTO events(kind,content,action) VALUES('visitor',?,'VISITOR')")
+         .run("What is the garden like today?");
+     }
      const result = await tick(env,true);
      if (fatal) throw Error(fatal);
      if (previous === decisions && result.status === "action_in_progress") {
@@ -173,11 +196,14 @@ async function run(arm){
        assert.equal(state().currentActivity,"think");
        await applyReflection(pending,state(),openProjects(),engine,DB,sqlite);
      }
-     attempts.push({decision:decisions,action:state().currentActivity,goal:state().currentGoal,
+     attempts.push({decision:decisions,action:result.action === "REPLY" ? "reply" : state().currentActivity,goal:state().currentGoal,
        fullness:Math.round((1-state().emotions.hunger)*100),commitment:pending?.commitment??null,projects:openProjects().length,status:result.status});
      report();
    }
-   if (!paid && interrupted) {
+   if (!paid && visitor) {
+     assert.deepEqual(resume(),{replied:true,resumed:true,finishedNotes:true,firstReturn:"decision:3"});
+   }
+   if (!paid && interrupted && !visitor) {
      assert.deepEqual(resume(),{ate:true,resumed:true,finishedNotes:true});
      assert.ok(attempts[1].fullness>attempts[0].fullness);
    }
