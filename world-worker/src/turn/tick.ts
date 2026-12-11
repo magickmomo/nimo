@@ -1,3 +1,4 @@
+import {interactionLook} from "./interaction-look";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
@@ -225,8 +226,10 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
-  const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
-    ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
+  const markerEnabled=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage;
+  const marker=markerEnabled?await readMarker(env.DB):null;
+  const planMenu=markerEnabled
+    ?withMarkerMenu(baseMenu,marker,position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
   const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
   const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
@@ -432,6 +435,9 @@ export async function tick(env: Env, experiment = false) {
     curiosityNoveltyKeys:novelty.keys,
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
     currentActivity: pendingMessage ? state.currentActivity : d.activity,
+    interactionLook: !toolFailed&&toolEventId!==null
+      ? interactionLook(d.toolCall,position,new Date().toISOString(),wildflowers.patches,marker?.approved_at?marker:null)
+      : undefined,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,

@@ -1,3 +1,16 @@
+import type {InteractionLook} from "../../../shared/world-model/world";
+import type {Point} from "../../lib/world-map";
+
+export const INTERACTION_LOOK_MS=20_000;
+export function interactionHeading(look:InteractionLook|undefined,at:Point,now:number,canTurn:boolean,displayCenter?:{x:number;z:number}) {
+  if(!look||!canTurn||look.from.x!==at.x||look.from.y!==at.y)return undefined;
+  const started=Date.parse(look.at),age=now-started;
+  if(!Number.isFinite(age)||age<0||age>=INTERACTION_LOOK_MS)return undefined;
+  const target=displayCenter??{x:look.target.x,z:look.target.y};
+  const dx=target.x-at.x,dz=target.z-at.y;
+  return dx||dz?Math.atan2(dx,dz):undefined;
+}
+
 // Grid x is scene X; grid y is scene Z. The model's face points along +Z.
 export function nimoHeading(path:readonly {x:number;y:number}[],progress:number,walking:boolean) {
   if(path.length<2||(!walking&&progress<=0))return undefined;

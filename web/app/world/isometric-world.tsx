@@ -1,7 +1,8 @@
 "use client";
 
-import {nimoHeading} from "./nimo-animation";
+import {interactionHeading,INTERACTION_LOOK_MS,nimoHeading} from "./nimo-animation";
 
+import type {InteractionLook} from "../../../shared/world-model/world";
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
 import {TerminalSprite} from "./terminal-sprite";
 import {GalleryWallSprite} from "./gallery-wall-view";
@@ -195,14 +196,14 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, interactionLook, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   galleryWall?:GalleryArtwork|null;
   wearsMiningHelmet?:boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
+  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; interactionLook?:InteractionLook; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
@@ -279,6 +280,16 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     return ()=>window.clearInterval(timer);
   },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length,replayDeadline,lastRestedAt,sleeping]);
 
+  const interactionAt=interactionLook?.at;
+  useEffect(()=>{
+    if(!interactionAt)return;
+    const now=Date.now(),remaining=Date.parse(interactionAt)+INTERACTION_LOOK_MS-now;
+    if(!Number.isFinite(remaining)||remaining<=0||remaining>INTERACTION_LOOK_MS)return;
+    setClock(now);
+    const timer=window.setTimeout(()=>setClock(Date.now()),remaining+1);
+    return ()=>window.clearTimeout(timer);
+  },[interactionAt]);
+
   // D1 owns the route and arrival; presentation alone interpolates the shared timeline.
   const authoritative=position??{x:4,y:4};
   const frame=movementFrame({position:authoritative,journey,now:clock,sleeping,lastRestedAt,budgetBenchRest,
@@ -287,6 +298,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const current=frame.position;
   const route=journey?.path??[];
   const heading=nimoHeading(route,frame.progress,moving);
+  const target=interactionLook?.target;
+  const lookCenter=!target?undefined:interactionLook?.objectId===SHOP_ID?shopDisplayCenter(target.x,target.y)
+    :interactionLook?.objectId===ORACLE_ID?oracleDisplayCenter(target.x,target.y)
+    :interactionLook?.objectId===BENCH_ID?benchCenter(target.x,target.y):undefined;
+  const lookHeading=interactionHeading(interactionLook,authoritative,clock,!moving&&!sleeping&&!seated&&!thinking,lookCenter);
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
@@ -416,6 +432,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
             data-three-heading={three.active&&sprite.kind==="nimo"?heading:undefined}
+            data-three-look-heading={three.active&&sprite.kind==="nimo"?lookHeading:undefined}
             data-three-nimo-glow={three.active&&sprite.kind==="nimo"&&oracleActive?true:undefined}
             data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}

@@ -1,3 +1,7 @@
+import type {Point} from "./map-layout";
+
+export type InteractionLook = { from:Point; target:Point; objectId?:string; at:string };
+
 export type PendingIntent = { text: string; sourceEventId: number; acceptedAt: string };
 
 export type WorldState = {
@@ -5,6 +9,7 @@ export type WorldState = {
   emotions: { energy: number; happiness: number; boredom: number; curiosity?: number; hunger: number };
   currentGoal: string | null;
   currentActivity: string;
+  interactionLook?: InteractionLook; // Public coordinates only; presentation, not decision input.
   lastRestedAt?: string | null; // Successful nook rest; presentation only, no need changes.
   tools: string[];
   tickCount: number;
