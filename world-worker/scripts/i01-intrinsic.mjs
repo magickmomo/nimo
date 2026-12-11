@@ -5,8 +5,9 @@ import {build} from "esbuild";
 import {isolatedWorld} from "./isolated-world.mjs";
 const [mode,out]=process.argv.slice(2);
 assert.ok(["smoke","paid","validate"].includes(mode)&&out);
-const paid=mode!=="smoke", target=mode==="paid"?50:1;
+const paid=mode!=="smoke", target=mode==="paid"?Number(process.env.EXPERIMENT_DECISIONS??10):1;
 assert.ok(!paid||process.env.OPENAI_API_KEY);
+assert.ok(Number.isInteger(target)&&target>=1&&target<=50);
 mkdirSync(out,{recursive:true});
 const originalFetch=globalThis.fetch, log=console.log.bind(console);
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -126,7 +127,7 @@ async function run(arm){
   // Conservative local experiment ceiling, independent of production ledgers.
   if(calls.length>=250){fatal="Request count cap";throw Error(fatal);}
   const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
-  if(spent+reserve>.16){fatal="Arm cost ceiling";throw Error(fatal);}
+  if(spent+reserve>(target<=10?.05:.16)){fatal="Arm cost ceiling";throw Error(fatal);}
   spent+=reserve;
   const response=await originalFetch(url,init);
   const body=await response.clone().json().catch(()=>null);
