@@ -43,7 +43,7 @@ async function run(arm){
  const {tick,advanceJourney,dynamicAppraise,appraisalRequest}=await worker(arm);
  const env={DB,OPENAI_API_KEY:paid?process.env.OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",COMPACT_CONTEXT:"true"};
  const attempts=[],calls=[],outcomes=[],appraisals=[],history=[];
- let decisions=0, spent=0;
+ let decisions=0, spent=0, fatal=null;
  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
  const initial=state().emotions;
  let seenEvent=sqlite.prepare("SELECT COALESCE(MAX(id),0) AS id FROM events").get().id;
@@ -62,7 +62,7 @@ async function run(arm){
   // Conservative local experiment ceiling, independent of production ledgers.
   assert.ok(calls.length<180,"Request count cap");
   const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
-  assert.ok(spent+reserve<=.50,"Arm cost ceiling");
+  if(spent+reserve>.25){fatal="Arm cost ceiling";throw Error(fatal);}
   spent+=reserve;
   const response=await originalFetch(url,init);
   const body=await response.clone().json().catch(()=>null);
@@ -70,7 +70,7 @@ async function run(arm){
   const input=usage?.input_tokens??usage?.prompt_tokens, output=usage?.output_tokens??usage?.completion_tokens;
   if(Number.isFinite(input)&&Number.isFinite(output))spent+=input*.000000125+output*.000000625-reserve;
   calls.push({primary,model:req.model,status:response.status,usage});
-  if(primary&&Number.isFinite(input))assert.ok(input<=6000,"Decision input exceeded 6000 tokens");
+  if(primary&&Number.isFinite(input)&&input>6000){fatal="Decision input exceeded 6000 tokens";throw Error(fatal); }
   return response;
  };
  const provider={model:"gpt-6-luna",async complete(system,input){
@@ -110,13 +110,23 @@ async function run(arm){
     if(arm==="discovery"&&gain!==null)sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.curiosity',?) WHERE id=1").run(clamp(state().emotions.curiosity-.20*gain));
     await delay(750);continue;
    }
+   if(fatal)throw Error(fatal);
+   if(result.status==="model_error"){
+    const diagnostic=sqlite.prepare("SELECT content FROM events WHERE action=\x27ERROR\x27 ORDER BY id DESC LIMIT 1").get()?.content??"Unknown model error";
+    attempts.push({ordinal:decisions,status:"model_error",diagnostic,pressureBefore:before,pressureAfter:state().emotions.curiosity});
+    report();log(arm+" "+decisions+"/"+target+" model_error: "+diagnostic.slice(0,250));continue;
+   }
    assert.equal(result.status,"ok",JSON.stringify(result));
    const {gain}=await observe();
    if(arm==="discovery")sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.curiosity',?) WHERE id=1").run(nextPressure(before,gain));
-   attempts.push({ordinal:decisions,pressureBefore:before,pressureAfter:state().emotions.curiosity,discoveryGain:gain});
+   attempts.push({ordinal:decisions,status:"ok",pressureBefore:before,pressureAfter:state().emotions.curiosity,discoveryGain:gain});
    report();log(arm+" "+decisions+"/"+target);
   }
   assert.equal(decisions,target);
  }finally{report();globalThis.fetch=originalFetch;console.log=log;sqlite.close();}
 }
-for(const arm of ["control","discovery"])await run(arm);
+const failures=[];
+for(const arm of ["discovery","control"]){
+ try{await run(arm);}catch(e){failures.push({arm,error:String(e)});log(arm+" stopped: "+String(e));}
+}
+if(failures.length)process.exitCode=1;
