@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS affect_shadow_live (
  observed_at INTEGER NOT NULL,
  action TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('claimed','applied','skipped','error')),
+ claimed_at INTEGER NOT NULL,
  day TEXT NOT NULL,
  charged INTEGER NOT NULL CHECK(charged>=0),
  model TEXT NOT NULL,
@@ -21,3 +22,4 @@ CREATE TABLE IF NOT EXISTS affect_shadow_live (
  output_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS affect_shadow_live_day ON affect_shadow_live(day);
+CREATE INDEX IF NOT EXISTS affect_shadow_live_status ON affect_shadow_live(status,claimed_at);
