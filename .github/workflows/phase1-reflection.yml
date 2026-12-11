@@ -26,7 +26,7 @@ jobs:
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
       - name: Verify both groups receive the same raw gardening history
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" initiative
-      - name: Compare ten autonomous decisions per group with the same recurring garden problem
+      - name: Compare ten autonomous decisions per group with the same recurring garden problem, including rejected choices
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" initiative
