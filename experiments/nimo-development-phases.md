@@ -48,3 +48,11 @@ For a matched retest, use a visitor reply during unfinished work. The existing v
 [Run 48900822199](https://github.com/magickmomo/nimo/actions/runs/48900822199) used one scripted opening of the same unfinished fruit reference, then the same visitor question and ten autonomous decisions per group. Both replied, returned to write the original notes on the first turn after replying, verified the document and closed the project. All 328 Worker tests, type checking and scripted checks passed. The paired run cost about 1.22p.
 
 After closing the project, the instructions-only run moved on to drawing. The reflection run thought and then spent five decisions reading documents. Neither used the optional reflection commitment. This test shows resumption after a one-turn interruption with the current goal and project visible in both groups. Leave the broader phase in progress. Mark 1B demonstrated in this setup and move to 1C, which asks whether Nimo notices a recurring problem in the world without a project or solution supplied.
+
+### Phase 1C — Notice a recurring problem
+
+[Run 48901647631](https://github.com/magickmomo/nimo/actions/runs/48901647631) gave both groups three dry planted plots, a watering can with one use left, and raw fixture events from two rounds involving refill trips. Both started full, with neither a goal nor a project. The ten-decision comparison produced ordinary gardening in the baseline. The reflection group picked fruit, then used THINK to set and pursue a sketching aim. Neither described the refill pattern as a problem or acted to investigate it. Neither created a project. Phase 1C remains open.
+
+All 328 Worker tests, type checking, and the scripted fixture checks passed. An earlier [attempt](https://github.com/magickmomo/nimo/actions/runs/48901379889) stopped when a drawing point fell outside the canvas. The comparison now records rejected decisions and continues within the decision window. The complete pair cost 1.28p, or about 2.12p including the earlier attempt.
+
+The previous trips were fixture history and the can could be managed with the normal refill tool. A stronger follow-up would let Nimo encounter a repeated, measurable obstacle during play, with evidence that it blocks an outcome he has already chosen to pursue. Keep that follow-up in Phase 1C before testing independent project creation.
