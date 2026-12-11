@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 120
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      EXPERIMENT_DECISIONS: '10'
+      EXPERIMENT_DECISIONS: '50'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +25,7 @@ jobs:
       - run: |
           npm test --prefix world-worker
           npm run typecheck --prefix world-worker
-      - name: Validate stroke schema with isolated smoke test and 10 decisions per arm
+      - name: Validate stroke schema with isolated smoke test and 50 decisions per arm
         run: |
           test -n "$OPENAI_API_KEY"
           node world-worker/scripts/i01-intrinsic.mjs smoke "$RUNNER_TEMP/i02"
