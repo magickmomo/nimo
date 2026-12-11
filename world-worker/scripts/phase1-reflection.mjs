@@ -72,7 +72,7 @@ async function run(arm){
   const u=new URL(url), req=JSON.parse(init.body);
   assert.equal(u.origin,"https://api.openai.com");
   assert.ok(["/v1/responses","/v1/chat/completions"].includes(u.pathname));
-  const primary=u.pathname==="/v1/responses";
+  const primary = u.pathname === "/v1/responses" && req.tools?.some(tool => tool.name === "think") === true;
    if (primary) {
      assert.ok(++decisions <= target);
      if (treatment) offerReflection(req, openProjects());
@@ -107,7 +107,7 @@ async function run(arm){
   // Conservative local experiment ceiling, independent of production ledgers.
   if(calls.length>=250){fatal="Request count cap";throw Error(fatal);}
   const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
-  if(spent+reserve>0.04){fatal="Arm cost ceiling";throw Error(fatal);}
+  if(spent+reserve>0.03){fatal="Arm cost ceiling";throw Error(fatal);}
   spent+=reserve;
   const response=await originalFetch(url,init);
   const body=await response.clone().json().catch(()=>null);
