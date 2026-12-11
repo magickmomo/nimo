@@ -22,6 +22,7 @@ export default function SettingsOwnerTools({snapshot,onRefresh}:{
     <div className="voice-controls">{panels.map(name=>
       <button key={name} type="button" aria-haspopup="dialog" onClick={()=>setActive(name)}>{name}</button>
     )}</div>
+    <p><a href="/world/settings/affect">Emotional history (shadow)</a></p>
     {active==="Memories"&&<WorldMemoriesPanel onClose={close}/>}
     {active==="Notes"&&<WorldNotesPanel notes={snapshot?.documents} offline={Boolean(snapshot?.offline)} onClose={close} onRefresh={onRefresh}/>}
     {active==="Requests"&&<WorldRequestsPanel onClose={close} onUpdated={onRequestsUpdated}/>}
