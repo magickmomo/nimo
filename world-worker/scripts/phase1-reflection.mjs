@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
+import {setTimeout as delay} from "node:timers/promises";
+import {build} from "esbuild";
+import {isolatedWorld} from "./isolated-world.mjs";
+import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
+const [mode,out] = process.argv.slice(2);
+assert.ok(["paid","smoke"].includes(mode) && out);
+const paid = mode === "paid";
+const target = paid ? 10 : 5;
+assert.ok(!paid||process.env.OPENAI_API_KEY);
+assert.ok(Number.isInteger(target)&&target>=1&&target<=50);
+mkdirSync(out,{recursive:true});
+const originalFetch=globalThis.fetch, log=console.log.bind(console);
+const guidance="Fullness 100 is full, 0 is starving. When survival is satisfied, you may pursue activities for their own intrinsic reward: understanding, expression or accomplishment. Learned preferences are estimates from your own past experiences, not orders or assigned goals. Consider them alongside opportunities, effort and intentions. Untried activities have uncertain neutral reward and may be worth trying; there is no required variety or productivity. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.";
+async function worker(arm){
+ const {outputFiles}=await build({entryPoints:[new URL("../src/index.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node",plugins:[{name:"d01-experiment-only",setup(ctx){
+  ctx.onLoad({filter:/\/src\/index\.ts$/},({path})=>({contents:readFileSync(path,"utf8")+'\nexport { createProject, updateProject } from "./projects";\nexport { recordProgress, validateIntention } from "./intention-progress";\nexport { advanceJourney } from "./journeys";\nexport { dynamicAppraise } from "./affect/dynamic-appraisal";\nexport { appraisalRequest } from "./affect/live";\nexport { WORLD_OBJECTS,WORLD_SIZE,isWalkable,observableProperties } from "../../shared/world-model/world-map";\nexport { inspectAndRemember } from "./memory";\n',loader:"ts"}));
+  if(arm!=="control")ctx.onLoad({filter:/\/src\/decision\/decide\.ts$/},({path})=>{
+   let s=readFileSync(path,"utf8");const old="Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.";
+   assert.ok(s.includes(old)); s=s.replace(old,guidance);
+   const k="curiosity:Math.round((modelEmotions.curiosity??0.35)*100)";
+   assert.ok(s.includes(k));s=s.replace(","+k,"");
+   const context="const workingContext={";assert.ok(s.includes(context));s=s.replace(context,context+"\n    intrinsicPreferences:(env as any).INTRINSIC_PREFERENCES??[],");
+   return {contents:s,loader:"ts"};
+  });
+  if(arm!=="control")ctx.onLoad({filter:/\/src\/turn\/tick\.ts$/},({path})=>{
+   let s=readFileSync(path,"utf8");
+   const k="(emotions.curiosity??0.35)-asyncNovelty";
+   assert.ok(s.includes(k));s=s.replace(k,"(emotions.curiosity??0.35)");
+   const k2="emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,";
+   assert.ok(s.includes(k2));s=s.replace(k2,"emotions:state.emotions,");
+   return {contents:s,loader:"ts"};
+  });
+ }}]});
+ return import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+}
+async function run(arm){
+ const engine = await worker(arm);
+ const {sqlite,DB}=isolatedWorld();
+ // Identical initial capabilities, including a sketchbook; no assigned activity or goal.
+ sqlite.prepare("INSERT OR IGNORE INTO nimo_sketchbook(id,owned_at,purchase_key) VALUES(1,?,?)").run(new Date().toISOString(),"i01-fixture");
+ const {WORLD_OBJECTS,WORLD_SIZE,isWalkable,inspectAndRemember,tick} = engine;
+ const past=new Date(Date.now()-3600000).toISOString();
+ const fixture=[];
+ for(let y=0;y<WORLD_SIZE;y++)for(let x=0;x<WORLD_SIZE;x++){
+  sqlite.prepare("INSERT OR IGNORE INTO world_seen(x,y,first_seen) VALUES(?,?,?)").run(x,y,past);
+  if(isWalkable({x,y}))sqlite.prepare("INSERT OR IGNORE INTO world_visited(x,y,first_visited,last_visited) VALUES(?,?,?,?)").run(x,y,past,past);
+ }
+ for(const o of WORLD_OBJECTS){const result=await inspectAndRemember(DB,o);fixture.push({id:o.id,description:result.description});}
+ sqlite.exec("UPDATE world_food_trees SET seen_fruit=fruit,last_seen_stock=stock,last_inspected_at=\x27"+past+"\x27; UPDATE vending_state SET coins=10,inspected_at=\x27"+past+"\x27;");
+ for(let i=0;i<5;i++)sqlite.prepare("INSERT INTO world_food_inventory(fruit) VALUES(?)").run("amber");
+ sqlite.prepare("UPDATE world SET state=json_set(state,\x27$.emotions.hunger\x27,0,\x27$.currentGoal\x27,NULL,\x27$.lastTick\x27,?,\x27$.curiosityNoveltyKeys\x27,?) WHERE id=1").run(new Date().toISOString(),JSON.stringify([...fixture.map(o=>"inspect:"+o.id+":first"),"food:effect:amber","food:effect:blue","food:effect:red"]));
+ const worldKnowledge="Previously explored the entire garden and inspected its objects. Familiar food effects from prior observations: amber improves fullness by up to 35 points, blue has no effect, red reduces fullness by up to 18 points. Known objects: "+fixture.map(o=>o.id).join(", ")+". The sketchbook is owned; documents and the Terminal can be used with their normal prerequisites.";
+ sqlite.prepare("INSERT INTO events(kind,content,action,created_at) VALUES(?,?,?,?)").run("thought",worldKnowledge,"OBSERVE",past);
+ assert.equal(sqlite.prepare("SELECT count(*) AS n FROM world_seen").get().n,WORLD_SIZE*WORLD_SIZE);
+ assert.equal(sqlite.prepare("SELECT count(*) AS n FROM world_food_inventory").get().n,5);
+ assert.equal(sqlite.prepare("SELECT count(*) AS n FROM object_observations").get().n,WORLD_OBJECTS.length);
+ const env={DB,OPENAI_API_KEY:paid?process.env.OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",COMPACT_CONTEXT:"true",TERMINAL_ENABLED:"true",WORKSHOP_WRITER:{fetch:async(_url,init)=>{const {project}=JSON.parse(init.body);drafts.push({slug:project.slug,bytes:JSON.stringify(project).length});return Response.json({status:"saved"});}}};
+ const calls = [], attempts = [], outcomes = [], drafts = [];
+ const openProjects = () => sqlite.prepare("SELECT * FROM nimo_projects WHERE status IN ('active','paused') ORDER BY id").all();
+ const treatment = arm === "reflection";
+ let pending = null;
+ let decisions=0, spent=0, fatal=null;
+ const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
+ const initial=state().emotions; assert.equal(initial.hunger,0);
+ const report = () => writeFileSync(out+"/"+mode+"-"+arm+".json",JSON.stringify({
+   arm, attempts, calls, outcomes, drafts, projects:openProjects(), estimatedGBP:spent
+ },null,2));
+ console.log=(tag,data)=>{if(tag==="NIMO_DECISION_OUTCOME")outcomes.push(JSON.parse(data));};
+ globalThis.fetch=async(url,init)=>{
+  const u=new URL(url), req=JSON.parse(init.body);
+  assert.equal(u.origin,"https://api.openai.com");
+  assert.ok(["/v1/responses","/v1/chat/completions"].includes(u.pathname));
+  const primary=u.pathname==="/v1/responses";
+   if (primary) {
+     assert.ok(++decisions <= target);
+     if (treatment) offerReflection(req, openProjects());
+     init = {...init, body:JSON.stringify(req)};
+   }
+   function deliver(body) {
+     if (primary && treatment) pending = extractReflection(body);
+     return Response.json(body);
+   }
+   if (!paid) {
+     if (!primary) return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
+     const think = req.tools.find(t => t.name === "think");
+     assert.equal(think.parameters.required.includes("commitment"), treatment);
+     const project = openProjects()[0];
+     if (treatment && decisions > 1) {
+       assert.ok(req.input.includes("Fixture study"));
+       assert.ok(req.input.includes("Record a comparison"));
+     }
+     if (decisions === 5) {
+       return deliver({output:[{type:"function_call",name:"write_document",
+         arguments:JSON.stringify({path:"study.txt",content:"Fixture observation",goal:null,intentDisposition:"keep"})}]});
+     }
+     const commitment = [
+       {kind:"save",title:"Fixture study",goal:"Compare observations"},
+       {kind:"aim",goal:"Check supplies"},
+       {kind:"resume",id:project?.id}, null
+     ][decisions-1];
+     const thought = {purpose:"planning",assessment:"Offline fixture",nextStep:"Record a comparison",
+       evidenceEventIds:[],intentDisposition:"keep",...(treatment ? {commitment} : {})};
+     return deliver({output:[{type:"function_call",name:"think",arguments:JSON.stringify(thought)}]});
+   }
+  // Conservative local experiment ceiling, independent of production ledgers.
+  if(calls.length>=250){fatal="Request count cap";throw Error(fatal);}
+  const reserve=(Buffer.byteLength(init.body)+4096)*.000000125+(req.max_output_tokens??req.max_completion_tokens??2200)*.000000625;
+  if(spent+reserve>(target<=10?.05:.16)){fatal="Arm cost ceiling";throw Error(fatal);}
+  spent+=reserve;
+  const response=await originalFetch(url,init);
+  const body=await response.clone().json().catch(()=>null);
+  const usage=body?.usage;
+  const input=usage?.input_tokens??usage?.prompt_tokens, output=usage?.output_tokens??usage?.completion_tokens;
+  if(Number.isFinite(input)&&Number.isFinite(output))spent+=input*.000000125+output*.000000625-reserve;
+  calls.push({primary,model:req.model,status:response.status,usage});
+  if(primary&&Number.isFinite(input)&&input>6000){fatal="Decision input exceeded 6000 tokens";throw Error(fatal); }
+ };
+ try {
+   let loops = 0;
+   while (decisions < target) {
+     assert.ok(++loops < 5000);
+     const previous = decisions;
+     pending = null;
+     const result = await tick(env,true);
+     if (fatal) throw Error(fatal);
+     if (previous === decisions && result.status === "action_in_progress") {
+       await delay(750);
+       continue;
+     }
+     assert.equal(decisions,previous+1);
+     assert.ok(["ok","action_in_progress"].includes(result.status),JSON.stringify(result));
+     if (pending) {
+       assert.equal(result.status,"ok");
+       assert.equal(state().currentActivity,"think");
+       await applyReflection(pending,state(),openProjects(),engine,DB,sqlite);
+     }
+     attempts.push({decision:decisions,action:state().currentActivity,goal:state().currentGoal,
+       commitment:pending?.commitment??null,projects:openProjects().length,status:result.status});
+     report();
+   }
+   if (!paid) {
+     assert.equal(openProjects().length,treatment ? 1 : 0);
+     assert.deepEqual(attempts.map(a=>a.goal),treatment ?
+       ["Compare observations","Check supplies","Compare observations","Compare observations","Compare observations"] :
+       Array(5).fill(null));
+     assert.equal(outcomes.at(-1).tool,"write_document");
+     assert.equal(outcomes.at(-1).failed,false);
+   }
+   log("PHASE1 "+JSON.stringify({arm,attempts,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+ } finally {
+   report();
+   globalThis.fetch=originalFetch;
+   console.log=log;
+   sqlite.close();
+ }
+}
+for (const arm of ["instructions","reflection"]) {
+  try { await run(arm); }
+  catch (error) {
+    log(arm+" failed "+String(error).slice(0,400));
+    process.exitCode=1;
+    break;
+  }
+}
