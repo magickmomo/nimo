@@ -11,7 +11,8 @@ permissions:
 jobs:
   experiment:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    environment: world-004
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +24,10 @@ jobs:
           npm run typecheck --prefix world-worker
       - name: Check reflection and recall across five scripted decisions per group
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
+      - name: Compare ten autonomous decisions per group
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
