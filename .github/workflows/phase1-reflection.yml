@@ -24,10 +24,12 @@ jobs:
           npm run typecheck --prefix world-worker
       - name: Check reflection and recall across five scripted decisions per group
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
-      - name: Compare ten autonomous decisions per group excluding background calls
+      - name: Verify eating and resumption of the unfinished reference
+        run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" interruption
+      - name: Compare ten autonomous decisions after the hunger interruption
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1"
+        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" interruption
       - uses: actions/upload-artifact@v4
         if: always()
         with:
