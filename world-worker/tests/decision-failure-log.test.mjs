@@ -17,7 +17,9 @@ const cases=[
   ["structured_thought_invalid_fields",()=>reply(fn("think",{...validThought,purpose:"unknown"}))],
   ["structured_thought_invalid_text",()=>reply(fn("think",{...validThought,assessment:privateText.repeat(25)}))],
   ["structured_thought_invalid_evidence",()=>reply(fn("think",{...validThought,evidenceEventIds:[9999]}))],
-  ["intention_update_invalid",()=>reply(fn("update_intention",{reason:privateText}))],
+  ["intention_update_invalid_fields",()=>reply(fn("update_intention",{reason:privateText}))],
+  ["intention_update_invalid_goal",()=>reply(fn("update_intention",{operation:"revise",goal:privateText,reason:"A reason.",evidenceEventIds:[]}))],
+  ["intention_update_invalid_evidence",()=>reply(fn("update_intention",{operation:"set",goal:"Reach the garden nook",reason:privateText,evidenceEventIds:[9999]}))],
   ["decision_validation_failed",()=>reply(fn("draft_social_post",{text:privateText}))],
 ];
 for(const [code,response] of cases){

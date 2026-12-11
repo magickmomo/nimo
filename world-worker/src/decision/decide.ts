@@ -80,6 +80,13 @@ Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohi
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+  const compact=env.COMPACT_CONTEXT==='true';
+  // The native tool schemas already carry arguments and allowed values.
+  const compactSystem = `You are Nimo. Choose one offered tool; capabilityCatalogue lists prerequisites, not permission. Use verified outcomes, current perception and historical memory; don't invent outcomes.
+16×16, one-based; north −y, east +x. Travel to reachable walkable tiles; inspect adjacent objects. Notes are interpretations. Fullness 100 is full, 0 is starving; curiosity does not trump needs or routines. Energy, happiness and boredom are paused. Learn food effects from outcomes; capacity nine.
+${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, three questions per run.':'Oracle: three free questions daily, then 10 garden coins; failures refund coins.'} Ask within two cardinal steps. Research runs in the background; keep acting and retrieve it with search_memory. It is reference, not lived experience.
+Documents: lowercase .txt, 2,000 characters, 100 files. Read before revising; writes replace. Canvas 240×180; 1–8 strokes, each 2–24 points, hex colour, width 1–8. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects. Optional creator requests describe an obstacle and prior attempts; suggestions are not orders. expand_world proposes only.
+Reply only to a waiting visitor. Movement resumes afterward. A commitment is optional; complete it only on the successful fulfilling action, or abandon it. Goals are optional and revisable. Use search_memory for experience, memories, documents, art and research; results appear next turn.`;
   const markerGuidance=menu.tools.includes(PROPOSE_MARKER)
     ? "\nYou may privately propose a stone marker on your current tile. Explain what makes this spot worth marking, without private details. It appears only if approved." : "";
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
@@ -153,15 +160,21 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
   const progressContext=progress?progressView(state.currentGoal,progress):null;
   const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
-  const compact=env.COMPACT_CONTEXT==='true';
+  const offeredIntentionIds=new Set(intentionProgress&&!pendingMessage ? [...offeredExperienceIds,
+    ...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])] : []);
+  const verifiedIntentionIds=new Set(offeredIntentionIds.size
+    ? history.filter(e=>offeredIntentionIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
+    : []);
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
-    ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>
-      a.action==="eat_fruit"&&a.status==="observed"&&a.outcome
-        ? {...a,outcome:mealOutcomeForDecision(a.outcome)} : a)}}:{}),
+    ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>{
+      if(compact&&a.eventId!==null&&offeredExperienceIds.has(a.eventId))return {...a,outcome:null};
+      if(a.action==="eat_fruit"&&a.status==="observed"&&a.outcome)return {...a,outcome:mealOutcomeForDecision(a.outcome)};
+      return compact&&a.status==="unverified"&&a.outcome ? {...a,outcome:a.outcome.slice(0,64)} : a;
+    })}}:{}),
     pendingIntent:state.pendingIntent??null,
     latestThinking:latestThought
       ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
@@ -198,10 +211,10 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     ...(criticalNeed?{}:{priorityMode:priority.mode}),
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
-    ? "\nUse intentionProgress as an account of recent attempts. Verified outcomes show what happened, while relevance to your goal depends on your assessment. familiarExplorationAttempts counts moves to already-visited destinations, no movement, and unchanged inspections without a first arrival or new/changed inspection. It is not a judgement about your goal. If reviewSuggested is true, consider whether your intention still serves you; keeping, revising, or ending it are all valid. You may keep acting, or freely use update_intention to set or revise an aim, abandon it or record completion with evidence. Cite verified outcome IDs from this request. Use a brief reason and null goal for abandon or complete."
+    ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; cite only IDs offered by that tool."
     : "";
   const messages = [
-    {role:"system",content:system+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -214,7 +227,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields)]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields(eligibleThoughtEvidence):{text:textField}),intentDisposition:disposition}))];
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields(eligibleThoughtEvidence):{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
@@ -281,9 +294,7 @@ Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JO
     });const {intentDisposition,text,replyIntent,goal,...parameters}=args;
       if(intentionProgress&&call.name==="update_intention"){
         if(pendingMessage)throw new DecisionFailure("intention_update_invalid","Intention updates are unavailable during a visitor reply");
-        const offeredIds=new Set([...offeredExperienceIds,...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])]);
-        const verifiedIds=new Set(history.filter(e=>offeredIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id));
-        intentionUpdate=decisionStage("intention_update_invalid",()=>validateIntention(args,state.currentGoal,verifiedIds));
+        intentionUpdate=validateIntention(args,state.currentGoal,verifiedIntentionIds);
         return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
           identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"});
       }

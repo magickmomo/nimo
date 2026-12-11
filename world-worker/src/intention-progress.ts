@@ -1,6 +1,7 @@
 import {explorationSignal,type ObservableEffect} from "./turn/observable-effects";
 import type {ExperienceEvent} from "./memory";
 import {eligibleEvent} from "./memory";
+import {DecisionFailure} from "./decision/decision-failure";
 
 type Status = "failed"|"unchanged"|"observed"|"pending"|"unverified";
 type Attempt = {tick:number;action:string;status:Status;eventId:number|null;outcome:string|null;intentionSince:number|null;effect?:ObservableEffect};
@@ -13,28 +14,30 @@ export type IntentionUpdate = {
 type Transition = IntentionUpdate & {tick:number};
 export type IntentionProgress = {since:number|null;attempts:Attempt[];lastTransition:Transition|null;familiarExplorationAttempts?:number};
 
-export const intentionFields = {
-  operation:{type:"string",enum:["set","revise","abandon","complete"]},
-  goal:{type:["string","null"]},
-  reason:{type:"string"},
-  evidenceEventIds:{type:"array",items:{type:"integer"}},
-};
+export const intentionFields = (currentGoal:string|null, verifiedIds:ReadonlySet<number>) => ({
+  operation:{type:"string",enum:currentGoal ? (verifiedIds.size?["revise","abandon","complete"]:["revise","abandon"]) : ["set"]},
+  goal:{type:currentGoal?["string","null"]:"string",description:"New aim (1–180 characters); null for abandon or complete."},
+  reason:{type:"string",description:"Brief reason, 1–180 characters."},
+  evidenceEventIds:{type:"array",maxItems:Math.min(4,verifiedIds.size),
+    items:{type:"integer",...(verifiedIds.size?{enum:[...verifiedIds]}:{})},
+    description:"Distinct IDs; complete requires one or more. Otherwise [] is valid."},
+});
 
 export function validateIntention(args:Record<string,unknown>, currentGoal:string|null, verifiedIds:ReadonlySet<number>):IntentionUpdate {
   const {operation,goal,reason,evidenceEventIds}=args;
   if(Object.keys(args).length!==4 || typeof reason!=="string" || !reason.trim() || reason.trim().length>180 ||
     (operation!=="set"&&operation!=="revise"&&operation!=="abandon"&&operation!=="complete")){
-    throw Error("Invalid intention update");
+    throw new DecisionFailure("intention_update_invalid_fields","Invalid intention update fields or reason");
   }
   const next=typeof goal==="string" ? goal.trim() : goal;
   if(operation==="set"||operation==="revise"){
     if(typeof next!=="string"||!next||next.length>180||next===currentGoal||
-      (operation==="set" ? Boolean(currentGoal) : !currentGoal))throw Error("Invalid next intention");
-  } else if(!currentGoal||next!==null)throw Error("Closing an intention requires an active goal and a null replacement");
+      (operation==="set" ? Boolean(currentGoal) : !currentGoal))throw new DecisionFailure("intention_update_invalid_goal","Invalid next intention");
+  } else if(!currentGoal||next!==null)throw new DecisionFailure("intention_update_invalid_goal","Closing an intention requires an active goal and a null replacement");
   if(!Array.isArray(evidenceEventIds)||evidenceEventIds.length>4||
     new Set(evidenceEventIds).size!==evidenceEventIds.length||
     !evidenceEventIds.every(id=>Number.isSafeInteger(id)&&verifiedIds.has(id))||
-    (operation==="complete"&&evidenceEventIds.length===0))throw Error("Intention evidence must cite verified request outcomes");
+    (operation==="complete"&&evidenceEventIds.length===0))throw new DecisionFailure("intention_update_invalid_evidence","Intention evidence must cite verified request outcomes");
   return {operation,goal:next as string|null,reason:reason.trim(),evidenceEventIds};
 }
 
