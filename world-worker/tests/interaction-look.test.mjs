@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const {tick,default:worker}=await loadWorldWorker();
-test("a verified object interaction saves its public target; blocked actions and idle do not",async t=>{
+test("facing survives idle and clears only after real travel",async t=>{
   const {DB,sqlite}=isolatedWorld();
   t.after(()=>sqlite.close());
   sqlite.exec(`UPDATE world_position SET x=12,y=11;
@@ -24,12 +24,17 @@ test("a verified object interaction saves its public target; blocked actions and
   assert.deepEqual(pose.from,{x:12,y:11});
   assert.deepEqual(pose.target,{x:13,y:11});
   assert.equal(pose.objectId,"wildflowers_001");
-  assert.ok(Number.isFinite(Date.parse(pose.at)));
   const snapshot=await worker.fetch(new Request("https://nimo.test/snapshot",{headers:{Authorization:"Bearer fixture"}}),
     {DB,WORLD_INTERNAL_SECRET:"fixture"},{waitUntil(){}});
   assert.equal(snapshot.status,200);
   assert.deepEqual((await snapshot.json()).world.state.interactionLook,pose);
   name="observe";args={text:"The patch is quiet."};
   assert.equal((await go()).action,"OBSERVE");
+  assert.deepEqual(state().interactionLook,pose);
+  name="travel_to";args={x:12,y:12};
+  assert.match((await go()).toolOutcome,/arrived/);
+  assert.equal(state().interactionLook,undefined);
+  name="travel_to";args={x:13,y:12};
+  assert.match((await go()).toolOutcome,/arrived/);
   assert.equal(state().interactionLook,undefined);
 });

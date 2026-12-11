@@ -7,7 +7,7 @@ import type {DecisionTool} from "../decision-schema";
 
 // Presentation only: use the actual target of a completed tool, never a nearby
 // object's guess or the model's prose. No navigation or access rules live here.
-export function interactionLook(call:DecisionTool|null,from:Point,at:string,
+export function interactionLook(call:DecisionTool|null,from:Point,
   flowers:readonly (Point&{id:string})[],marker?:Point|null):InteractionLook|undefined {
   if(!call)return;
   let target:(Point&{id?:string})|undefined;
@@ -25,6 +25,6 @@ export function interactionLook(call:DecisionTool|null,from:Point,at:string,
     case "write_code_draft":target=objectById(TERMINAL_ID);break;
     case "inspect_discovery_marker":if(marker)target={id:DISCOVERY_MARKER_ID,x:marker.x,y:marker.y};break;
   }
-  if(!target)return;
-  return {from:{x:from.x,y:from.y},target:{x:target.x,y:target.y},objectId:target.id,at};
+  if(!target||(target.x===from.x&&target.y===from.y))return;
+  return {from:{x:from.x,y:from.y},target:{x:target.x,y:target.y},objectId:target.id};
 }

@@ -1,6 +1,6 @@
 import type {Point} from "./map-layout";
 
-export type InteractionLook = { from:Point; target:Point; objectId?:string; at:string };
+export type InteractionLook = { from:Point; target:Point; objectId?:string };
 
 export type PendingIntent = { text: string; sourceEventId: number; acceptedAt: string };
 

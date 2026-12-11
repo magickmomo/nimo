@@ -424,6 +424,11 @@ export async function tick(env: Env, experiment = false) {
   const curiosity=d.action==="REPLY" || toolFailed ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
+  const priorLook=state.interactionLook;
+  const moved=effect?.kind==="position"&&effect.destination!=="already_there";
+  const keepLook=!moved&&priorLook?.from.x===position.x&&priorLook.from.y===position.y?priorLook:undefined;
+  const newLook=!toolFailed&&toolEventId!==null
+    ?interactionLook(d.toolCall,position,wildflowers.patches,marker?.approved_at?marker:null):undefined;
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
@@ -435,9 +440,7 @@ export async function tick(env: Env, experiment = false) {
     curiosityNoveltyKeys:novelty.keys,
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
     currentActivity: pendingMessage ? state.currentActivity : d.activity,
-    interactionLook: !toolFailed&&toolEventId!==null
-      ? interactionLook(d.toolCall,position,new Date().toISOString(),wildflowers.patches,marker?.approved_at?marker:null)
-      : undefined,
+    interactionLook:newLook??keepLook,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,

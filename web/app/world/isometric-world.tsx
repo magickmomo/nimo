@@ -1,6 +1,6 @@
 "use client";
 
-import {interactionHeading,INTERACTION_LOOK_MS,nimoHeading} from "./nimo-animation";
+import {interactionHeading,nimoHeading} from "./nimo-animation";
 
 import type {InteractionLook} from "../../../shared/world-model/world";
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
@@ -280,16 +280,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     return ()=>window.clearInterval(timer);
   },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length,replayDeadline,lastRestedAt,sleeping]);
 
-  const interactionAt=interactionLook?.at;
-  useEffect(()=>{
-    if(!interactionAt)return;
-    const now=Date.now(),remaining=Date.parse(interactionAt)+INTERACTION_LOOK_MS-now;
-    if(!Number.isFinite(remaining)||remaining<=0||remaining>INTERACTION_LOOK_MS)return;
-    setClock(now);
-    const timer=window.setTimeout(()=>setClock(Date.now()),remaining+1);
-    return ()=>window.clearTimeout(timer);
-  },[interactionAt]);
-
   // D1 owns the route and arrival; presentation alone interpolates the shared timeline.
   const authoritative=position??{x:4,y:4};
   const frame=movementFrame({position:authoritative,journey,now:clock,sleeping,lastRestedAt,budgetBenchRest,
@@ -302,7 +292,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const lookCenter=!target?undefined:interactionLook?.objectId===SHOP_ID?shopDisplayCenter(target.x,target.y)
     :interactionLook?.objectId===ORACLE_ID?oracleDisplayCenter(target.x,target.y)
     :interactionLook?.objectId===BENCH_ID?benchCenter(target.x,target.y):undefined;
-  const lookHeading=interactionHeading(interactionLook,authoritative,clock,!moving&&!sleeping&&!seated&&!thinking,lookCenter);
+  const lookHeading=interactionHeading(interactionLook,authoritative,!moving&&!seated,lookCenter);
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;

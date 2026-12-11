@@ -111,7 +111,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       bob=lift*.017;
       object.position.set(x,seatHeight,z);
       if(heading!==undefined&&Number.isFinite(heading))lastHeading=heading;
-      const looking=!walking&&!sleeping&&!thinking&&lookHeading!==undefined&&Number.isFinite(lookHeading)?lookHeading:undefined;
+      const looking=!walking&&lookHeading!==undefined&&Number.isFinite(lookHeading)?lookHeading:undefined;
       pivot.rotation.y=seated?BENCH_ROTATION:looking??lastHeading;
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
