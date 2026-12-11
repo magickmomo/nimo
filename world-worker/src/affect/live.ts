@@ -31,15 +31,20 @@ export async function runLiveAffect(env:Env,now=new Date()){
  const busy=await db.prepare("SELECT event_id FROM affect_shadow_live WHERE status='claimed' LIMIT 1").first();
  if(busy)return;
  // Bounded scan, including non-tool rows so an idle cursor can advance.
- const rows=(await db.prepare(select+" WHERE e.id>? ORDER BY e.id LIMIT 32").bind(cursor.event_id).all<EventRow>()).results;
+ const rows=(await db.prepare(select+" WHERE e.id>? AND e.created_at<=? ORDER BY e.id LIMIT 32").bind(cursor.event_id,new Date(now.getTime()-60000).toISOString()).all<EventRow>()).results;
  if(!rows.length)return;
  const row=rows.find(r=>asExperience(r)?.status==="observed");
  const through=row?.id??rows[rows.length-1].id;
  if(!row){await db.prepare("UPDATE affect_shadow_cursor SET event_id=? WHERE id=1 AND event_id=?").bind(through,cursor.event_id).run();return;}
  const current=asExperience(row)!;
- const history=(await db.prepare(select+" WHERE e.id<? AND e.kind='tool' ORDER BY e.id DESC LIMIT 48").bind(row.id).all<EventRow>()).results.reverse().map(asExperience).filter((e):e is Experience=>e!==null&&e.at<current.at).slice(-24);
+ // Recover a crash between reserving a call and advancing the cursor; never rebill.
+ const existing=await db.prepare("SELECT event_id FROM affect_shadow_live WHERE event_id=?").bind(row.id).first();
+ if(existing){await db.prepare("UPDATE affect_shadow_cursor SET event_id=? WHERE id=1 AND event_id=?").bind(row.id,cursor.event_id).run();return;}
+ let history=(await db.prepare(select+" WHERE e.id<? AND e.kind='tool' ORDER BY e.id DESC LIMIT 48").bind(row.id).all<EventRow>()).results.reverse().map(asExperience).filter((e):e is Experience=>e!==null&&e.at<current.at).slice(-24);
+ // Keep the exact serialized input under the appraisal context byte ceiling.
+ while(history.length&&new TextEncoder().encode(JSON.stringify({current,history,memories:[]})).length>15000)history=history.slice(1);
  // Reservation is calculated from the exact request before any network I/O.
- // Claim and cursor advance are one atomic conditional statement + transaction.
+ // The conditional claim serializes calls; cursor recovery handles interrupted writes.
  let claimed=false,reserve=0,inputTokens:number|undefined,outputTokens:number|undefined;
  const provider:AppraisalProvider={model:MODEL,async complete(system,input){
   const body=appraisalRequest(system,input);reserve=quote(body).reserve;
