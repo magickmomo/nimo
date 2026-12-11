@@ -41,6 +41,9 @@ jobs:
             npx wrangler d1 execute nimo-world --remote --file=migrations/044_sketch_media.sql
           fi
           npx wrangler d1 execute nimo-world --remote --file=migrations/045_gallery_wall.sql
+          npx wrangler d1 execute nimo-world --remote --file=migrations/046_affect_shadow.sql
+          shadow="$(npx wrangler d1 execute nimo-world --remote --json --command='SELECT event_id,stopped FROM affect_shadow_cursor WHERE id=1')"
+          jq -e '.[0].success == true and (.[0].results | length == 1)' <<< "$shadow" >/dev/null
           schema="$(npx wrangler d1 execute nimo-world --remote --json --command="PRAGMA table_info(oracle_queries)")"
           if ! jq -e '.[0].success == true and (.[0].results | length > 0)' <<< "$schema" >/dev/null; then
             echo "Unable to verify the Oracle table"; exit 1
