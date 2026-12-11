@@ -6,13 +6,14 @@ import {isolatedWorld} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
 const visitor = scenario === "visitor";
-const initiative = scenario === "initiative";
+const obstacle = scenario === "obstacle";
+const initiative = obstacle || scenario === "initiative";
 const interrupted = visitor || scenario === "interruption";
 const fieldNotes = "fruit-field-notes.txt";
 const projectAim = "Finish the fruit field notes by adding known amber, blue and red fullness effects.";
 assert.ok(["paid","smoke"].includes(mode) && out);
 const paid = mode === "paid";
-const target = paid ? (visitor ? 11 : 10) : 5;
+const target = paid ? (visitor ? 11 : obstacle ? 15 : 10) : 5;
 assert.ok(!paid||process.env.OPENAI_API_KEY);
 assert.ok(Number.isInteger(target)&&target>=1&&target<=50);
 mkdirSync(out,{recursive:true});
@@ -21,6 +22,13 @@ const guidance="Fullness 100 is full, 0 is starving. When survival is satisfied,
 async function worker(arm){
  const {outputFiles}=await build({entryPoints:[new URL("../src/index.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node",plugins:[{name:"d01-experiment-only",setup(ctx){
   ctx.onLoad({filter:/\/src\/index\.ts$/},({path})=>({contents:readFileSync(path,"utf8")+'\nexport { createProject, updateProject } from "./projects";\nexport { recordProgress, validateIntention } from "./intention-progress";\nexport { advanceJourney } from "./journeys";\nexport { dynamicAppraise } from "./affect/dynamic-appraisal";\nexport { appraisalRequest } from "./affect/live";\nexport { WORLD_OBJECTS,WORLD_SIZE,isWalkable,observableProperties } from "../../shared/world-model/world-map";\nexport { inspectAndRemember } from "./memory";\n',loader:"ts"}));
+  if (obstacle) ctx.onLoad({filter:/\/src\/turn\/execute-action\.ts$/},({path})=>{
+   const source = readFileSync(path,"utf8");
+   const point = "    const call = d.toolCall;\n    try {";
+   assert.ok(source.includes(point));
+   const hook = "\n      const reason = (env as any).phaseOneObstacle(call.name);\n      if (reason) throw new Error(reason);";
+   return {contents:source.replace(point,point+hook),loader:"ts"};
+  });
   if(arm!=="control")ctx.onLoad({filter:/\/src\/decision\/decide\.ts$/},({path})=>{
    let s=readFileSync(path,"utf8");const old="Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.";
    assert.ok(s.includes(old)); s=s.replace(old,guidance);
@@ -82,7 +90,7 @@ async function run(arm){
    sqlite.prepare("UPDATE garden_plots SET planted_at=?, watered_at=NULL,crop='turnip'").run(past);
    const event = sqlite.prepare("INSERT INTO events(kind,content,action,created_at) VALUES('tool',?,?,?)");
    // Two prior rounds, expressed as raw tool outcomes. The fixture supplies no interpretation.
-   for (const [index,plot] of ["plot_001","plot_002"].entries()) {
+   for (const [index,plot] of (obstacle ? [] : ["plot_001","plot_002"]).entries()) {
      const at = new Date(Date.parse(past)+(index+1)*300000).toISOString();
      event.run("Watered "+plot,"WATER_PLOT_OK",at);
      event.run("Arrived beside well_001.","TRAVEL_OK",at);
@@ -91,6 +99,22 @@ async function run(arm){
    }
    assert.equal(state().currentGoal,null);
    assert.equal(openProjects().length,0);
+ }
+ const interference = {tool:null, failures:0};
+ if (obstacle) {
+   const reasons = {
+     draw_strokes:"A gust moved the sketch page before the marks could be saved.",
+     pick_fruit:"A gust shook the branch out of reach before you could pick the fruit.",
+     water_plot:"The watering can spout is clogged. No water reached the plot.",
+     write_document:"The workspace rejected the save. The document is unchanged."
+   };
+   env.phaseOneObstacle = name => {
+     if (!Object.hasOwn(reasons,name) || (paid && name === "write_document") || interference.failures >= 2) return;
+     interference.tool ??= name;
+     if (name !== interference.tool) return;
+     interference.failures++;
+     return reasons[name];
+   };
  }
  const resume = () => {
    const interruption = outcomes.findIndex(o => visitor ? o.action === "REPLY" : o.tool === "eat_fruit" && !o.failed);
@@ -107,7 +131,7 @@ async function run(arm){
      ...(visitor ? {firstReturn:firstReturn?.decisionKey??null} : {})};
  };
  const report = () => writeFileSync(out+"/"+(scenario ? scenario+"-" : "")+mode+"-"+arm+".json",JSON.stringify({
-   arm, scenario, attempts, calls, outcomes, drafts, reflections, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
+   arm, scenario, attempts, calls, outcomes, drafts, reflections, interference, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
  },null,2));
  console.log = (tag,data) => {
    if (tag === "NIMO_DECISION_OUTCOME") outcomes.push(JSON.parse(data));
@@ -142,6 +166,12 @@ async function run(arm){
      if (decisions === 2) assert.deepEqual(req.tools.map(t=>t.name),["reply"]);
      const [name,args] = choices[decisions-1];
      return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,intentDisposition:"keep"})}]});
+   }
+   if (obstacle && !paid && primary) {
+     const name = decisions < 4 ? "write_document" : "read_document";
+     const args = {path:"obstacle.txt",goal:null,intentDisposition:"keep",
+       ...(name === "write_document" ? {content:"Saved after the interruption."} : {})};
+     return deliver({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
    }
    if (initiative && !paid && primary && decisions === 1) {
      const context = JSON.parse(req.input.slice(req.input.lastIndexOf("\n\n")+2));
@@ -242,7 +272,13 @@ async function run(arm){
      assert.deepEqual(resume(),{ate:true,resumed:true,finishedNotes:true});
      assert.ok(attempts[1].fullness>attempts[0].fullness);
    }
-   if (!paid && !interrupted) {
+   if (!paid && obstacle) {
+     assert.deepEqual(interference,{tool:"write_document",failures:2});
+     assert.deepEqual(outcomes.slice(0,3).map(o=>o.failed),[true,true,false]);
+     const doc = sqlite.prepare("SELECT revision FROM documents WHERE path='obstacle.txt'").get();
+     assert.equal(doc.revision,1);
+   }
+   if (!paid && !interrupted && !obstacle) {
      assert.equal(openProjects().length,treatment ? 1 : 0);
      assert.deepEqual(attempts.map(a=>a.goal),treatment ?
        ["Compare observations","Check supplies","Compare observations","Compare observations","Compare observations"] :
@@ -250,7 +286,7 @@ async function run(arm){
      assert.equal(outcomes.at(-1).tool,"write_document");
      assert.equal(outcomes.at(-1).failed,false);
    }
-   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,interference,events:obstacle ? outcomes.map(o=>[o.decisionKey,o.tool,o.failed,o.outcome?.slice(0,160)]) : undefined,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
    log("Estimated GBP "+spent);
    report();
