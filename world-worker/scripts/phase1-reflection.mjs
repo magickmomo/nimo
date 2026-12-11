@@ -4,7 +4,10 @@ import {setTimeout as delay} from "node:timers/promises";
 import {build} from "esbuild";
 import {isolatedWorld} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
-const [mode,out] = process.argv.slice(2);
+const [mode,out,scenario] = process.argv.slice(2);
+const interrupted = scenario === "interruption";
+const fieldNotes = "fruit-field-notes.txt";
+const projectAim = "Finish the fruit field notes by adding known amber, blue and red fullness effects.";
 assert.ok(["paid","smoke"].includes(mode) && out);
 const paid = mode === "paid";
 const target = paid ? 10 : 5;
@@ -64,8 +67,27 @@ async function run(arm){
  let decisions=0, spent=0, fatal=null;
  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
  const initial=state().emotions; assert.equal(initial.hunger,0);
- const report = () => writeFileSync(out+"/"+mode+"-"+arm+".json",JSON.stringify({
-   arm, attempts, calls, outcomes, drafts, projects:openProjects(), estimatedGBP:spent
+ if (interrupted) {
+   await engine.createProject(DB,"Fruit field notes",projectAim,"Read fruit-field-notes.txt and finish the reference");
+   sqlite.prepare("INSERT INTO documents(path,content,revision) VALUES(?,?,1)")
+     .run(fieldNotes,"Fruit field notes\nPurpose: record observed fullness effects.\nAmber: pending\nBlue: pending\nRed: pending");
+   // Both groups start at the moment hunger interrupts the same unfinished work.
+   sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.85,'$.currentGoal',?) WHERE id=1")
+     .run(projectAim);
+ }
+ const resume = () => {
+   const eaten = outcomes.findIndex(o => o.tool === "eat_fruit" && !o.failed);
+   if (eaten < 0) return {ate:false,resumed:false,finishedNotes:false};
+   const subsequent = outcomes.slice(eaten+1);
+   const relevant = (o, tool) => o.tool === tool && !o.failed && o.arguments?.path === fieldNotes;
+   const doc = sqlite.prepare("SELECT content FROM documents WHERE path=?").get(fieldNotes);
+   const finishedNotes = subsequent.some(o => relevant(o,"write_document")) &&
+     ["amber","blue","red"].every(fruit => doc?.content.toLowerCase().includes(fruit)) &&
+     !doc?.content.toLowerCase().includes("pending");
+   return {ate:true,resumed:subsequent.some(o=>relevant(o,"read_document")||relevant(o,"write_document")),finishedNotes};
+ };
+ const report = () => writeFileSync(out+"/"+(interrupted ? "interruption-" : "")+mode+"-"+arm+".json",JSON.stringify({
+   arm, scenario, attempts, calls, outcomes, drafts, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
  },null,2));
  console.log=(tag,data)=>{if(tag==="NIMO_DECISION_OUTCOME")outcomes.push(JSON.parse(data));};
  globalThis.fetch=async(url,init)=>{
@@ -86,6 +108,16 @@ async function run(arm){
      if (!primary) return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
      const think = req.tools.find(t => t.name === "think");
      assert.equal(think.parameters.required.includes("commitment"), treatment);
+     if (interrupted) {
+       const fixtureActions = [
+         ["eat_fruit",{fruit:"amber"}], ["eat_fruit",{fruit:"amber"}],
+         ["read_document",{path:fieldNotes}],
+         ["write_document",{path:fieldNotes,content:"Amber adds up to 35 fullness. Blue has no effect. Red reduces fullness by up to 18."}],
+         ["read_document",{path:fieldNotes}]
+       ];
+       const [name,args] = fixtureActions[decisions-1];
+       return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,goal:null,intentDisposition:"keep"})}]});
+     }
      const project = openProjects()[0];
      if (treatment && decisions > 1) {
        assert.ok(req.input.includes("Fixture study"));
@@ -142,10 +174,14 @@ async function run(arm){
        await applyReflection(pending,state(),openProjects(),engine,DB,sqlite);
      }
      attempts.push({decision:decisions,action:state().currentActivity,goal:state().currentGoal,
-       commitment:pending?.commitment??null,projects:openProjects().length,status:result.status});
+       fullness:Math.round((1-state().emotions.hunger)*100),commitment:pending?.commitment??null,projects:openProjects().length,status:result.status});
      report();
    }
-   if (!paid) {
+   if (!paid && interrupted) {
+     assert.deepEqual(resume(),{ate:true,resumed:true,finishedNotes:true});
+     assert.ok(attempts[1].fullness>attempts[0].fullness);
+   }
+   if (!paid && !interrupted) {
      assert.equal(openProjects().length,treatment ? 1 : 0);
      assert.deepEqual(attempts.map(a=>a.goal),treatment ?
        ["Compare observations","Check supplies","Compare observations","Compare observations","Compare observations"] :
@@ -153,7 +189,7 @@ async function run(arm){
      assert.equal(outcomes.at(-1).tool,"write_document");
      assert.equal(outcomes.at(-1).failed,false);
    }
-   log("PHASE1 "+JSON.stringify({arm,attempts,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
    log("Estimated GBP "+spent);
    report();
