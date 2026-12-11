@@ -1,0 +1,37 @@
+name: D01 matched discovery experiment
+on:
+  push:
+    branches: [experiment/d01-discovery]
+    paths: ['.github/workflows/d01-discovery.yml']
+concurrency:
+  group: d01-discovery
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 120
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix world-worker --no-audit --no-fund
+      - run: |
+          npm test --prefix world-worker
+          npm run typecheck --prefix world-worker
+      - name: Matched isolated smoke test and 50 decisions per arm
+        run: |
+          test -n "$OPENAI_API_KEY"
+          node world-worker/scripts/d01-discovery.mjs smoke "$RUNNER_TEMP/d01"
+          node world-worker/scripts/d01-discovery.mjs paid "$RUNNER_TEMP/d01"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d01-discovery-results
+          path: ${{ runner.temp }}/d01/*.json
+          if-no-files-found: ignore
