@@ -5,6 +5,7 @@ export type DecisionFailureCode =
   | "plan_unavailable" | "plan_first_step_unavailable" | "plan_length_invalid" | "plan_step_invalid"
   | "structured_thought_invalid" | "structured_thought_invalid_fields" | "structured_thought_invalid_text"
   | "structured_thought_invalid_evidence" | "structured_thought_unavailable" | "intention_update_invalid"
+  | "intention_update_invalid_fields" | "intention_update_invalid_goal" | "intention_update_invalid_evidence"
   | "decision_empty" | "decision_json_invalid" | "decision_validation_failed"
   | "decision_internal_error";
 

@@ -67,6 +67,44 @@ test("reports verified arrivals and can voluntarily revise, complete, or abandon
   assert.equal(getState().intentionProgress.lastTransition.operation,"abandon");
 });
 
+test("advertises only goal operations and verified outcomes that can pass validation",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  t.after(()=>sqlite.close());
+  const {tick}=await loadWorldWorker();
+  const insert=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES(?,?,?)");
+  const old=Number(insert.run("tool","TRAVEL_OK","TRAVEL OK: arrived at (4, 4) after 2 steps").lastInsertRowid);
+  for(let i=0;i<5;i++)insert.run("thought","OBSERVE","Ordinary observation.");
+  let args=update("set","Make a garden drawing","The garden gives me a subject.");
+  const schemas=[];
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    const request=JSON.parse(init.body);
+    schemas.push(request.tools.find(t=>t.name==="update_intention").parameters.properties);
+    return result("update_intention",args);
+  });
+  const run=()=>tick(env(DB),true);
+  assert.equal((await run()).status,"ok");
+  assert.deepEqual(schemas[0].operation.enum,["set"]);
+  assert.equal(schemas[0].goal.type,"string");
+  assert.equal(schemas[0].evidenceEventIds.maxItems,0);
+
+  args=update("revise","Draw the bench","A simpler subject.");
+  assert.equal((await run()).status,"ok");
+  assert.deepEqual(schemas[1].operation.enum,["revise","abandon"]);
+  assert.equal(schemas[1].evidenceEventIds.maxItems,0);
+
+  const outcome=Number(insert.run("tool","TRAVEL_OK","TRAVEL OK: arrived at (6, 5) after 2 steps").lastInsertRowid);
+  const observation=Number(insert.run("thought","OBSERVE","Not evidence of an outcome.").lastInsertRowid);
+  args=update("complete",null,"I reached the spot.",[old,observation]);
+  assert.equal((await run()).status,"model_error");
+  assert.deepEqual(schemas[2].operation.enum,["revise","abandon","complete"]);
+  assert.deepEqual(schemas[2].evidenceEventIds.items.enum,[outcome]);
+  assert.equal(schemas[2].evidenceEventIds.maxItems,1);
+
+  args=update("complete",null,"I reached the spot.",[outcome]);
+  assert.equal((await run()).status,"ok");
+  assert.equal(JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state).currentGoal,null);
+});
+
 test("recent attempts stay bounded and label failed and unchanged outcomes",async t=>{
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
