@@ -1,0 +1,31 @@
+# Nimo’s development phases
+
+The aim is to see whether an experience changes a later choice. Track the decisions that connect them, including voluntary pauses and returns.
+
+| Phase | State | Evidence to look for |
+| --- | --- | --- |
+| 1. Connect thoughts, intentions and projects | In progress | Nimo forms an aim during reflection, acts on it, and picks it up after an interruption. |
+| 2. Recall experiences relevant to projects | Planned | A past observation resurfaces and informs a later choice. |
+| 3. Give creations practical uses | Planned | Nimo uses something he made in a later garden task and can observe its effect. |
+| 4. Learn preferences from experience | Planned | Nimo returns to an activity after other pursuits across repeated runs. |
+
+## Phase 1
+
+The comparison uses the I02 experimental branch and its instructions-only prompt, fully explored garden, full stomach and owned sketchbook. Each group starts with a separate in-memory database and no assigned goal. Both retain the ordinary project and intention tools. The treatment lets a single THINK also set an aim, save an aim and next step as a project, or resume an existing project. A null commitment leaves the current goal alone. The harness applies the choice after a successful thought, before the next decision. This is an experiment-only adapter.
+
+[Offline check](https://github.com/magickmomo/nimo/actions/runs/48898141646) passed all 328 Worker tests, type checking and both scripted five-decision scenarios. The treatment saved an observation project, switched to checking supplies, resumed the original project, reflected without changing it and wrote a document. The baseline kept its goal empty. These scripted choices verify persistence.
+
+Measure voluntary use separately. Inspect the decision sequence, goal changes, tool outcomes and project records. Count a return only when intervening activity is followed by work on the earlier aim. A project record alone is insufficient. Compare input tokens and cost. Keep individual runs separate and use one change at a time.
+
+### Autonomous pilot, 11 December 2026
+
+[Run 48898705775](https://github.com/magickmomo/nimo/actions/runs/48898705775) completed ten choices per group. Background memory calls are charged and excluded from decision counts. The first attempt dropped the returned model response and the second counted a background request as a decision. Both stopped early and are excluded from the comparison.
+
+| Group | First goal | Sequence | Peak input tokens |
+| --- | --- | --- | ---: |
+| Instructions only | Decision 4 | Travel, start a sketch, draw eight times | 4,789 |
+| Reflection | Decision 1 via THINK | Think, travel, start a sketch, draw three times, review, draw three times | 5,095 |
+
+The reflection group retained its initial aim for all ten decisions. Both groups chose drawing. Neither finished a sketch or created a project. One proposed reflective memory was rejected for lack of a deliberate thought. Estimated completed-run cost was 1.43p. One pair of runs shows voluntary aim formation and follow-through. Project creation and resumption have only scripted coverage.
+
+**Next Phase 1 test** — start both groups from the same unfinished project and interrupt it with a short need. Let the need resolve, then observe whether Nimo independently returns to the earlier objective and acts on it. Keep project creation as a separate open question. Stay in Phase 1 until there is evidence of continuity across activities.
