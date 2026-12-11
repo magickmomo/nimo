@@ -58,16 +58,20 @@ export type ExtendedAppraisal={ [K in keyof Appraisal]:number|null } & {progress
 export function updateExperientialAffect(previous:AffectState,now:number,event?:ExtendedAppraisal):AffectState{
  const decayed=updateAffect(previous,now);
  if(!event||Object.values(event).every(v=>v===null))return decayed;
- for(const v of Object.values(event))if(v!==null&&(!Number.isFinite(v)||v<0||v>1))throw Error("Invalid appraisal");
+ for(const [key,v] of Object.entries(event))if(v!==null&&(!Number.isFinite(v)||v<(key==="progress"?-1:0)||v>1))throw Error("Invalid appraisal");
  const {agency,novelty,friction,surprise,progress,achievement}=event;
  const productive=(progress!==null&&progress>=0.1)||(achievement!==null&&achievement>=0.1);
  const monotonyStreak=productive?0:novelty!==null&&progress!==null&&achievement!==null?(novelty<0.15&&progress<0.1&&achievement<0.1?Math.min(20,previous.momentum.monotonyStreak+1):0):previous.momentum.monotonyStreak;
  const mono=!productive&&novelty!==null&&novelty<0.15&&progress!==null&&achievement!==null?0.004*monotonyStreak:0;
  const strain=agency!==null&&friction!==null?clamp(decayed.momentum.strain+0.15*friction*(1-agency)-0.1*agency*(1-friction),0,1):decayed.momentum.strain;
  const a=agency===null?0:agency-0.5,f=friction??0,p=progress??0,h=achievement??0;
+ // Control of an action can be high even when its consequence is unwelcome.
+ // Positive agency or achievement must not turn a setback into a pleasure reward.
+ const pleasureAgency=p<0?Math.min(0,a):a;
+ const pleasureAchievement=p<0?0:h;
  const n=novelty===null?0:novelty-0.5;
  const delta:PAD={
-  pleasure:0.06*a+0.06*p+0.12*h-0.07*f-(agency!==null&&friction!==null?0.06*strain:0)-mono,
+  pleasure:0.06*pleasureAgency+0.06*p+0.12*pleasureAchievement-0.07*f-(agency!==null&&friction!==null?0.06*strain:0)-mono,
   arousal:0.10*(surprise??0)+0.10*(productive?Math.max(0,n):n)+0.03*p+0.04*h+0.05*f-mono,
   dominance:0.13*a+0.03*p+0.04*h-0.10*f
  };
