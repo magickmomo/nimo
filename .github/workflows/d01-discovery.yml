@@ -29,6 +29,26 @@ jobs:
           test -n "$OPENAI_API_KEY"
           node world-worker/scripts/d01-discovery.mjs smoke "$RUNNER_TEMP/d01"
           node world-worker/scripts/d01-discovery.mjs paid "$RUNNER_TEMP/d01"
+      - name: Print aggregate behavioural data
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {readdirSync,readFileSync,existsSync} from 'node:fs';
+          const dir=process.env.RUNNER_TEMP+'/d01';
+          if(existsSync(dir))for(const file of readdirSync(dir).filter(f=>f.startsWith('paid-'))){
+            const d=JSON.parse(readFileSync(dir+'/'+file));
+            const counts={}, episodes=[], gains=[];
+            let last=null;
+            for(const o of d.outcomes){
+              const a=o.tool||o.action;
+              counts[a]=(counts[a]||0)+1;
+              if(a!==last){episodes.push(a);last=a;}
+            }
+            const revisits=episodes.filter((a,i)=>episodes.slice(0,i).includes(a)).length;
+            for(const a of d.attempts)gains.push([a.ordinal,a.pressureBefore,a.pressureAfter,a.discoveryGain??null,a.status]);
+            console.log('D01_SUMMARY '+JSON.stringify({arm:d.arm,attempts:d.attempts.length,valid:d.attempts.filter(a=>a.status==='ok').length,counts,episodes,revisits,gains,appraisals:d.appraisals.map(a=>({action:a.action,novelty:a.novelty})),estimatedGBP:d.estimatedGBP}));
+          }
+          JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
