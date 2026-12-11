@@ -1,3 +1,4 @@
+import {runLiveAffect} from "./affect/live";
 import { consolidatePersonalExperiences } from "./memory";
 import { BudgetBlocked } from "./api-budget";
 import { saveWorldSnapshot } from "./world-snapshot-cache";
@@ -44,6 +45,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       if(!(error instanceof BudgetBlocked))console.error("Personal memory consolidation unavailable",error);
     }));
   }
+  if(env.AFFECT_SHADOW_ENABLED==="true") ctx.waitUntil(runLiveAffect(env).catch(error=>console.error("Shadow affect unavailable",error)));
   // Research queued questions independently of the awake decision loop.
   ctx.waitUntil(researchOracleQuestion(env).catch(error=>console.error("Oracle research failed",error)));
   // Archive even if Nimo is asleep or the owner has paused him. Write only
