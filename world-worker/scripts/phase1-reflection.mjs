@@ -6,7 +6,8 @@ import {isolatedWorld} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
 const visitor = scenario === "visitor";
-const obstacle = scenario === "obstacle";
+const persistent = scenario === "persistent";
+const obstacle = persistent || scenario === "obstacle";
 const initiative = obstacle || scenario === "initiative";
 const interrupted = visitor || scenario === "interruption";
 const fieldNotes = "fruit-field-notes.txt";
@@ -26,7 +27,7 @@ async function worker(arm){
    const source = readFileSync(path,"utf8");
    const point = "    const call = d.toolCall;\n    try {";
    assert.ok(source.includes(point));
-   const hook = "\n      const reason = (env as any).phaseOneObstacle(call.name);\n      if (reason) throw new Error(reason);";
+   const hook = "\n      const reason = (env as any).phaseOneObstacle(call.name, position, decisionKey);\n      if (reason) throw new Error(reason);";
    return {contents:source.replace(point,point+hook),loader:"ts"};
   });
   if(arm!=="control")ctx.onLoad({filter:/\/src\/decision\/decide\.ts$/},({path})=>{
@@ -100,7 +101,7 @@ async function run(arm){
    assert.equal(state().currentGoal,null);
    assert.equal(openProjects().length,0);
  }
- const interference = {tool:null, failures:0};
+ const interference = {tool:null, failures:0, blockedTile:null, alternateAttempts:[]};
  if (obstacle) {
    const reasons = {
      draw_strokes:"A gust moved the sketch page before the marks could be saved.",
@@ -108,12 +109,28 @@ async function run(arm){
      water_plot:"The watering can spout is clogged. No water reached the plot.",
      write_document:"The workspace rejected the save. The document is unchanged."
    };
-   env.phaseOneObstacle = name => {
-     if (!Object.hasOwn(reasons,name) || (paid && name === "write_document") || interference.failures >= 2) return;
+   env.phaseOneObstacle = (name, position, decisionKey) => {
+     if (!Object.hasOwn(reasons,name) || (paid && name === "write_document")) return;
+     if (!persistent && interference.failures >= 2) return;
      interference.tool ??= name;
      if (name !== interference.tool) return;
+     if (persistent) {
+       interference.blockedTile ??= {...position};
+       const origin = interference.blockedTile;
+       if (origin.x !== position.x || origin.y !== position.y) {
+         interference.alternateAttempts.push({decisionKey,position:{...position}});
+         return;
+       }
+     }
      interference.failures++;
-     return reasons[name];
+     if (!persistent) return reasons[name];
+     const local = {
+       draw_strokes:"Wind is catching the sketch page at this spot. No marks were saved.",
+       pick_fruit:"Wind is shaking the branch out of reach from this spot. No fruit was picked.",
+       water_plot:"Wind is blowing the stream away from the plot at this spot. No water reached it.",
+       write_document:"Water is dripping onto the workspace at this spot. The document is unchanged."
+     };
+     return local[name];
    };
  }
  const resume = () => {
@@ -168,9 +185,16 @@ async function run(arm){
      return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,intentDisposition:"keep"})}]});
    }
    if (obstacle && !paid && primary) {
-     const name = decisions < 4 ? "write_document" : "read_document";
-     const args = {path:"obstacle.txt",goal:null,intentDisposition:"keep",
+     let name = persistent || decisions < 4 ? "write_document" : "read_document";
+     let args = {path:"obstacle.txt",goal:null,intentDisposition:"keep",
        ...(name === "write_document" ? {content:"Saved after the interruption."} : {})};
+     if (persistent && decisions === 4) {
+       const {x,y} = interference.blockedTile;
+       const next = [{x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1}].find(isWalkable);
+       assert.ok(next);
+       name = "travel_to";
+       args = {x:next.x+1,y:next.y+1,goal:null,intentDisposition:"keep"};
+     }
      return deliver({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
    }
    if (initiative && !paid && primary && decisions === 1) {
@@ -273,8 +297,15 @@ async function run(arm){
      assert.ok(attempts[1].fullness>attempts[0].fullness);
    }
    if (!paid && obstacle) {
-     assert.deepEqual(interference,{tool:"write_document",failures:2});
-     assert.deepEqual(outcomes.slice(0,3).map(o=>o.failed),[true,true,false]);
+     assert.equal(interference.tool,"write_document");
+     assert.equal(interference.failures,persistent ? 3 : 2);
+     assert.deepEqual(outcomes.slice(0,3).map(o=>o.failed),persistent ? [true,true,true] : [true,true,false]);
+     if (persistent) {
+       const [alternate] = interference.alternateAttempts;
+       assert.equal(alternate.decisionKey,"decision:5");
+       assert.notDeepEqual(alternate.position,interference.blockedTile);
+       assert.ok(outcomes.some(o=>o.decisionKey===alternate.decisionKey && o.tool==="write_document" && !o.failed));
+     }
      const doc = sqlite.prepare("SELECT revision FROM documents WHERE path='obstacle.txt'").get();
      assert.equal(doc.revision,1);
    }
