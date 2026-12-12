@@ -1,0 +1,33 @@
+name: Nimo THINK follow-through comparison
+on:
+  push:
+    branches: [experiment/think-follow-through-replay]
+    paths: ['.github/workflows/think-follow-through-replay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-think-follow-through-one-shot
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    # Uses the existing experiment credential only; all world state is local SQLite.
+    environment: world-004
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker && npm test --prefix world-worker
+      - run: node world-worker/scripts/think-follow-through-replay.mjs
+      - name: Compare ten Luna calls per arm
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/think-follow-through-replay.mjs --model | tee "$RUNNER_TEMP/think-follow-through.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: think-follow-through-results
+          path: ${{ runner.temp }}/think-follow-through.json

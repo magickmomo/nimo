@@ -3,6 +3,7 @@ import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
+import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
@@ -36,6 +37,7 @@ type DecisionEnv = BudgetEnv & {
   COMPACT_CONTEXT?: string;
   STRUCTURED_THINKING?: string;
   REFLECTION_COMMITMENTS?: string;
+  REFLECTION_FOLLOW_THROUGH?: string;
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
 };
@@ -67,7 +69,7 @@ type DecisionContext = {
 export type ModelDecision = Decision & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
 
 export async function decide(env: DecisionEnv, {
-  state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
+  state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -82,6 +84,12 @@ Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohi
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+  const model = env.OPENAI_MODEL || "gpt-6-luna";
+  const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
+  const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
+  const needMenu=followThrough&&urgentNeed?.metric==="fullness"
+    ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
+  const menu=needMenu??fullMenu;
   const compact=env.COMPACT_CONTEXT==='true';
   // The native tool schemas already carry arguments and allowed values.
   const compactSystem = `You are Nimo. Choose one offered tool; capabilityCatalogue lists prerequisites, not permission. Use verified outcomes, current perception and historical memory; don't invent outcomes.
@@ -102,7 +110,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
     name==="plant_wildflower_seed"?{name,directions:menu.flowerPlantDirections}:
     name==="discard_wildflower"?{name,kinds:menu.heldFlowerKinds}:
-    name==="eat_fruit"||name==="discard_fruit"?{name,fruits:menu.heldFruit}:
+    name==="eat_fruit"||name==="discard_fruit"?{name,fruits:name==="discard_fruit"?(menu.discardFruitChoices??menu.heldFruit):menu.heldFruit}:
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
     name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds}:
@@ -112,8 +120,6 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
-  const model = env.OPENAI_MODEL || "gpt-6-luna";
-  const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
   // A rejected model response is diagnostic, not a new world experience.
   // Keep the same four slots and stop consecutive errors evicting outcomes.
@@ -130,7 +136,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     : "";
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
   const allowCommitment = structuredThinking && intentionProgress && !pendingMessage && env.REFLECTION_COMMITMENTS==="true";
-  const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"?sequenceTool(menu):null;
+  const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"&&!needMenu?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
     ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
@@ -139,7 +145,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const {hunger: storedHunger, ...otherEmotions} = state.emotions;
   const modelEmotions = {...otherEmotions, fullness: fullnessFromHunger(storedHunger)};
   const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
-  const criticalNeedsContext=criticalNeed
+  const criticalNeedsContext=needMenu ? "\nThe need is critical. Take an offered step toward it." : criticalNeed
     ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
@@ -180,7 +186,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     })}}:{}),
     pendingIntent:state.pendingIntent??null,
     latestThinking:latestThought
-      ? {id:latestThought.id,...(storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
+      ? {id:latestThought.id,...(followThrough&&compact?{nextStep:storedThought?JSON.parse(storedThought.thought_json).nextStep??null:null}:storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
     recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
@@ -217,20 +223,20 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; cite only IDs offered by that tool."
     : "";
   const messages = [
-    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
   const format = decisionResponseFormat(menu, pendingMessage !== null);
   const variants = (format.json_schema.schema.properties.toolCall as {anyOf:unknown[]}).anyOf as unknown as {type:string;properties?:Record<string,{enum?:string[]}>;required?:string[];additionalProperties?:boolean}[];
-  const nativeTools = variants.filter(v=>v.properties?.name).map(v=>{
+  const nativeTools = variants.filter(v=>v.properties?.name&&(!needMenu||menu.tools.includes(v.properties.name.enum![0]))).map(v=>{
     const {name,...properties}=v.properties!;
     return {type:"function",name:name.enum![0],...(name.enum![0]===TERMINAL_ACTION?{description:terminalToolDescription}:compact?{}:{description:"Execute "+name.enum![0]}),strict:true,parameters:{type:"object",properties:{...properties,goal:{type:["string","null"]},intentDisposition:{type:"string",enum:["keep","complete","abandon"]}},required:[...Object.keys(properties),"goal","intentDisposition"],additionalProperties:false}};
   });
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
       commitment:reflectionFields(projects),
       nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
     }: {})}:{text:textField}),intentDisposition:disposition}))];
@@ -286,6 +292,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   });
   const calls=data.output?.filter(o=>o?.type==="function_call")??[];
   if(reasoningModel&&calls.length!==1)throw new DecisionFailure(calls.length?"multiple_tool_calls":"missing_tool_call","Expected exactly one function call");
+  if(followThrough&&!tools.some(tool=>tool.name===calls[0].name))
+    throw new DecisionFailure("reflection_follow_through_unavailable","Choose an offered action");
   if(reasoningModel&&calls[0].name===sequenceToolName){
     if(!planTool)throw new DecisionFailure("plan_unavailable","Action sequences unavailable");
     return sequenceDecision(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")),menu,state.currentGoal);
@@ -299,6 +307,14 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Tool arguments must be an object");
       return value;
     });const {intentDisposition,text,replyIntent,goal,...parameters}=args;
+      if(needMenu){
+        const offered=tools.find(t=>t.name===call.name);
+        for(const [key,field] of Object.entries(offered?.parameters.properties??{})){
+          const allowed=(field as {enum?:unknown[]}).enum;
+          if(allowed&&!allowed.includes(args[key]))
+            throw new DecisionFailure("reflection_follow_through_unavailable","Choose an offered action target");
+        }
+      }
       if(intentionProgress&&call.name==="update_intention"){
         if(pendingMessage)throw new DecisionFailure("intention_update_invalid","Intention updates are unavailable during a visitor reply");
         intentionUpdate=validateIntention(args,state.currentGoal,verifiedIntentionIds);

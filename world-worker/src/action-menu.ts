@@ -16,6 +16,7 @@ export type ActionMenu = {
   noteObjectIds: string[];
   pickTreeIds: string[];
   heldFruit: ("amber"|"blue"|"red")[];
+  discardFruitChoices?: ActionMenu["heldFruit"];
   vendingItemIds: string[];
   gardenPlotIds: string[];
   waterPlotIds?: readonly string[];
@@ -148,10 +149,8 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     if(menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
     if(menu.tools.includes("plant_wildflower_seed"))variants.push(obj({name:{type:"string",enum:["plant_wildflower_seed"]},direction:{type:"string",enum:menu.flowerPlantDirections}}));
     if(menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
-    if(menu.heldFruit.length){
-      variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
-      variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
-    }
+    if(menu.heldFruit.length)variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
+    if((menu.discardFruitChoices??menu.heldFruit).length)variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.discardFruitChoices??menu.heldFruit}}));
     if(menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
     if(menu.inspectArtworkIds.length)variants.push(obj({name:{type:"string",enum:["inspect_artwork"]},sketchId:{type:"integer",enum:menu.inspectArtworkIds}}));
     if(menu.tools.includes(DRAFT_ACTION)){
