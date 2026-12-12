@@ -48,7 +48,7 @@ export default function Login() {
       if (kind === "legacy") {
         await call("/api/world/session", "POST", {token});
         setLegacy(true); setToken(""); setShowLegacy(false);
-        window.location.assign("/world");
+        window.location.assign("/");
       } else if (kind === "signout") {
         if (legacy) await call("/api/world/session", "DELETE");
         setSignedIn(false); setLegacy(false); setCanSetUp(false);
@@ -63,7 +63,7 @@ export default function Login() {
           if (!session.authenticated) throw new Error("This account does not have owner access");
           // Make this a standalone password session; do not mask a failing password rollout with the legacy cookie.
           if (legacy) await call("/api/world/session", "DELETE");
-          window.location.assign("/world");
+          window.location.assign("/");
         }
         setPassword("");
       }
@@ -74,7 +74,7 @@ export default function Login() {
 
   if (signedIn) return <div className="nimo-login"><section><p role="status">Opening Settings…</p></section></div>;
   return <div className="nimo-login"><section>
-    <a href="/world">← Nimo’s Garden</a>
+    <a href="/">← Nimo’s Garden</a>
     <h1>{canSetUp ? "Set up your owner account" : "Sign in"}</h1>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}

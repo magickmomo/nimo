@@ -10,6 +10,7 @@ export const refreshRequestsBadgeEvent="nimo:refresh-requests-badge";
 
 export default function AdminSettingsLink() {
   const pathname = usePathname();
+  const onGarden = pathname === "/";
   const [session, setSession] = useState<GardenSession | null>(null);
   const [pendingRequests,setPendingRequests]=useState(0);
   const [busy, setBusy] = useState(false);
@@ -21,7 +22,7 @@ export default function AdminSettingsLink() {
       request?.abort();
       const controller = new AbortController();
       request = controller;
-      if(pathname==="/world"){
+      if(onGarden){
         void readGardenAccount().then(({session,pending})=>{
           if(controller.signal.aborted)return;
           setSession(session);
@@ -42,10 +43,10 @@ export default function AdminSettingsLink() {
       window.removeEventListener("focus", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [pathname]);
+  }, [pathname,onGarden]);
 
   useEffect(()=>{
-    if(!session?.authenticated||!(pathname==="/world"||pathname.startsWith("/world/settings")))return;
+    if(!session?.authenticated||!(onGarden||pathname.startsWith("/world/settings")))return;
     let request:AbortController|undefined;
     const load=()=>{
       if(document.visibilityState!=="visible")return;
@@ -57,7 +58,7 @@ export default function AdminSettingsLink() {
         .then(result=>{if(!controller.signal.aborted)setPendingRequests(Math.max(0,Number(result?.pending)||0));})
         .catch(()=>{});
     };
-    if(pathname!=="/world")load();
+    if(!onGarden)load();
     const timer=window.setInterval(load,30_000);
     document.addEventListener("visibilitychange",load);
     window.addEventListener(refreshRequestsBadgeEvent,load);
@@ -67,7 +68,7 @@ export default function AdminSettingsLink() {
       document.removeEventListener("visibilitychange",load);
       window.removeEventListener(refreshRequestsBadgeEvent,load);
     };
-  },[session?.authenticated,pathname]);
+  },[session?.authenticated,pathname,onGarden]);
 
   async function signOut() {
     if (busy || !session?.authenticated) return;
@@ -75,7 +76,7 @@ export default function AdminSettingsLink() {
     setError("");
     try {
       await signOutOwner(session.passwordSession);
-      window.location.replace("/world");
+      window.location.replace("/");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not sign out");
       setBusy(false);
@@ -83,10 +84,10 @@ export default function AdminSettingsLink() {
   }
 
   if (!session?.authenticated && pathname === "/login") return null;
-  return <nav className="site-account-nav" aria-label={pathname==="/world"?"Garden and account controls":"Account navigation"}>
-    {pathname==="/world"&&<GardenRendererToggle/>}
+  return <nav className="site-account-nav" aria-label={onGarden?"Garden and account controls":"Account navigation"}>
+    {onGarden&&<GardenRendererToggle/>}
     {session?.authenticated ? <>
-      <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings{pendingRequests>0&&(pathname==="/world"||pathname.startsWith("/world/settings"))&&
+      <a className="site-owner-link" href="/world/settings" aria-current={pathname === "/world/settings" ? "page" : undefined}>Settings{pendingRequests>0&&(onGarden||pathname.startsWith("/world/settings"))&&
         <span className="nimo-unread-count" aria-label={pendingRequests+" pending requests"}>{pendingRequests>99?"99+":pendingRequests}</span>}</a>
       <button className="site-owner-link" type="button" disabled={busy} onClick={()=>void signOut()}>{busy ? "Signing out…" : "Sign out"}</button>
     </> : <a className="site-owner-link" href="/login">Sign in</a>}

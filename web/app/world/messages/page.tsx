@@ -39,7 +39,7 @@ export default function WorldMessages() {
   }
   return <main className="world-page world-messages">
     <div className="world-topbar">
-      <a href="/world">Nimo’s Garden</a>
+      <a href="/">Nimo’s Garden</a>
       <a href="/world/settings">Settings</a>
     </div>
     <h1>Messages</h1>
