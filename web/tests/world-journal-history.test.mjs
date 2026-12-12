@@ -40,16 +40,20 @@ test("journal rendering distinguishes goal updates from real observations",async
   assert.equal(entries[0].narration,"The goal is complete.");
 });
 
-test("activity log leaves out authored entries without hiding thoughts, goals or tool outcomes",async()=>{
+test("activity log shows a dated journal note without repeating the full entry",async()=>{
   const {outputText}=ts.transpileModule(read("../lib/world-journal.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext}});
-  const {activityLogEvents}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const {groupJournalEvents}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const created_at="2026-12-12T10:52:09Z";
   const entries=[
-    {kind:"thought",action:"WRITE_JOURNAL"},
-    {kind:"thought",action:"THINK"},
-    {kind:"thought",action:"OBSERVE",displayLabel:"Goal updated"},
-    {kind:"tool",action:"TRAVEL_OK"},
+    {id:4,created_at,kind:"thought",action:"WRITE_JOURNAL",content:"Full entry text."},
+    {id:3,created_at,kind:"thought",action:"THINK",content:"A thought."},
+    {id:2,created_at,kind:"thought",action:"OBSERVE",displayLabel:"Goal updated",content:"A new goal."},
+    {id:1,created_at,kind:"tool",action:"TRAVEL_OK",content:"Arrived at the garden nook."},
   ];
-  assert.deepEqual(activityLogEvents(entries),entries.slice(1));
-  assert.equal(entries.length,4);
+  const grouped=groupJournalEvents(entries);
+  assert.deepEqual(grouped[0],{id:4,created_at,label:"Journal",narration:null,
+    outcome:"Nimo wrote in his journal.",movement:null});
+  assert.deepEqual(grouped.slice(1).map(e=>e.label),["THINK","Goal updated","TRAVEL_OK"]);
+  assert.equal(entries[0].content,"Full entry text.");
   assert.match(read("../app/world/world-journal-panel.tsx"),/groupJournalEvents\(visibleLog\)/);
 });

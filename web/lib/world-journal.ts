@@ -9,10 +9,6 @@ export type JournalEntry = {
   movement: { direction: string; from: string; to: string } | null;
 };
 
-export function activityLogEvents(events: readonly WorldEvent[]): WorldEvent[] {
-  return events.filter(event=>event.kind!=="thought"||event.action!=="WRITE_JOURNAL");
-}
-
 // The Worker currently logs a verified tool result, then the model's ACT
 // narration. The API returns newest-first, so the display receives ACT before
 // its corresponding tool event. Pair only consecutive IDs from the same tick;
@@ -21,6 +17,11 @@ export function groupJournalEvents(events: WorldEvent[]): JournalEntry[] {
   const result: JournalEntry[] = [];
   for (let index = 0; index < events.length; index++) {
     const entry = events[index];
+    if (entry.kind === "thought" && entry.action === "WRITE_JOURNAL") {
+      result.push({id:entry.id,created_at:entry.created_at,label:"Journal",
+        narration:null,outcome:"Nimo wrote in his journal.",movement:null});
+      continue;
+    }
     const next = events[index + 1];
     const elapsed = next
       ? Date.parse(entry.created_at) - Date.parse(next.created_at) : Infinity;
