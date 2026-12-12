@@ -53,3 +53,22 @@ test("all four seated feet point forward and stay above the seat",async()=>{
   assert.match(renderer,/pivot.rotation.y=seated\?BENCH_ROTATION/);
   assert.match(renderer,/shellRestY-\(seated \? \.26/);
 });
+
+test("the felt capsule keeps both long leg pairs in a centred, aligned stance",()=>{
+  const bytes=readFileSync(new URL("../public/models/world-005/nimo.glb",import.meta.url));
+  const glb=JSON.parse(bytes.toString("utf8",20,20+bytes.readUInt32LE(12)));
+  const node=name=>glb.nodes.find(n=>n.name===name);
+  const left=node("Leg_Front_L").translation[0], right=node("Leg_Front_R").translation[0];
+  assert.ok(Math.abs(left+right)<.001 && right-left<.19);
+  assert.equal(left,node("Leg_Hind_L").translation[0]);
+  assert.equal(right,node("Leg_Hind_R").translation[0]);
+  assert.notEqual(node("Leg_Front_L").translation[2],node("Leg_Hind_L").translation[2]);
+  const body=glb.meshes[node("Outer shell").mesh].primitives[0].attributes;
+  assert.ok(body.COLOR_0!==undefined,"keep subtle texture without a separate image");
+  for(const side of ["L","R"]){
+    const parent=node("Leg_Front_"+side);
+    const thigh=parent.children.map(i=>glb.nodes[i]).find(n=>n.name.startsWith("Leg "));
+    const bounds=glb.accessors[glb.meshes[thigh.mesh].primitives[0].attributes.POSITION];
+    assert.ok(bounds.max[1]-bounds.min[1]>.4,"preserve the long legs");
+  }
+});

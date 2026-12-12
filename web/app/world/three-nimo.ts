@@ -8,7 +8,7 @@ import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
-const ASSET="/models/world-005/nimo.glb?v=mining-helmet";
+const ASSET="/models/world-005/nimo.glb?v=felt-capsule-preview";
 const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
