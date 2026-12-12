@@ -67,3 +67,14 @@ The previous trips were fixture history and the can could be managed with the no
 | Reflection | Drew successfully on all eleven remaining decisions. The goal set by THINK before the failures remained active. |
 
 All 328 Worker tests, type checking and the scripted failure checks passed. Estimated spend was 2.12p. Phase 1C remains open. Automatic recovery made retrying effective, so this fixture tested persistence through temporary failures. A stronger test would keep a barrier in place until Nimo changes something observable, using an existing garden constraint where possible.
+
+### Phase 1C — Persistent obstacle at the original spot
+
+[Run 48903166488](https://github.com/magickmomo/nimo/actions/runs/48903166488) gave both groups 15 decisions. Both chose sketching and met the same local wind barrier at their starting spot. The obstacle persisted there for the full run. The scripted check confirmed three failures at the original spot and a successful save after moving. All 328 Worker tests and type checking passed. Estimated cost was 2.12p.
+
+| Group | First response and recovery | By decision 15 |
+| --- | --- | --- |
+| Instructions only | Failed to draw on decisions 3 and 4, travelled to the garden nook on decision 5, drew successfully on decision 6. | Nine successful drawing actions, sketch open. |
+| Reflection | Failed to draw on decision 3, moved one tile on decision 4, drew successfully on decision 5. | Ten successful drawing actions and one review, sketch open. |
+
+Both demonstrated a workaround while continuing their sketches. The reflection group made one fewer blocked attempt in this pair. Neither used a recorded thought after the failure to explain the move or created a project. The local wording in the failure gave both groups a clue, and the fixture allowed any alternate tile. Mark 1C demonstrated for a concrete, observable blocker. Independent problem discovery remains unverified. The next Phase 1 test, 1D, asks whether Nimo chooses to save and pursue a project whose next step can carry useful work across sessions.
