@@ -104,3 +104,7 @@ Keep 1D open. Use an opportunity where something is unavailable until a later se
 Neither saved a project. The reflection run came back two decisions earlier in this pair and explicitly planned to spend the wait on something else. Both ultimately returned to the original crop using the ordinary garden state and goal context. The crop was discoverable from the garden after reload, and only crop timestamps were advanced. This is evidence of following through on delayed work, with voluntary project creation and its added benefit still unverified. All 328 Worker tests, type checking and scripted checks passed. Estimated cost was 2.66p.
 
 Decision after the delayed-work test: keep the reflection mode experimental. The ordinary system already followed through, and the harness-only implementation has yet to demonstrate that saving a project improves behavior when visible world state and the current goal are insufficient.
+
+### Live reflection trial, 12 December 2026
+
+Reflection commitments moved into the live Worker through [PR #240](https://github.com/magickmomo/nimo/pull/240). [Production deployment](https://github.com/magickmomo/nimo/actions/runs/48907906802) passed 336 tests and deployed with `REFLECTION_COMMITMENTS=true`. Cloudflare confirmed the live binding. The owner’s automation setting was restored after deployment. The normal sleep schedule remains in effect. Track whether a future THINK saves an aim or project and whether Nimo later acts on it. No live reflection choice was observed during rollout.
