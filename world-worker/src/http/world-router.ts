@@ -17,7 +17,7 @@ import { recentTrace } from "../action-trace";
 import {listSocialDrafts} from "../social-drafts";
 import { decisionAuditExport } from "../decision-input-audit";
 import { advanceJourney, journeySnapshot, pauseJourney, resumeJourney } from "../journeys";
-import { publicEvents, journalPage, type EventRow } from "../journal/events";
+import { publicEvents, journalPage, writtenJournalPage, type EventRow } from "../journal/events";
 import { exportLedger } from "../journal/export-ledger";
 import { documents } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
@@ -56,6 +56,8 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
     // are deliberately excluded so the dashboard can update without D1 scans.
     if (path === "/journal" && request.method === "GET") {
       const params=new URL(request.url).searchParams;
+      const view=params.get("view");
+      if(view!==null&&view!=="writing")return json({error:"Invalid journal view"},400);
       const window=params.get("window")??"1h";
       if(!["1h","6h","24h","all"].includes(window))
         return json({error:"Invalid time range"},400);
@@ -68,7 +70,8 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       if(!Number.isFinite(parsed)||until!==new Date(parsed).toISOString()||
         parsed>Date.now()+60000 || parsed<Date.now()-90*86400000)
         return json({error:"Invalid journal anchor"},400);
-      return json(await journalPage(env.DB,window,before,until));
+      return json(view==="writing" ? await writtenJournalPage(env.DB,before,until)
+        : await journalPage(env.DB,window,before,until));
     }
     if (path === "/social/drafts" && request.method === "GET") {
       const enabled=env.SOCIAL_DRAFTS_ENABLED==="true";

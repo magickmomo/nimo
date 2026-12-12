@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from "react";
 import type {WorldEvent} from "../../lib/world";
-import {groupJournalEvents} from "../../lib/world-journal";
+import {activityLogEvents,groupJournalEvents} from "../../lib/world-journal";
 import {getBudgetPause,type Snapshot} from "./world-snapshot";
 
 const WORLD_004 = process.env.NEXT_PUBLIC_WORLD_004 === "true";
@@ -170,10 +170,10 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
     setExportToken,exportError,exportWorld,signInForExport}=journal;
   const state=data.world.state;
   const {pause,pauseLabel}=getBudgetPause(state);
-  const visibleJournal = data?.offline && !journalEvents.length ? (data.events ?? []) : journalEvents;
+  const visibleLog=activityLogEvents(data?.offline&&!journalEvents.length ? (data.events??[]) : journalEvents);
   return (
-      <aside className={`world-sidebar${mobilePanelOpen?" is-mobile-open":""}`} aria-label="World status and journal">
-        <div className="world-sidebar-mobile-head"><strong>Nimo\u2019s status & journal</strong><button type="button" onClick={onClose}>Close</button></div>
+      <aside className={`world-sidebar${mobilePanelOpen?" is-mobile-open":""}`} aria-label="World status and activity log">
+        <div className="world-sidebar-mobile-head"><strong>Nimo’s activity log</strong><button type="button" onClick={onClose}>Close</button></div>
       {state && <div className="world-status-meta">
             <div className="world-status-meta-item"><strong>Activity</strong><span>{state.currentActivity}</span></div>
             <div className="world-status-meta-item"><strong>Goal</strong><span>{state.currentGoal || "Not yet formed"}</span></div>
@@ -196,7 +196,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
       </section>}
       <section className="world-card world-journal">
         <div className="world-journal-head">
-          <h2>Journal</h2>
+          <h2>Activity log</h2>
           <div className="world-journal-controls">
             <div className="world-journal-filter">
               <label htmlFor="world-journal-window">History</label>
@@ -212,10 +212,10 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
                   max={new Date().toISOString().slice(0,10)}
                   onChange={event=>setArchiveDate(event.target.value)} />
               </label>}
-              <button className="world-journal-refresh" type="button" title="Refresh journal" aria-label="Refresh journal" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>
+              <button className="world-journal-refresh" type="button" title="Refresh activity log" aria-label="Refresh activity log" disabled={journalLoading} onClick={()=>{void refresh();void loadJournal(journalWindow);}}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
               </button>
-              {isOwner && <select className="world-journal-export" aria-label="Export journal" value="" disabled={exporting} onChange={event=>{
+              {isOwner && <select className="world-journal-export" aria-label="Export activity log" value="" disabled={exporting} onChange={event=>{
                 const action=event.target.value;
                 if(action==="log") void exportWorld();
                 if(action==="day"&&archiveDate) void exportWorld("/api/world/archive/day?date="+encodeURIComponent(archiveDate));
@@ -227,7 +227,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
             </div>
           </div>
         </div>
-        <p className="meta">Browse historic journal entries by time, then load older pages as needed. Private messages stay in Messages; creator requests are in Requests. The complete export requires owner access.</p>
+        <p className="meta">See Nimo’s actions, thoughts and status changes. His written entries are in Journal. Private messages stay in Messages; the complete export requires owner access.</p>
         {exportError&&<p className="world-warning" role="alert">{exportError}</p>}
         {isOwner && exportLoginRequired&&<form className="world-journal-export-login" onSubmit={event=>void signInForExport(event)}>
           <label htmlFor="world-export-token">Owner access token</label>
@@ -237,8 +237,8 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
           <button disabled={!exportToken.trim()||exporting} type="submit">{exporting?"Signing in…":"Sign in and export"}</button>
         </form>}
         {journalError&&!data?.offline&&<p className="world-warning" role="alert">{journalError}</p>}
-        {data?.offline&&<p className="meta">Showing journal entries saved with the offline snapshot. Date-range filtering and older pages require D1.</p>}
-        {visibleJournal.length ? groupJournalEvents(visibleJournal).map(event => (
+        {data?.offline&&<p className="meta">Showing activity saved with the offline snapshot. Date-range filtering and older pages require D1.</p>}
+        {visibleLog.length ? groupJournalEvents(visibleLog).map(event => (
           <article key={event.id} className="world-event">
             <div><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time><span>{event.label}</span></div>
             {event.movement && (
@@ -247,7 +247,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
             {event.narration && <p className="world-event-narration"><strong>Nimo:</strong> {event.narration}</p>}
             {event.outcome && <p className="world-event-result"><strong>{event.narration ? "Result:" : "Event:"}</strong> {event.outcome}</p>}
           </article>
-        )) : <p className="meta">{journalLoading?"Loading journal…":"No journal events in this time range."}</p>}
+        )) : <p className="meta">{journalLoading?"Loading activity…":"No activity on this page."}</p>}
         {journalHasMore&&!data?.offline&&<button type="button" className="world-journal-more" disabled={journalLoading}
           onClick={()=>void loadJournal(journalWindow,true)}>{journalLoading?"Loading…":"Load earlier events"}</button>}
       </section>

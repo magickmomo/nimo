@@ -5,7 +5,8 @@ const read=path=>readFileSync(new URL("../app/"+path,import.meta.url),"utf8");
 
 test("garden menu keeps visitor views and only mounts Messages for admins",()=>{
   const controls=read("world/world-panel-controls.tsx");
-  for(const name of ["Projects","Artworks","Oracle","Hide journal","Show journal","Journal & status"])assert.ok(controls.includes(name));
+  for(const name of ["Projects","Artworks","Oracle","Hide activity log","Show activity log","Activity log"])assert.ok(controls.includes(name));
+  assert.match(controls,/>Artworks<\/a>\s+<button[^\n]*>Journal<\/button>\s+<button[^\n]*>Oracle<\/button>/);
   assert.doesNotMatch(controls,/toggleDetails|world-details-toggle|WorldMemoriesPanel|WorldNotesPanel|WorldRequestsPanel/);
   assert.match(controls,/\{isOwner&&<button[^\n]*>Messages<\/button>\}/);
   assert.match(controls,/\{isOwner&&messagesOpen&&<WorldMessagesPanel/);

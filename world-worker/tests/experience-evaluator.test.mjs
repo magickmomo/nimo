@@ -37,7 +37,7 @@ test("experience telemetry remains accessible in the Worker, but not the simplif
   assert.doesNotMatch(dashboardSources,/Observation-only: verified outcomes, not rewards/);
   assert.doesNotMatch(dashboardSources,/\/api\/world\/experience/);
   assert.match(journal,/Export log/);
-  assert.match(journal,/aria-label="Export journal"/);
+  assert.match(journal,/aria-label="Export activity log"/);
   assert.match(journal,/if\(action==="log"\) void exportWorld\(\)/);
 });
 
