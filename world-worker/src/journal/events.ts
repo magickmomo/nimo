@@ -2,10 +2,9 @@ import type { ExperienceEvent } from "../memory";
 export type EventRow = ExperienceEvent;
 export const INTENTION_RATIONALE = "INTENTION_UPDATE";
 
-// The public journal keeps its established OBSERVE label; decision context
-// distinguishes these model-authored reasons from actual observations.
+// Preserve the public action value for clients; label goal updates separately.
 const publicJournalEvent = (event:EventRow):EventRow =>
-  event.action===INTENTION_RATIONALE ? {...event,action:"OBSERVE"} : event;
+  event.action===INTENTION_RATIONALE ? {...event,action:"OBSERVE",displayLabel:"Goal updated" as const} : event;
 
 export async function events(db: D1Database, count = 60) {
   const r = await db.prepare("SELECT id,created_at,kind,content,action FROM events ORDER BY id DESC LIMIT ?")

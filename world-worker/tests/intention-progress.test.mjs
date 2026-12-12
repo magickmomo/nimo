@@ -163,8 +163,13 @@ test("an unverified intention reason stays in the journal but cannot echo in dec
   const response=await worker.fetch(new Request("https://world.local/journal?window=all",
     {headers:{Authorization:"Bearer journal-test"}}),{DB,WORLD_INTERNAL_SECRET:"journal-test"},{});
   assert.equal(response.status,200);
-  const exposed=(await response.json()).events.find(e=>e.id===journal.id);
+  const publicRows=(await response.json()).events;
+  const exposed=publicRows.find(e=>e.id===journal.id);
   assert.equal(exposed.action,"OBSERVE");
+  assert.equal(exposed.displayLabel,"Goal updated");
+  const plain=publicRows.find(e=>e.content==="I can still choose.");
+  assert.equal(plain.action,"OBSERVE");
+  assert.equal(plain.displayLabel,undefined);
   assert.equal(exposed.content,reason);
 
   // Existing saves labelled the rationale as a normal thought/OBSERVE.

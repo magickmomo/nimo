@@ -57,7 +57,8 @@ export function groupJournalEvents(events: WorldEvent[]): JournalEntry[] {
     result.push({
       id: entry.id,
       created_at: entry.created_at,
-      label: entry.action?.startsWith("REPLY_TO:") ? "REPLY" : (entry.action || entry.kind),
+      label: entry.displayLabel === "Goal updated" || entry.action === "INTENTION_UPDATE" ? "Goal updated" :
+        entry.action?.startsWith("REPLY_TO:") ? "REPLY" : (entry.action || entry.kind),
       narration: entry.kind === "thought" ? entry.content : null,
       outcome: entry.kind === "thought" ? null : entry.content,
       movement: null,
