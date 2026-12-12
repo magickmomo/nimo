@@ -239,6 +239,7 @@ export async function tick(env: Env, experiment = false) {
   let usage:Record<string,number>|null=null;
   let modelTrace:number|undefined;
   let carrySequence:ActionSequence|undefined;
+  let pickedFruitToEat:number|undefined;
   const queued=state.actionSequence;
   // Claim a saved step at most once. A crash drops the plan rather than replaying
   // an action whose side effects may already have committed.
@@ -248,13 +249,15 @@ export async function tick(env: Env, experiment = false) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&
+  if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
-    carrySequence={...queued,remaining:queued.remaining.slice(1)};
+    pickedFruitToEat=queued.nextPickedFruitId;
+    carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
     if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
-      const content=urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
+      const content=queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
+        :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
       const id=await log(env.DB,"tool",content,"PLAN_STOPPED");
@@ -350,7 +353,10 @@ export async function tick(env: Env, experiment = false) {
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
-    if(d.sequenceTail?.length)carrySequence=beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed));
+    if(d.sequenceTail?.length)carrySequence={
+      ...beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed)),
+      ...(env.INTEGRATED_ACTION_QUEUE==="true"?{integrated:true}:{}),
+    };
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
   const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
@@ -372,8 +378,8 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote}=
-    await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey});
+  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
+    await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
@@ -457,10 +463,18 @@ export async function tick(env: Env, experiment = false) {
   // A quantity quote is not a sale. Only carry an explicit matching
   // confirmation into that dialogue; otherwise return control to Nimo.
   const nextStep=carrySequence?.remaining[0];
+  let pickMatches=true;
+  if(!toolFailed&&carrySequence?.integrated&&d.toolCall?.name==="pick_fruit"&&nextStep?.name==="eat_fruit"){
+    const inventoryId=pickedFruit?.inventoryId;
+    pickMatches=pickedFruit?.fruit===nextStep.fruit&&typeof inventoryId==="number"&&Number.isSafeInteger(inventoryId)&&inventoryId>0
+      &&!food.inventory.some(item=>item.id===inventoryId);
+    if(pickMatches)carrySequence={...carrySequence,nextPickedFruitId:inventoryId!};
+    else await log(env.DB,"tool","Plan stopped: the pick did not confirm the selected fruit for the meal.","PLAN_STOPPED");
+  }
   const mayCarry=newSaleQuote
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
-  if(!toolFailed&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(!toolFailed&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Date.now()+DECISION_INTERVAL_MS};
   }

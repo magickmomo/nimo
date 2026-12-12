@@ -2,8 +2,20 @@ import {DecisionFailure,decisionStage} from "./decision-failure";
 import type {ActionMenu} from "../action-menu";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 
-const actions=["travel_to_object","pick_fruit","eat_fruit","buy_item","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","discard_fruit","discard_wildflower","take_can","fill_can"] as const;
-const targets=["objectId","treeId","fruit","itemId","plotId","plotId","plotId","item","quantity","fruit","kind",null,null] as const;
+const targetFields={
+  travel_to_object:"objectId",pick_fruit:"treeId",eat_fruit:"fruit",buy_item:"itemId",
+  plant_seed:"plotId",water_plot:"plotId",harvest_crop:"plotId",sell_item:"item",
+  confirm_sale:"quantity",discard_fruit:"fruit",discard_wildflower:"kind",take_can:null,fill_can:null,
+  pick_flowers:"patchId",plant_wildflower_seed:"direction",
+} as const;
+type QueueAction=keyof typeof targetFields;
+const legacyActions=(Object.keys(targetFields) as QueueAction[]).filter(name=>name!=="pick_flowers"&&name!=="plant_wildflower_seed");
+const chainable=[
+  "travel_to_object","pick_fruit","pick_flowers","plant_wildflower_seed","discard_fruit","discard_wildflower",
+  "take_can","fill_can","plant_seed","water_plot","harvest_crop",
+] as const satisfies readonly QueueAction[];
+export const chainActions:ReadonlySet<string>=new Set(chainable);
+export const integratedActions=[...chainable,"eat_fruit","buy_item","sell_item"] as const;
 export const sequenceToolName="plan_actions";
 const STRICT_MAX=3;
 type Step={action:string;target:string;seed:string|null};
@@ -36,7 +48,7 @@ export function sequenceTool(menu:ActionMenu){
       first:{type:"string",enum:choices},
       next:{type:"array",maxItems:STRICT_MAX-1,items:{type:"object",additionalProperties:false,
         required:["action","target","seed"],properties:{
-          action:{type:"string",enum:actions},target:{type:"string"},seed:{type:["string","null"]},
+          action:{type:"string",enum:legacyActions},target:{type:"string"},seed:{type:["string","null"]},
         }},
       },
     },
@@ -44,7 +56,7 @@ export function sequenceTool(menu:ActionMenu){
 }
 export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
 
-export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number};
+export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number;integrated?:boolean;nextPickedFruitId?:number};
 export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
   return {action:"ACT",toolCall:tool,goal,monologue:tool.name,activity:tool.name,replyIntent:null,intentDisposition:"keep"};
 }
@@ -54,21 +66,22 @@ export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null)
   if(!initial)throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
   if(!Array.isArray(next)||next.length>=STRICT_MAX)throw new DecisionFailure("plan_length_invalid","Plan must have 1–3 steps");
   const steps=[initial,...next];
-  const plan=steps.map((step:unknown)=>{
-    if(!step||typeof step!=="object"||Array.isArray(step))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
-    const {action,target,seed}=step as Record<string,unknown>;
-    const i=actions.findIndex(a=>a===action);
-    if(i<0||typeof target!=="string"||target.length>80||!target||
-      (seed!==null&&(action!=="plant_seed"||typeof seed!=="string")))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
-    const name=actions[i];
-    if(name==="confirm_sale"&&!/^[1-9]$/.test(target))throw new DecisionFailure("plan_step_invalid","Invalid sale quantity");
-    const field=targets[i];
-    if(field===null&&target!=="well_001")throw new DecisionFailure("plan_step_invalid","Invalid watering can target");
-    const tool={name,...(field===null?{}:{[field]:name==="confirm_sale"?Number(target):target}),...(seed===null?{}:{seed})};
-    return decisionStage("plan_step_invalid",()=>validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!);
-  });
+  const plan=steps.map(step=>decodeSequenceStep(step,goal,legacyActions));
   if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
   return {...actionDecision(plan[0],goal),sequenceTail:plan.slice(1)};
+}
+
+export function decodeSequenceStep(step:unknown,goal:string|null,allowed:readonly QueueAction[]){
+  if(!step||typeof step!=="object"||Array.isArray(step))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
+  const {action,target,seed}=step as Record<string,unknown>;
+  const name=allowed.find(a=>a===action);
+  if(!name||typeof target!=="string"||target.length>80||!target||
+    (seed!==null&&(name!=="plant_seed"||typeof seed!=="string")))throw new DecisionFailure("plan_step_invalid","Invalid plan step");
+  if(name==="confirm_sale"&&!/^[1-9]$/.test(target))throw new DecisionFailure("plan_step_invalid","Invalid sale quantity");
+  const field=targetFields[name];
+  if(field===null&&target!=="well_001")throw new DecisionFailure("plan_step_invalid","Invalid watering can target");
+  const tool={name,...(field===null?{}:{[field]:name==="confirm_sale"?Number(target):target}),...(seed===null?{}:{seed})};
+  return decisionStage("plan_step_invalid",()=>validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!);
 }
 
 export function canRunStep(tool:DecisionTool,menu:ActionMenu){
@@ -76,6 +89,8 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
   switch(tool.name){
     case "travel_to_object": return !!menu.travelObjectIds?.includes(tool.objectId);
     case "pick_fruit": return menu.pickTreeIds.includes(tool.treeId);
+    case "pick_flowers": return menu.flowerPatchIds.includes(tool.patchId);
+    case "plant_wildflower_seed": return menu.flowerPlantDirections.includes(tool.direction);
     case "discard_wildflower": return !!menu.heldFlowerKinds?.includes(tool.kind);
     case "discard_fruit":
     case "eat_fruit": return menu.heldFruit.includes(tool.fruit);

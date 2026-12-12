@@ -85,16 +85,17 @@ export async function pickFruit(db:D1Database,treeId:string,pos:Point) {
   ]);
   if((inventory?.n??0)+(gardenInventory?.n??0)+(flowerInventory?.n??0)>=MAX_INVENTORY)throw Error("Your bag is full. Free one slot to pick fruit.");
   const now=Date.now();
-  await db.batch([
+  const [inserted]=await db.batch([
     db.prepare("INSERT INTO world_food_inventory(fruit) VALUES(?)").bind(row.fruit),
     db.prepare("UPDATE world_food_trees SET stock=stock-1,last_seen_stock=stock-1,regrow_at=COALESCE(regrow_at,?) WHERE id=?")
       .bind(nextRegrow(treeId,now),treeId),
   ]);
-  return {fruit:row.fruit,treeId};
+  return {fruit:row.fruit,treeId,inventoryId:inserted.meta.last_row_id??null};
 }
-export async function eatFruit(db:D1Database,fruit:Fruit,hunger:number,rate:number) {
-  const item=await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? ORDER BY id LIMIT 1")
-    .bind(fruit).first<{id:number}>();
+export async function eatFruit(db:D1Database,fruit:Fruit,hunger:number,rate:number,inventoryId?:number) {
+  const item=inventoryId===undefined
+    ? await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? ORDER BY id LIMIT 1").bind(fruit).first<{id:number}>()
+    : await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? AND id=?").bind(fruit,inventoryId).first<{id:number}>();
   if(!item)throw Error("Fruit not in inventory");
   const before=round(clamp(hunger)*100),after=round(Math.max(0,Math.min(100,before+EFFECTS[fruit])));
   const observed=round(after-before),censored=after===0||after===100;
