@@ -24,7 +24,7 @@ jobs:
           npm run typecheck --prefix world-worker
       - name: Check reflection and recall across five scripted decisions per group
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
-      - name: Verify project and document state survive a session reload
+      - name: Verify saved project and document revisions after a session reload
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" sessions
       - name: Compare two ten-decision sessions per group
         env:
