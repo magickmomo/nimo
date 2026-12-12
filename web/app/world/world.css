@@ -1808,6 +1808,9 @@ body:has(.world-dashboard[data-opening="true"]) .site-header,
 .world-dashboard .world-written-journal:not([open]){display:none}
 .world-dashboard .world-written-journal{margin:auto;width:min(calc(100% - 24px), 620px);color:var(--world-text);background:var(--world-panel);border-color:var(--world-border)}
 .world-written-journal::backdrop{background:rgba(14,32,27,.62)}
-.world-written-entry p{white-space:pre-wrap;overflow-wrap:anywhere}
-.world-written-journal .meta{color:var(--world-muted)}
-.world-written-entry.nimo-request-entry{color:var(--world-text);background:var(--world-chrome);border-color:var(--world-border)}
+.world-dashboard .world-written-journal h2,
+.world-dashboard .world-written-journal .world-written-entry p{color:var(--world-text)}
+.world-dashboard .world-written-journal .world-written-entry p{white-space:pre-wrap;overflow-wrap:anywhere}
+.world-dashboard .world-written-journal .meta{color:var(--world-muted)}
+.world-dashboard .world-written-journal .world-written-entry{background:var(--world-chrome);border-color:var(--world-border)}
+.world-dashboard .world-written-journal .world-message-header-actions button{background:var(--world-control);color:var(--world-text);border-color:var(--world-border)}
