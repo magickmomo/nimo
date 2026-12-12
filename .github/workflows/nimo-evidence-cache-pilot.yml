@@ -1,0 +1,37 @@
+name: Nimo isolated evidence-cache pilot
+on:
+  push:
+    branches: [experiment/cache-evidence-paid-20261212]
+    paths: [.github/workflows/nimo-evidence-cache-pilot.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-cache-evidence-approved-20261212
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm install --prefix /tmp/nimo-pilot-tokenizer --no-audit --no-fund js-tiktoken@1.0.21
+      - name: Offline guarded preflight
+        run: node world-worker/scripts/evidence-cache-pilot.mjs
+      - name: Run the approved twenty isolated model calls
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PILOT_ID: ${{ github.run_id }}
+        run: node world-worker/scripts/evidence-cache-pilot.mjs --paid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-cache-summary
+          path: evidence-cache-summary.json
