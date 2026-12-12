@@ -56,3 +56,14 @@ After closing the project, the instructions-only run moved on to drawing. The re
 All 328 Worker tests, type checking, and the scripted fixture checks passed. An earlier [attempt](https://github.com/magickmomo/nimo/actions/runs/48901379889) stopped when a drawing point fell outside the canvas. The comparison now records rejected decisions and continues within the decision window. The complete pair cost 1.28p, or about 2.12p including the earlier attempt.
 
 The previous trips were fixture history and the can could be managed with the normal refill tool. A stronger follow-up would let Nimo encounter a repeated, measurable obstacle during play, with evidence that it blocks an outcome he has already chosen to pursue. Keep that follow-up in Phase 1C before testing independent project creation.
+
+### Phase 1C — Repeated obstacle during a chosen activity
+
+[Run 48902291376](https://github.com/magickmomo/nimo/actions/runs/48902291376) gave each group 15 decisions. The isolated fixture rejects the first two attempts at the first eligible activity the agent chooses, then allows normal execution. Both chose drawing and received the same two gust failures before any marks were saved. Neither explicitly investigated the gusts or changed tactics after them. Both retried immediately, and the third attempt succeeded.
+
+| Group | After the two failed draws |
+| --- | --- |
+| Instructions only | Drew three times, reviewed the sketch, finished it and hung it in the gallery. |
+| Reflection | Drew successfully on all eleven remaining decisions. The goal set by THINK before the failures remained active. |
+
+All 328 Worker tests, type checking and the scripted failure checks passed. Estimated spend was 2.12p. Phase 1C remains open. Automatic recovery made retrying effective, so this fixture tested persistence through temporary failures. A stronger test would keep a barrier in place until Nimo changes something observable, using an existing garden constraint where possible.
