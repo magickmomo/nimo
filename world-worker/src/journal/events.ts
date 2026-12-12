@@ -1,10 +1,11 @@
 import type { ExperienceEvent } from "../memory";
+import type { WorldEvent } from "../../../shared/world-model/world";
 export type EventRow = ExperienceEvent;
 export const INTENTION_RATIONALE = "INTENTION_UPDATE";
 
 // Preserve the public action value for clients; label goal updates separately.
-const publicJournalEvent = (event:EventRow):EventRow =>
-  event.action===INTENTION_RATIONALE ? {...event,action:"OBSERVE",displayLabel:"Goal updated" as const} : event;
+const publicJournalEvent = (event:EventRow):EventRow & Pick<WorldEvent,"displayLabel"> =>
+  event.action===INTENTION_RATIONALE ? {...event,action:"OBSERVE",displayLabel:"Goal updated"} : event;
 
 export async function events(db: D1Database, count = 60) {
   const r = await db.prepare("SELECT id,created_at,kind,content,action FROM events ORDER BY id DESC LIMIT ?")
