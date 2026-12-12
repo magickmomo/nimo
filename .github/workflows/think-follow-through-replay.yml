@@ -1,4 +1,4 @@
-name: Nimo THINK follow-through comparison
+name: Nimo pre-meal THINK comparison
 on:
   push:
     branches: [experiment/think-follow-through-replay]
@@ -21,11 +21,11 @@ jobs:
           node-version: '22'
       - run: npm install --prefix world-worker --no-audit --no-fund
       - run: npm run typecheck --prefix world-worker && npm test --prefix world-worker
-      - run: node world-worker/scripts/think-follow-through-replay.mjs
+      - run: node world-worker/scripts/think-follow-through-replay.mjs --pre-meal
       - name: Compare ten Luna calls per arm
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node world-worker/scripts/think-follow-through-replay.mjs --model | tee "$RUNNER_TEMP/think-follow-through.json"
+        run: node world-worker/scripts/think-follow-through-replay.mjs --model --pre-meal | tee "$RUNNER_TEMP/think-follow-through.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
