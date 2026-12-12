@@ -1,0 +1,57 @@
+# Nimo’s decision prompt template
+
+This note describes the compact `gpt-6-luna` decision request for the canonical `nimo-world` Worker. Use it as a reference when changing the prompt. The [decision builder](src/decision/decide.ts) defines the exact request, including conditional fields and schemas. The example below uses invented garden data.
+
+## Request layout
+
+1. **Instructions.** Identify Nimo, describe the garden rules, and ask for one offered tool. Include conditional guidance when applicable, such as an urgent need, intention updates, THINK, or action sequences.
+2. **Current context.** Serialize one JSON object with the groups below.
+3. **Visitor message, when present.** Append the reply instructions and waiting message after the context. This turn offers `reply` only.
+4. **Tool schemas.** Send the legal choices as top-level `tools`. The Responses API request uses `tool_choice: "required"`, `parallel_tool_calls: false`, low reasoning effort and a maximum of 2,200 output tokens.
+
+For Luna, the instructions, context and optional visitor block are joined with blank lines into the request’s `input` string.
+
+| Context fields | What they show |
+|---|---|
+| `currentIntention`, `intentionProgress`, `pendingIntent`, `latestThinking` | Current goal, recent attempts and evidence where applicable, visitor commitment, and the latest thought or next step. A goal and a pending commitment can each be null. |
+| `recentExperiences` | **Up to one event**, the newest entry after the builder’s existing filters. Each entry carries `id`, `when`, `kind`, `action` and `content`. An empty history is `[]`. |
+| `recentMemories`, `retrieved` | Up to three recalled memories with evidence references, and a retrieval result when applicable. |
+| `needsPercent`, `priorityMode`, `criticalNeed`, `fullnessDecayPointsPerSecond` | Fullness and curiosity on a 0–100 scale, priority, the critical need when present, and how quickly fullness decays. |
+| `perception`, `navigation` | One-based position, visible objects, directions, visible terrain and recent navigation failures. Wildflowers appear when available. |
+| `projects`, `creatorRequests`, `workspace` | Project state, up to three creator requests on ordinary live turns, and up to twelve document paths with revisions. |
+| `food`, `garden`, `vending`, `sketchbook`, `oracleEncounter`, `oracleHistory` | Inventory and scene-specific state. Discovery-marker and gallery fields appear when applicable. |
+| `availableActions`, `capabilityCatalogue` | Compact list of native action names and a reference to prerequisites. The top-level tool schemas define which choices and arguments are legal for this request. |
+
+## Example context excerpt
+
+```json
+{
+  "currentIntention": "Sell the turnips at the general store.",
+  "pendingIntent": null,
+  "latestThinking": null,
+  "recentExperiences": [
+    {
+      "id": 101,
+      "when": "2026-12-12T13:00:00.000Z",
+      "kind": "tool",
+      "action": "TRAVEL_OK",
+      "content": "TRAVEL OK: arrived at (10, 4) after 5 steps"
+    }
+  ],
+  "recentMemories": [],
+  "needsPercent": { "fullness": 76, "curiosity": 62 },
+  "perception": { "position": { "x": 11, "y": 5 } },
+  "availableActions": ["sell_item"],
+  "priorityMode": "normal"
+}
+```
+
+Here `action: "TRAVEL_OK"` labels the **previous event**. The **next choice** is a function call to one of the offered tools. In this scene, `sell_item` is a possible call if the tool schema offers the carried crop. A quote is an intermediate result. A confirmed sale is a world outcome.
+
+The one-event limit applies to the rendered history list. Recall, navigation, and evidence selection can still use older events. Some system events can survive the filters, so the sole entry may be diagnostic rather than a completed action. When updating this section, check what Luna would see on both a normal turn and a turn after a failure.
+
+## Updating this note
+
+- Update the example and field list alongside changes to the [decision builder](src/decision/decide.ts) or its tool schemas. Keep examples synthetic.
+- Compare whole-request input tokens on matched turns, including a turn with a fuller menu. Count instructions, context and tool schemas. Aim for 4,000–6,000 input tokens, with 6,000 as the ceiling. See the [repository prompt budget](../AGENTS.md#nimos-decision-prompt-budget).
+- For history changes, check that the latest event and legitimate rest still make sense in context. When comparing behavior, track verified next steps and goal completion alongside repetition and token use.
