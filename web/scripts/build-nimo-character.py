@@ -3,7 +3,7 @@
 From web/: blender -b --factory-startup --python scripts/build-nimo-character.py
 """
 from pathlib import Path
-from math import cos, sin, pi
+from math import cos, sin, pi, copysign
 import bpy
 
 bpy.ops.object.select_all(action="SELECT")
@@ -36,7 +36,7 @@ def group(name, xyz=(0, 0, 0), parent=None):
     return obj
 
 
-def rounded(name, parent, xyz, dims, radius, material):
+def rounded(name, parent, xyz, dims, radius, material, segments=5):
     bpy.ops.mesh.primitive_cube_add()
     obj = bpy.context.object
     obj.name = name
@@ -44,12 +44,36 @@ def rounded(name, parent, xyz, dims, radius, material):
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     bevel = obj.modifiers.new("Rounded profile", "BEVEL")
     bevel.width = radius
-    bevel.segments = 5
+    bevel.segments = segments
     bevel.harden_normals = True
     for polygon in obj.data.polygons:
         polygon.use_smooth = True
     normals = obj.modifiers.new("Flat panels", "WEIGHTED_NORMAL")
     normals.keep_sharp = True
+    obj.data.materials.append(material)
+    obj.parent = parent
+    obj.location = xyz
+    return obj
+
+
+def soft_form(name, parent, xyz, dimensions, power, material, mottled=False):
+    # Superellipsoid: round shoulders with a slightly flatter underside than an egg.
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=18, radius=1)
+    obj = bpy.context.object
+    obj.name = name
+    if mottled:
+        colors = obj.data.color_attributes.new(name="Felt tint", type="FLOAT_COLOR", domain="POINT")
+    for i, vert in enumerate(obj.data.vertices):
+        x, y, z = vert.co
+        if mottled:
+            # Subtle felt-like tone variation, carried by vertex colours without a texture download.
+            tint = .965 + .035 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
+            colors.data[i].color = (tint, tint, tint * .994, 1)
+        vert.co = tuple(copysign(abs(c) ** power, c) * d / 2 for c, d in zip((x, y, z), dimensions))
+    if mottled:
+        obj.data.color_attributes.active_color = colors
+    for polygon in obj.data.polygons:
+        polygon.use_smooth = True
     obj.data.materials.append(material)
     obj.parent = parent
     obj.location = xyz
@@ -75,30 +99,30 @@ def eye(name, parent, xyz, material):
     obj.scale.y = .38
 
 
-cream = color("Oat shell", "F5E8C7")
-plum = color("Plum trim", "534762")
-glass = color("Indigo face", "38354E")
-amber = color("Soft golden eyes", "F6E5A6", .45)
+cream = color("Cream felt shell", "F8E7C9")
+plum = color("Plum felt trim", "644D70")
+glass = color("Deep plum visor", "41334D")
+amber = color("Soft golden eyes", "F9DF8F", .45)
 root = group("Nimo")
 root.scale = (.84, .84, .84)
 leg_extension = .14
 # Start the hip pivots inside the shell, not at the rounded underside.
 hip_inset = .105
 body = group("Shell", (0, 0, .21 + leg_extension), root)
-rounded("Outer shell", body, (0, 0, .405), (.66, .55, .71), .239, cream)
-face_panel("Face rim", body, (0, -.239, .468), .502, .362, .119, .135, plum)
-face_panel("Face inset", body, (0, -.295, .473), .455, .311, .047, .116, glass)
+soft_form("Outer shell", body, (0, 0, .389), (.66, .55, .75), .75, cream, mottled=True)
+face_panel("Face rim", body, (0, -.237, .454), .548, .378, .132, .165, plum)
+face_panel("Face inset", body, (0, -.294, .459), .497, .325, .063, .155, glass)
 
 for sign, side in ((-1, "L"), (1, "R")):
-    eye("Eye_" + side, body, (sign * .103, -.32, .484), amber)
-    for row, y, w in (("Front", -.115, .111), ("Hind", .127, .133)):
+    eye("Eye_" + side, body, (sign * .107, -.326, .465), amber)
+    for row, y, w in (("Front", -.115, .087), ("Hind", .127, .087)):
         # Preserve the standing height and sole position as we move the hip in.
         extension = leg_extension + hip_inset
         foot = group("Leg_" + row + "_" + side, (sign * w, y, .245 + extension), root)
         rounded("Leg " + row + " " + side, foot, (0, 0, -.083 - extension / 2),
-                (.102, .111, .209 + extension), .048, plum)
+                (.094, .106, .209 + extension), .046, plum, segments=3)
         rounded("Foot " + row + " " + side, foot, (0, -.035, -.199 - extension),
-                (.122, .162, .092), .045, plum)
+                (.122, .154, .092), .045, plum, segments=4)
 
 def helmet_dome(parent, material):
     sides, bands = 24, 6
@@ -169,4 +193,4 @@ lamp_part(helmet, "Lamp brass ring", -.329, .076, .028, edge)
 lamp_part(helmet, "Lamp warm lens", -.347, .058, .014, lens)
 
 output = Path(__file__).resolve().parents[1] / "public/models/world-005/nimo.glb"
-bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_apply=True)
+bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_apply=True, export_vertex_color="ACTIVE")
