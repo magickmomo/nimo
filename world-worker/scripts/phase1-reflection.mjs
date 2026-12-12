@@ -86,7 +86,7 @@ async function run(arm){
    goal:state().currentGoal,
    projects:sqlite.prepare("SELECT * FROM nimo_projects ORDER BY id").all(),
    sketches:sqlite.prepare("SELECT id,title,status,stroke_count FROM nimo_sketches ORDER BY id").all(),
-   documents:sqlite.prepare("SELECT path,revision FROM documents ORDER BY path").all()
+   documents:sqlite.prepare("SELECT path,revision FROM documents ORDER BY path").all().map(row => ({...row}))
  });
  function reopenWorld() {
    checkpoint = workState();
