@@ -17,6 +17,7 @@ export type Env = BudgetEnv & {
   MEMORY_MODEL?: string;
   MEMORY_CONSOLIDATION_ENABLED?: string;
   STRUCTURED_THINKING?: string;
+  REFLECTION_COMMITMENTS?: string;
   SOCIAL_DRAFTS_ENABLED?: string;
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;

@@ -11,6 +11,7 @@ import {validateDecision,type Decision,type DecisionTool} from "../decision-sche
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
 import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
+import {reflectionFields, reflectionIntention, resolveReflection, type ReflectionCommitment} from "../reflection-commitment";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
 import {fullnessFromHunger} from "../../../shared/world-model/world";
 import type {modelPerception} from "../../../shared/world-model/world-map";
@@ -34,6 +35,7 @@ type DecisionEnv = BudgetEnv & {
   EXPERIMENT_ACCESS?: string;
   COMPACT_CONTEXT?: string;
   STRUCTURED_THINKING?: string;
+  REFLECTION_COMMITMENTS?: string;
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
 };
@@ -62,7 +64,7 @@ type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & {structuredThought?:StructuredThought;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
+export type ModelDecision = Decision & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu,food,rate,vending,garden,
@@ -127,6 +129,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? `A visitor is speaking to you now. Use top-level action REPLY with toolCall:null and make monologue the actual answer to the question below, not a promise to answer later. Your normal movement tools are temporarily unavailable during a REPLY, but they return on your next autonomous turn. If you choose to accept an actionable request, store what you intend to do in replyIntent; do not claim you already did it. Question: ${JSON.stringify(pendingMessage.content)}`
     : "";
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
+  const allowCommitment = structuredThinking && intentionProgress && !pendingMessage && env.REFLECTION_COMMITMENTS==="true";
   const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
@@ -227,7 +230,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?thoughtFields(eligibleThoughtEvidence):{text:textField}),intentDisposition:disposition}))];
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
+      commitment:reflectionFields(projects),
+      nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
+    }: {})}:{text:textField}),intentDisposition:disposition}))];
   const payload = reasoningModel
     ? {
         model,
@@ -286,6 +292,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
+  let reflectionCommitment:ReflectionCommitment|undefined;
   const raw = reasoningModel
     ? (()=>{const call=calls[0];const args=decisionStage("tool_arguments_invalid",()=>{
       const value=JSON.parse(call.arguments??"{}");
@@ -300,10 +307,15 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }
       if(structuredThinking&&call.name==="think"){
         if(pendingMessage)throw new DecisionFailure("structured_thought_unavailable","THINK unavailable during a visitor reply");
-        structuredThought=validateThought(args,eligibleThoughtEvidence);
+        if (allowCommitment) {
+          const {commitment,...thoughtArgs} = args;
+          structuredThought=validateThought(thoughtArgs,eligibleThoughtEvidence);
+          reflectionCommitment=resolveReflection(commitment,structuredThought,projects)??undefined;
+          if (reflectionCommitment) intentionUpdate=reflectionIntention(reflectionCommitment,structuredThought,state.currentGoal);
+        } else structuredThought=validateThought(args,eligibleThoughtEvidence);
       }
       const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
-      return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
+      return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:reflectionCommitment?.goal??goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
   if (!raw) throw new DecisionFailure("decision_empty","Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
   let parsed: unknown;
@@ -331,7 +343,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     const decision=validateDecision(parsed, pendingMessage !== null);
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
-    return structuredThought?{...decision,structuredThought}:intentionUpdate?{...decision,intentionUpdate}:decision;
+    return {...decision,...(structuredThought ? {structuredThought} : {}),
+      ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
     return invalid(error instanceof Error ? error.message : String(error));
   }

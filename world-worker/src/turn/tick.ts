@@ -1,3 +1,4 @@
+import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
@@ -473,7 +474,14 @@ export async function tick(env: Env, experiment = false) {
   }
   delete (next as BudgetWorldState).budgetPause;
   const saved=JSON.stringify(next);
-  if(next.actionSequence){
+  if (d.reflectionCommitment) {
+    const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);
+    if (!committed) {
+      await releaseDecisionSlot();
+      return {status:"already_claimed"};
+    }
+    console.log("NIMO_REFLECTION_COMMITTED",JSON.stringify({decisionKey,goal:next.currentGoal,project:d.reflectionCommitment.project?.kind??null}));
+  } else if(next.actionSequence){
     await env.DB.prepare(`UPDATE world SET state=CASE
       WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
       ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();

@@ -38,6 +38,7 @@ MEMORY_MONTHLY_LIMIT_MICROPOUNDS = "6200000"
 # Conservative budget policy; required for production.
 API_BUDGET_ENABLED = "true"
 STRUCTURED_THINKING = "true"
+REFLECTION_COMMITMENTS = "false"
 INTENTION_PROGRESS = "true"
 COMPACT_CONTEXT = "true"
 
