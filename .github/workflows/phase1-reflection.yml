@@ -26,10 +26,12 @@ jobs:
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
       - name: Verify saved project and document revisions after a session reload
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" sessions
-      - name: Compare two ten-decision sessions per group
+      - name: Verify a crop is unavailable before reload and harvestable afterward
+        run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" harvest
+      - name: Compare two sessions with optional planting and delayed harvest
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" sessions
+        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" harvest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
