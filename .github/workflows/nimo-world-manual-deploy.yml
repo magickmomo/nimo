@@ -11,6 +11,10 @@ on:
           - '003.1'
           - '003.2A'
           - 'current-main'
+      reflection:
+        description: 'Enable optional THINK commitments for this deployment (current-main only)'
+        type: boolean
+        default: false
       confirm:
         description: 'Type DEPLOY after putting Nimo to sleep and backing up D1'
         required: true
@@ -271,6 +275,21 @@ jobs:
           if names != {'nimo_sketchbook','nimo_sketches'}:
               raise SystemExit('Sketchbook migration incomplete; refusing Worker deployment')
           print('Verified sketchbook schema.')
+          PY
+
+      - name: Enable reflection commitments for this release
+        if: inputs.version == 'current-main' && inputs.reflection
+        working-directory: world-worker
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          config = Path('wrangler.toml')
+          original = config.read_text()
+          setting = 'REFLECTION_COMMITMENTS = "false"'
+          if original.count(setting) != 1:
+            raise SystemExit("Expected one disabled reflection flag in the tracked configuration")
+          config.write_text(original.replace(setting, 'REFLECTION_COMMITMENTS = "true"'))
+          print("Reflection commitments enabled for this deployment.")
           PY
 
       - name: Deploy Worker after successful migrations

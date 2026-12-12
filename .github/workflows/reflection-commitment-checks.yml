@@ -1,0 +1,21 @@
+name: Reflection commitment checks
+on:
+  push:
+    branches: [feature/live-reflection-commitments]
+  pull_request:
+    paths:
+      - 'world-worker/**'
+      - '.github/workflows/reflection-commitment-checks.yml'
+permissions:
+  contents: read
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: npm test --prefix world-worker
