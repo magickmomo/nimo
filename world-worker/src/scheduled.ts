@@ -8,7 +8,7 @@ import { publicWorldSnapshot } from "./world/public-snapshot";
 import { autonomousEnabled, syncScheduledRest } from "./world/world-control";
 import type { Env } from "./bindings";
 import { log } from "./journal/write-event";
-import { tick } from "./turn/tick";
+import { tick, QUEUED_STEP_INTERVAL_MS } from "./turn/tick";
 
 export async function scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
   // Cloudflare cron is minute-granular. Within each invocation poll active
@@ -26,7 +26,8 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       try {
         const result = await tick(env);
         if (result.status === "sleeping" || result.status === "budget_wait") break;
-        if (result.status === "action_in_progress" || ("queuedNext" in result && result.queuedNext)) interval = 2000;
+        if ("queuedNext" in result && result.queuedNext) interval = QUEUED_STEP_INTERVAL_MS;
+        else if (result.status === "action_in_progress") interval = 2000;
       } catch (e) {
         await log(env.DB, "system", `Tick error: ${String(e).slice(0, 180)}`, "ERROR");
       }
