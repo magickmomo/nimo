@@ -10,7 +10,7 @@ import {useWorldSnapshot} from "./use-world-snapshot";
 
 export default function World() {
   const {data,isOwner,accountReady,initialLoading,error,refresh,retry,clock}=useWorldSnapshot();
-  const journal=useWorldJournal(isOwner);
+  const journal=useWorldJournal(isOwner,data?.offline?undefined:data?.events);
   const [sidebarVisible,setSidebarVisible]=useState(true);
   const [mobilePanelOpen,setMobilePanelOpen]=useState(false);
   const [controlsReady,setControlsReady]=useState(false);
@@ -43,7 +43,7 @@ export default function World() {
         <div className="world-main">
           <WorldStage data={data} isOwner={isOwner} clock={clock} onMapReady={onMapReady} activityLive={!error&&!data.offline} journalEvents={journal.journalEvents}/>
         </div>
-        <WorldJournalPanel data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
+        <WorldJournalPanel clock={clock} data={data} isOwner={isOwner} mobilePanelOpen={mobilePanelOpen}
           onClose={()=>setMobilePanelOpen(false)} refresh={refresh} journal={journal}/>
       </div>}
     </div>

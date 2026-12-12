@@ -1,8 +1,9 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {WorldEvent} from "../../lib/world";
 import {groupJournalEvents} from "../../lib/world-journal";
+import {DEFAULT_JOURNAL_WINDOW,journalActivityInWindow,journalFeedMissedEvents,mergeJournalActivity,type JournalWindow} from "../../lib/live-journal";
 import {getBudgetPause,type Snapshot} from "./world-snapshot";
 
 const WORLD_004 = process.env.NEXT_PUBLIC_WORLD_004 === "true";
@@ -14,20 +15,21 @@ type ExperimentStatus = {
   manualAutonomousEnabled?:boolean;
   recentOutcomes?:{at:string;action:string|null;text:string}[];
 };
-type JournalWindow = "1h"|"6h"|"24h"|"all";
 type JournalResult={events:WorldEvent[];hasMore:boolean;nextCursor:number|null;until:string;window:JournalWindow};
 
 // Start history independently of the snapshot; a slow or failed map request does
 // not block the first journal page. Keep filter and export state across refreshes.
-export function useWorldJournal(isOwner:boolean) {
+export function useWorldJournal(isOwner:boolean,liveEvents:readonly WorldEvent[]|undefined) {
   const [exporting, setExporting] = useState(false);
   const [exportLoginRequired,setExportLoginRequired]=useState(false);
   const [exportToken,setExportToken]=useState("");
   const [exportError,setExportError]=useState("");
   const [archiveDate,setArchiveDate]=useState(()=>new Date().toISOString().slice(0,10));
   const [pendingExportPath,setPendingExportPath]=useState("/api/world/export");
-  const [journalWindow,setJournalWindow]=useState<JournalWindow>("1h");
+  const [journalWindow,setJournalWindow]=useState<JournalWindow>(DEFAULT_JOURNAL_WINDOW);
   const [journalEvents,setJournalEvents]=useState<WorldEvent[]>([]);
+  const [liveTail,setLiveTail]=useState<readonly WorldEvent[]>([]);
+  const lastLive=useRef<readonly WorldEvent[]>([]);
   const [journalCursor,setJournalCursor]=useState<number|null>(null);
   const [journalUntil,setJournalUntil]=useState<string|null>(null);
   const [journalHasMore,setJournalHasMore]=useState(false);
@@ -53,7 +55,7 @@ export function useWorldJournal(isOwner:boolean) {
       if(!response.ok)throw Error(body.error||"Could not load journal");
       if(requestId!==journalRequest.current)return;
       const entries=body.events??[];
-      setJournalEvents(previous=>older?[...previous,...entries.filter(item=>!previous.some(p=>p.id===item.id))]:entries);
+      setJournalEvents(previous=>older?[...mergeJournalActivity(previous,entries)]:entries);
       setJournalCursor(body.nextCursor??null);
       setJournalUntil(body.until??null);
       setJournalHasMore(Boolean(body.hasMore));
@@ -71,17 +73,17 @@ export function useWorldJournal(isOwner:boolean) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[journalWindow]);
 
-  // World 004: refresh visible journal entries without repeatedly fetching the
-  // expensive full snapshot. Older pages remain accessible by cursor.
   useEffect(()=>{
-    if(!WORLD_004)return;
-    const timer=window.setInterval(()=>{
-      if(document.visibilityState==="visible")void loadJournal(journalWindow);
-    },20000);
-    return()=>window.clearInterval(timer);
-    // The loader uses the latest render's range; do not restart for every state update.
+    if(!liveEvents?.length)return;
+    const previous=lastLive.current;
+    if(previous[0]&&liveEvents[0].id<=previous[0].id)return;
+    lastLive.current=liveEvents;
+    setLiveTail(current=>mergeJournalActivity(current,liveEvents));
+    if(journalFeedMissedEvents(previous,liveEvents))void loadJournal(journalWindow);
+    // The existing 10-second live snapshot supplies new public events.
+    // Do not restart the journal request on clock ticks or routine polls.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[journalWindow]);
+  },[liveEvents]);
 
   useEffect(()=>{
     if(!WORLD_004 || !isOwner)return;
@@ -156,21 +158,26 @@ export function useWorldJournal(isOwner:boolean) {
     // The session cookie is set in the completed sign-in response.
     await exportWorld(pendingExportPath);
   }
-  return {firstPageReady,archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,journalLoading,journalError,
+  return {firstPageReady,archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,liveTail,journalLoading,journalError,
     journalHasMore,loadJournal,experiment,experimentError,exporting,exportLoginRequired,exportToken,
     setExportToken,exportError,exportWorld,signInForExport};
 }
 
-export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,refresh,journal}:{
+export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,refresh,journal,clock}:{
   data:Snapshot; isOwner:boolean; mobilePanelOpen:boolean; onClose:()=>void; refresh:()=>Promise<void>;
-  journal:ReturnType<typeof useWorldJournal>;
+  journal:ReturnType<typeof useWorldJournal>; clock:number;
 }) {
-  const {archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,journalLoading,journalError,
+  const {archiveDate,setArchiveDate,journalWindow,setJournalWindow,journalEvents,liveTail,journalLoading,journalError,
     journalHasMore,loadJournal,experiment,experimentError,exporting,exportLoginRequired,exportToken,
     setExportToken,exportError,exportWorld,signInForExport}=journal;
   const state=data.world.state;
   const {pause,pauseLabel}=getBudgetPause(state);
-  const visibleLog=data?.offline&&!journalEvents.length ? (data.events??[]) : journalEvents;
+  const minute=Math.floor(clock/60_000)*60_000;
+  const visibleLog=useMemo(()=>{
+    if(data.offline&&!journalEvents.length)return data.events??[];
+    return journalActivityInWindow(mergeJournalActivity(journalEvents,liveTail),journalWindow,minute);
+  },[data.offline,data.events,journalEvents,liveTail,journalWindow,minute]);
+  const groupedLog=useMemo(()=>groupJournalEvents(visibleLog),[visibleLog]);
   return (
       <aside className={`world-sidebar${mobilePanelOpen?" is-mobile-open":""}`} aria-label="World status and activity log">
         <div className="world-sidebar-mobile-head"><strong>Nimo’s activity log</strong><button type="button" onClick={onClose}>Close</button></div>
@@ -201,8 +208,8 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
             <div className="world-journal-filter">
               <label htmlFor="world-journal-window">History</label>
               <select id="world-journal-window" value={journalWindow} onChange={event=>setJournalWindow(event.target.value as JournalWindow)}>
-                <option value="1h">Last hour</option><option value="6h">Last 6 hours</option>
-                <option value="24h">Last 24 hours</option><option value="all">All history</option>
+                <option value="all">Most recent</option><option value="1h">Last hour</option><option value="6h">Last 6 hours</option>
+                <option value="24h">Last 24 hours</option>
               </select>
             </div>
             <div className="world-journal-buttons">
@@ -238,7 +245,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
         </form>}
         {journalError&&!data?.offline&&<p className="world-warning" role="alert">{journalError}</p>}
         {data?.offline&&<p className="meta">Showing activity saved with the offline snapshot. Date-range filtering and older pages require D1.</p>}
-        {visibleLog.length ? groupJournalEvents(visibleLog).map(event => (
+        {visibleLog.length ? groupedLog.map(event => (
           <article key={event.id} className="world-event">
             <div><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time><span>{event.label}</span></div>
             {event.movement && (

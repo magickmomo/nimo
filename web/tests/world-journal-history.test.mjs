@@ -21,7 +21,7 @@ test("journal UI fetches old events on demand instead of scanning full history o
   assert.match(ui,/Last hour/);
   assert.match(ui,/Last 6 hours/);
   assert.match(ui,/Last 24 hours/);
-  assert.match(ui,/All history/);
+  assert.match(ui,/Most recent/);
   assert.match(ui,/Load earlier events/);
   assert.match(ui,/\/api\/world\/journal\?/);
   assert.match(proxy,/WORLD_INTERNAL_SECRET/);

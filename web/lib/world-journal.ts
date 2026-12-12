@@ -13,7 +13,7 @@ export type JournalEntry = {
 // narration. The API returns newest-first, so the display receives ACT before
 // its corresponding tool event. Pair only consecutive IDs from the same tick;
 // never infer success from what Nimo said he intended to do.
-export function groupJournalEvents(events: WorldEvent[]): JournalEntry[] {
+export function groupJournalEvents(events: readonly WorldEvent[]): JournalEntry[] {
   const result: JournalEntry[] = [];
   for (let index = 0; index < events.length; index++) {
     const entry = events[index];
