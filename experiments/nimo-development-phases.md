@@ -114,3 +114,20 @@ Reflection commitments moved into the live Worker through [PR #240](https://gith
 The previous awake window, 11 December 2026 from 06:00 to 22:00 UK time, had 46 THINK events, 16 intention updates, no newly created projects, and two finished sketches. There was one open project when checked after deployment. The live world has no simultaneous control. Compare the first full awake window with this historical window descriptively and use the isolated instructions-only comparisons for controlled evidence.
 
 Look for a concrete chain from THINK to a commitment, then to action, completion or return after other work. Count reflection commitments only where the live marker, logs or saved state support attribution. Track repeated attempts as well as project creation and completion. Where historical events cannot identify the mechanism, distinguish that uncertainty from an unused feature.
+
+### First full live awake day — 12 December 2026
+
+Window: 06:00–22:00 UK, canonical `nimo-world`. Descriptive comparison only; there was no parallel live control.
+
+| Outcome | 11 December | 12 December |
+| --- | ---: | ---: |
+| THINK events | 46 | 51 |
+| Intention updates | 16 | 5 |
+| Projects created | 0 | 0 |
+| Sketches finished | 2 | 2 |
+
+No project completed on 12 December. Both reflection and follow-through bindings were enabled in the last canonical deployment. All 51 recorded THINK events linked to readable archived decisions: the optional commitment field was offered in all 51 and no validated reflection commitment was recorded. Five goal changes were ordinary intention updates, not THINK commitments. The end-of-day state had no reflection commitment marker. This separates non-use in observed turns from a disabled feature.
+
+The [THINK guard deployment](https://github.com/magickmomo/nimo/actions/runs/48945727407) landed around 07:14 UK: 21 THINK events before it and 30 after, across very unequal windows. After Observe was removed at 10:50 UK and before the one-outcome prompt at 13:10 UK, Nimo wrote 26 journal entries. Later rollouts changed decision context and drawing validation as well; these are confounders, not reflection effects.
+
+Sketch #306, started at 12:19, finished at 13:58 with eight strokes and was hung at 14:00. Sketch #307, started at 16:09, was repeatedly reviewed and edited, then finished at 17:18 with 46 strokes. These are useful follow-through on visible work, but neither is evidence of commitment-driven completion or resumption after an interruption. Phase 1 remains open: verify a real commitment that survives competing activity and leads to a concrete next step before claiming additional continuity.
