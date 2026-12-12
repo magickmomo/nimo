@@ -78,3 +78,16 @@ All 328 Worker tests, type checking and the scripted failure checks passed. Esti
 | Reflection | Failed to draw on decision 3, moved one tile on decision 4, drew successfully on decision 5. | Ten successful drawing actions and one review, sketch open. |
 
 Both demonstrated a workaround while continuing their sketches. The reflection group made one fewer blocked attempt in this pair. Neither used a recorded thought after the failure to explain the move or created a project. The local wording in the failure gave both groups a clue, and the fixture allowed any alternate tile. Mark 1C demonstrated for a concrete, observable blocker. Independent problem discovery remains unverified. The next Phase 1 test, 1D, asks whether Nimo chooses to save and pursue a project whose next step can carry useful work across sessions.
+
+### Phase 1D — Voluntary projects across sessions
+
+[Run 48904641380](https://github.com/magickmomo/nimo/actions/runs/48904641380) started both groups with no assigned goal or project. Each made ten decisions, saved to SQLite, closed and reopened the database, and made ten further decisions. The second session had no added reminder or visitor. The reload preserved the current goal and the existing artifact context exactly.
+
+| Group | At the reload | What happened next |
+| --- | --- | --- |
+| Instructions only | Sketch #1 open with 36 strokes, no saved project. | Immediately continued sketch #1 and reached 72 strokes, still open. |
+| Reflection | Sketch #1 open with 28 strokes, no saved project. | Immediately continued sketch #1 and reached 64 strokes, still open. |
+
+The reflection group used its first THINK to establish a drawing aim and did not use the project-save option. Both continued the same work after an immediate database reload. This demonstrates continuity when the goal and open artifact remain in context. It leaves voluntary project creation and continuity across time or competing work open. The scripted comparison proved that each group's project and document state can survive the reload and be used to finish work. All 328 Worker tests and type checking passed. The first offline run stopped on a SQLite row prototype assertion before any API calls. Estimated paid cost was 2.96p.
+
+Keep 1D open. Use an opportunity where something is unavailable until a later session and another activity can take over in the meantime. Provide the same world change to both groups, with no project or reminder supplied.
