@@ -1,3 +1,4 @@
+import ts from "typescript";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -25,4 +26,16 @@ test("journal UI fetches old events on demand instead of scanning full history o
   assert.match(ui,/\/api\/world\/journal\?/);
   assert.match(proxy,/WORLD_INTERNAL_SECRET/);
   assert.match(proxy,/Cache-Control":"no-store"/);
+});
+
+test("journal rendering distinguishes goal updates from real observations",async()=>{
+  const {outputText}=ts.transpileModule(read("../lib/world-journal.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext}});
+  const {groupJournalEvents}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const entries=groupJournalEvents([
+    {id:3,created_at:"2026-12-12T07:22:12Z",kind:"thought",action:"OBSERVE",displayLabel:"Goal updated",content:"The goal is complete."},
+    {id:2,created_at:"2026-12-12T07:20:13Z",kind:"thought",action:"OBSERVE",content:"The path is quiet."},
+    {id:1,created_at:"2026-12-12T07:17:10Z",kind:"thought",action:"INTENTION_UPDATE",content:"New goal."},
+  ]);
+  assert.deepEqual(entries.map(e=>e.label),["Goal updated","OBSERVE","Goal updated"]);
+  assert.equal(entries[0].narration,"The goal is complete.");
 });

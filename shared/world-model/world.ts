@@ -23,6 +23,7 @@ export type WorldEvent = {
   kind: string;
   content: string;
   action: string | null;
+  displayLabel?: "Goal updated";
 };
 
 export const SEED = `You exist in a persistent digital environment.
