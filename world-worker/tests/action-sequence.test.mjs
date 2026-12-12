@@ -213,9 +213,9 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
       assert.ok(["ok","not_due","action_in_progress"].includes(r.status),JSON.stringify(r));
       if(r.status==="ok")turns++;
       if(sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at!==null)break;
-      const early=(r.status==="action_in_progress"||r.queuedNext);
+      const wait=r.queuedNext?5000:r.status==="action_in_progress"?2000:10000;
       const elapsed=Date.now()-start;
-      t.mock.timers.setTime(start+elapsed+(early?2000:10000));
+      t.mock.timers.setTime(start+elapsed+wait);
     }
     assert.ok(sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at);
     stats.push({mode,simulatedSeconds:(Date.now()-start)/1000,turns,modelCalls:sends,readStatements:reads,checks});
@@ -235,12 +235,15 @@ test("a fast queue invalidation does not accelerate the next paid call",async t=
   let requests=0;
   const calls=t.mock.method(globalThis,"fetch",async()=>++requests===1?call("plan_actions",planArgs(plan)):remember());
   assert.equal((await tick(settings)).queuedNext,true);
-  t.mock.timers.tick(2000);
+  t.mock.timers.tick(4999);
+  assert.equal((await tick(settings)).status,"not_due");
+  assert.equal(world(sqlite).actionSequence.remaining.length,2);
+  t.mock.timers.tick(1);
   sqlite.exec("UPDATE world_food_trees SET last_seen_stock=0 WHERE id='tree_004'");
   assert.equal((await tick(settings)).status,"not_due");
   assert.equal(world(sqlite).actionSequence,undefined);
   assert.equal(calls.mock.callCount(),1);
-  t.mock.timers.tick(27999);
+  t.mock.timers.tick(24999);
   assert.equal((await tick(settings)).status,"not_due");
   t.mock.timers.tick(1);
   assert.equal((await tick(settings)).action,"REMEMBER");

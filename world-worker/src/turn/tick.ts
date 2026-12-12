@@ -52,7 +52,7 @@ type BudgetWorldState = WorldState & {budgetPause?:BudgetPause};
 function budgetPause(state:WorldState){return (state as BudgetWorldState).budgetPause??null;}
 
 const DECISION_INTERVAL_MS = 30_000; // At most two decisions per minute while idle.
-const QUEUED_STEP_INTERVAL_MS = 2_000; // Allow time for each completed action to be visible.
+export const QUEUED_STEP_INTERVAL_MS = 5_000; // Allow time for each completed action to be visible.
 const DECISION_CLAIM_LEASE_MS = 120_000; // Prevent overlapping model calls; recover if a Worker dies.
 
 // A visitor message remains pending until a verified reply is journalled.
