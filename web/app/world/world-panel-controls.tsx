@@ -1,8 +1,9 @@
 "use client";
 
-import {useCallback,useEffect,useState,type ReactNode} from "react";
+import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import WorldMessagesPanel from "./world-messages-panel";
 import WorldProjectsPanel from "./world-projects-panel";
+import WorldWrittenJournal from "./world-written-journal";
 import WorldOraclePanel from "./world-oracle-panel";
 
 export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOpen,opening,onReady,toggleSidebar,toggleMobilePanel,children}:{
@@ -12,11 +13,17 @@ export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOp
 }) {
   const [messagesOpen,setMessagesOpen]=useState(false);
   const [projectsOpen,setProjectsOpen]=useState(false);
+  const journalButton=useRef<HTMLButtonElement>(null);
+  const [journalOpen,setJournalOpen]=useState(false);
   const [oracleOpen,setOracleOpen]=useState(false);
   const [oracleQuota,setOracleQuota]=useState<{remaining:number;limit:number}|null>(null);
   // Stable across the once-per-second clock renders: the dialog must not refocus.
   const closeMessages=useCallback(()=>setMessagesOpen(false),[]);
   const closeProjects=useCallback(()=>setProjectsOpen(false),[]);
+  const closeJournal=useCallback(()=>{
+    setJournalOpen(false);
+    requestAnimationFrame(()=>journalButton.current?.focus());
+  },[]);
   const closeOracle=useCallback(()=>setOracleOpen(false),[]);
   const refreshOracleQuota=useCallback(async (first=false)=>{
     if(!first&&document.visibilityState!=="visible")return;
@@ -40,14 +47,16 @@ export default function WorldPanelControls({isOwner,sidebarVisible,mobilePanelOp
         {isOwner&&<button type="button" className="world-messages-link" onClick={()=>setMessagesOpen(true)}>Messages</button>}
         <button type="button" className="world-messages-link" onClick={()=>setProjectsOpen(true)}>Projects</button>
         <a className="world-messages-link" href="/artworks">Artworks</a>
+        <button type="button" className="world-messages-link" ref={journalButton} aria-haspopup="dialog" onClick={()=>setJournalOpen(true)}>Journal</button>
         <button type="button" className="world-messages-link" onClick={()=>{void refreshOracleQuota();setOracleOpen(true);}}>Oracle</button>
         {oracleQuota && <span className="world-oracle-quota" title={`Free Oracle questions remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}. Resets at midnight UTC.`} aria-label={`Free Oracle questions remaining today: ${oracleQuota.remaining} of ${oracleQuota.limit}`}>{oracleQuota.remaining}/{oracleQuota.limit}</span>}
-        <button type="button" className="world-messages-link world-sidebar-toggle" onClick={toggleSidebar} aria-expanded={sidebarVisible}>{sidebarVisible?"Hide journal":"Show journal"}</button>
-        <button type="button" className="world-messages-link world-mobile-panel-toggle" onClick={toggleMobilePanel} aria-expanded={mobilePanelOpen}>{mobilePanelOpen?"Close journal":"Journal & status"}</button>
+        <button type="button" className="world-messages-link world-sidebar-toggle" onClick={toggleSidebar} aria-expanded={sidebarVisible}>{sidebarVisible?"Hide activity log":"Show activity log"}</button>
+        <button type="button" className="world-messages-link world-mobile-panel-toggle" onClick={toggleMobilePanel} aria-expanded={mobilePanelOpen}>{mobilePanelOpen?"Close activity log":"Activity log"}</button>
       </div>
       {children}
       {isOwner&&messagesOpen&&<WorldMessagesPanel onClose={closeMessages}/>}
       {projectsOpen && <WorldProjectsPanel onClose={closeProjects}/>}
+      {journalOpen && <WorldWrittenJournal onClose={closeJournal}/>}
       {oracleOpen && <WorldOraclePanel onClose={closeOracle}/>}
   </>;
 }

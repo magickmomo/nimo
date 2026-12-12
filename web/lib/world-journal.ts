@@ -9,6 +9,10 @@ export type JournalEntry = {
   movement: { direction: string; from: string; to: string } | null;
 };
 
+export function activityLogEvents(events: readonly WorldEvent[]): WorldEvent[] {
+  return events.filter(event=>event.kind!=="thought"||event.action!=="WRITE_JOURNAL");
+}
+
 // The Worker currently logs a verified tool result, then the model's ACT
 // narration. The API returns newest-first, so the display receives ACT before
 // its corresponding tool event. Pair only consecutive IDs from the same tick;

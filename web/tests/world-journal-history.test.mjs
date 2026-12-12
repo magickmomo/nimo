@@ -39,3 +39,17 @@ test("journal rendering distinguishes goal updates from real observations",async
   assert.deepEqual(entries.map(e=>e.label),["Goal updated","OBSERVE","Goal updated"]);
   assert.equal(entries[0].narration,"The goal is complete.");
 });
+
+test("activity log leaves out authored entries without hiding thoughts, goals or tool outcomes",async()=>{
+  const {outputText}=ts.transpileModule(read("../lib/world-journal.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext}});
+  const {activityLogEvents}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const entries=[
+    {kind:"thought",action:"WRITE_JOURNAL"},
+    {kind:"thought",action:"THINK"},
+    {kind:"thought",action:"OBSERVE",displayLabel:"Goal updated"},
+    {kind:"tool",action:"TRAVEL_OK"},
+  ];
+  assert.deepEqual(activityLogEvents(entries),entries.slice(1));
+  assert.equal(entries.length,4);
+  assert.match(read("../app/world/world-journal-panel.tsx"),/groupJournalEvents\(visibleLog\)/);
+});

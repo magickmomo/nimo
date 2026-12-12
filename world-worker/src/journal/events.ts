@@ -47,3 +47,18 @@ export async function journalPage(db:D1Database,window:string,before:number|null
   return {events:entries,hasMore:rows.results.length>limit,
     nextCursor:entries.length?entries[entries.length-1].id:null,until,window};
 }
+
+/** Authored entries are already public journal events. Seek by action so
+ * sparse entries don't require paging or scanning all other world activity. */
+export async function writtenJournalPage(db:D1Database,before:number|null,until:string) {
+  const limit=30;
+  const rows=await db.prepare(
+    `SELECT id,created_at,content FROM events INDEXED BY events_action_id
+      WHERE action='WRITE_JOURNAL' AND kind='thought' AND created_at <= ?${before===null?"":" AND id < ?"}
+      ORDER BY id DESC LIMIT ?`
+  ).bind(...(before===null?[until,limit+1]:[until,before,limit+1]))
+    .all<Pick<EventRow,"id"|"created_at"|"content">>();
+  const entries=rows.results.slice(0,limit);
+  return {view:"writing" as const,entries,hasMore:rows.results.length>limit,
+    nextCursor:entries.at(-1)?.id??null,until};
+}
