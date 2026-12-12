@@ -4,7 +4,7 @@ export type DecisionFailureCode =
   | "missing_tool_call" | "multiple_tool_calls" | "tool_arguments_invalid"
   | "plan_unavailable" | "plan_first_step_unavailable" | "plan_length_invalid" | "plan_step_invalid"
   | "structured_thought_invalid" | "structured_thought_invalid_fields" | "structured_thought_invalid_text"
-  | "reflection_commitment_invalid"
+  | "reflection_commitment_invalid" | "reflection_follow_through_unavailable"
   | "structured_thought_invalid_evidence" | "structured_thought_unavailable" | "intention_update_invalid"
   | "intention_update_invalid_fields" | "intention_update_invalid_goal" | "intention_update_invalid_evidence"
   | "decision_empty" | "decision_json_invalid" | "decision_validation_failed"
