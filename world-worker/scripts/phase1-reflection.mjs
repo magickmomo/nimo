@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
+import {mkdirSync,writeFileSync,readFileSync,mkdtempSync,rmSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {build} from "esbuild";
-import {isolatedWorld} from "./isolated-world.mjs";
+import {isolatedWorld, sqliteAdapter} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
+const sessions = scenario === "sessions";
 const visitor = scenario === "visitor";
 const persistent = scenario === "persistent";
 const obstacle = persistent || scenario === "obstacle";
@@ -14,7 +18,8 @@ const fieldNotes = "fruit-field-notes.txt";
 const projectAim = "Finish the fruit field notes by adding known amber, blue and red fullness effects.";
 assert.ok(["paid","smoke"].includes(mode) && out);
 const paid = mode === "paid";
-const target = paid ? (visitor ? 11 : obstacle ? 15 : 10) : 5;
+const target = paid ? (sessions ? 20 : visitor ? 11 : obstacle ? 15 : 10) : 5;
+const sessionBoundary = paid ? 10 : 2;
 assert.ok(!paid||process.env.OPENAI_API_KEY);
 assert.ok(Number.isInteger(target)&&target>=1&&target<=50);
 mkdirSync(out,{recursive:true});
@@ -51,7 +56,7 @@ async function worker(arm){
 }
 async function run(arm){
  const engine = await worker(arm);
- const {sqlite,DB}=isolatedWorld();
+ let {sqlite,DB}=isolatedWorld();
  // Identical initial capabilities, including a sketchbook; no assigned activity or goal.
  sqlite.prepare("INSERT OR IGNORE INTO nimo_sketchbook(id,owned_at,purchase_key) VALUES(1,?,?)").run(new Date().toISOString(),"i01-fixture");
  const {WORLD_OBJECTS,WORLD_SIZE,isWalkable,inspectAndRemember,tick} = engine;
@@ -75,6 +80,25 @@ async function run(arm){
  const openProjects = () => sqlite.prepare("SELECT * FROM nimo_projects WHERE status IN ('active','paused') ORDER BY id").all();
  const treatment = arm === "reflection";
  let pending = null;
+ let checkpoint = null;
+ let temporaryDirectory = null;
+ const workState = () => ({
+   goal:state().currentGoal,
+   projects:sqlite.prepare("SELECT * FROM nimo_projects ORDER BY id").all(),
+   sketches:sqlite.prepare("SELECT id,title,status,stroke_count FROM nimo_sketches ORDER BY id").all(),
+   documents:sqlite.prepare("SELECT path,revision FROM documents ORDER BY path").all()
+ });
+ function reopenWorld() {
+   checkpoint = workState();
+   temporaryDirectory = mkdtempSync(join(tmpdir(),"nimo-phase1d-"));
+   const path = join(temporaryDirectory,"garden.sqlite");
+   sqlite.prepare("VACUUM INTO ?").run(path);
+   sqlite.close();
+   sqlite = new DatabaseSync(path);
+   DB = sqliteAdapter(sqlite);
+   env.DB = DB;
+   assert.deepEqual(workState(),checkpoint);
+ }
  let decisions=0, spent=0, fatal=null;
  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
  const initial=state().emotions; assert.equal(initial.hunger,0);
@@ -148,11 +172,11 @@ async function run(arm){
      ...(visitor ? {firstReturn:firstReturn?.decisionKey??null} : {})};
  };
  const report = () => writeFileSync(out+"/"+(scenario ? scenario+"-" : "")+mode+"-"+arm+".json",JSON.stringify({
-   arm, scenario, attempts, calls, outcomes, drafts, reflections, interference, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
+   arm, scenario, attempts, calls, outcomes, drafts, reflections, interference, checkpoint, finalWork:sessions ? workState() : null, continuity:interrupted ? resume() : null, projects:openProjects(), estimatedGBP:spent
  },null,2));
  console.log = (tag,data) => {
    if (tag === "NIMO_DECISION_OUTCOME") outcomes.push(JSON.parse(data));
-   if (initiative && (tag === "NIMO_STRUCTURED_THOUGHT" || tag === "NIMO_INTENTION_PROGRESS")) {
+   if ((initiative || sessions) && (tag === "NIMO_STRUCTURED_THOUGHT" || tag === "NIMO_INTENTION_PROGRESS")) {
      const entry = JSON.parse(data);
      if (tag === "NIMO_STRUCTURED_THOUGHT" || entry.before !== entry.after || entry.update) reflections.push(entry);
    }
@@ -170,6 +194,28 @@ async function run(arm){
    function deliver(body) {
      if (primary && treatment) pending = extractReflection(body);
      return Response.json(body);
+   }
+   if (sessions && !paid && primary) {
+     const goal = "Collect useful observations in session-notes.txt.";
+     const choices = [
+       ["create_project",{title:"Session notes",objective:goal,nextStep:"Record the first observation."}],
+       ["write_document",{path:"session-notes.txt",content:"First observation."}],
+       ["read_document",{path:"session-notes.txt"}],
+       ["write_document",{path:"session-notes.txt",content:"First observation. Second observation."}],
+       ["update_project",{projectId:1,nextStep:"",progressNote:"Both observations recorded.",status:"completed"}]
+     ];
+     if (decisions === 1) {
+       const context = JSON.parse(req.input.slice(req.input.lastIndexOf("\\n\\n")+2));
+       assert.equal(context.currentIntention,null);
+       assert.deepEqual(context.projects,[]);
+       if (treatment) {
+         const thought = {purpose:"planning",assessment:"Keep observations for another session.",nextStep:"Record the first observation.",
+           evidenceEventIds:[],intentDisposition:"keep",commitment:{kind:"save",title:"Session notes",goal}};
+         return deliver({output:[{type:"function_call",name:"think",arguments:JSON.stringify(thought)}]});
+       }
+     }
+     const [name,args] = choices[decisions-1];
+     return deliver({output:[{type:"function_call",name,arguments:JSON.stringify({...args,goal,intentDisposition:"keep"})}]});
    }
    if (visitor && primary && (decisions === 1 || !paid)) {
      const reading = ["read_document",{path:fieldNotes,goal:null}];
@@ -256,6 +302,7 @@ async function run(arm){
      assert.ok(++loops < 5000);
      const previous = decisions;
      pending = null;
+     if (sessions && decisions === sessionBoundary && !checkpoint) reopenWorld();
      if (visitor && decisions === 1) {
        assert.equal(outcomes.at(-1)?.tool,"read_document");
        assert.equal(outcomes.at(-1)?.failed,false);
@@ -273,7 +320,7 @@ async function run(arm){
        const event = sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get();
        const diagnostic = String(event?.content).split("Model response:")[0].slice(0,200);
        log("Diagnostic "+diagnostic);
-       if (paid && initiative) {
+       if (paid && (initiative || sessions)) {
          attempts.push({decision:decisions, action:null, goal:state().currentGoal, status:result.status, diagnostic});
          report();
          continue;
@@ -309,7 +356,15 @@ async function run(arm){
      const doc = sqlite.prepare("SELECT revision FROM documents WHERE path='obstacle.txt'").get();
      assert.equal(doc.revision,1);
    }
-   if (!paid && !interrupted && !obstacle) {
+   if (!paid && sessions) {
+     assert.equal(checkpoint.projects[0]?.status,"active");
+     assert.deepEqual(checkpoint.documents,[{path:"session-notes.txt",revision:1}]);
+     assert.equal(workState().projects[0]?.status,"completed");
+     assert.deepEqual(workState().documents,[{path:"session-notes.txt",revision:2}]);
+     assert.equal(outcomes[2].tool,"read_document");
+     assert.equal(outcomes[2].failed,false);
+   }
+   if (!paid && !interrupted && !obstacle && !sessions) {
      assert.equal(openProjects().length,treatment ? 1 : 0);
      assert.deepEqual(attempts.map(a=>a.goal),treatment ?
        ["Compare observations","Check supplies","Compare observations","Compare observations","Compare observations"] :
@@ -317,13 +372,14 @@ async function run(arm){
      assert.equal(outcomes.at(-1).tool,"write_document");
      assert.equal(outcomes.at(-1).failed,false);
    }
-   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,interference,events:obstacle ? outcomes.map(o=>[o.decisionKey,o.tool,o.failed,o.outcome?.slice(0,160)]) : undefined,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,interference,checkpoint,finalWork:sessions ? workState() : undefined,events:obstacle || sessions ? outcomes.map(o=>[o.decisionKey,o.tool,o.failed,o.outcome?.slice(0,160),o.arguments?.sketchId??o.arguments?.path??o.arguments?.projectId]) : undefined,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
    log("Estimated GBP "+spent);
    report();
    globalThis.fetch=originalFetch;
    console.log=log;
    sqlite.close();
+   if (temporaryDirectory) rmSync(temporaryDirectory,{recursive:true,force:true});
  }
 }
 for (const arm of ["instructions","reflection"]) {
