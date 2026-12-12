@@ -12,15 +12,15 @@ test("3D is default; explicit original-map links work and unrelated URL fields s
   assert.equal(usesThreeRenderer("?renderer=svg"),false);
   assert.equal(usesThreeRenderer("?renderer=other"),true);
   assert.equal(usesThreeRenderer("?renderer=three"),true);
-  const before="https://nimos.garden/world?sample=1#map";
-  assert.equal(gardenRendererUrl(before,false),"/world?sample=1&renderer=svg#map");
-  assert.equal(gardenRendererUrl(before.replace("#","&renderer=svg#"),true),"/world?sample=1#map");
+  const before="https://nimos.garden/?sample=1#map";
+  assert.equal(gardenRendererUrl(before,false),"/?sample=1&renderer=svg#map");
+  assert.equal(gardenRendererUrl(before.replace("#","&renderer=svg#"),true),"/?sample=1#map");
 });
 test("3D toggle lives in the garden header for both signed-out users and admins",()=>{
   const header=read("../app/admin-settings-link.tsx");
   const toggle=read("../app/world/garden-renderer-toggle.tsx");
   const three=read("../app/world/use-three-world.ts");
-  assert.match(header,/\{pathname==="\/world"&&<GardenRendererToggle\/>\}\s*\{session\?\.authenticated/);
+  assert.match(header,/\{onGarden&&<GardenRendererToggle\/>\}\s*\{session\?\.authenticated/);
   assert.match(toggle,/aria-pressed=\{active\}/);
   assert.match(three,/if\(!active\)\{[\s\S]*?return;[\s\S]*?import\("\.\/three-world"\)/);
 });

@@ -34,7 +34,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
     setBusy(true); setError(""); setNotice("");
     try {
       await signOutOwner(passwordSession);
-      window.location.replace("/world");
+      window.location.replace("/");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not sign out");
       setBusy(false);
@@ -107,7 +107,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         <p>Review drafts Nimo writes. Nothing is sent to Bluesky.</p>
         <p><a href="/world/settings/social">Open social drafts</a></p>
       </div>
-      <p><a href="/world">Return to Nimo’s Garden</a></p>
+      <p><a href="/">Return to Nimo’s Garden</a></p>
     </div>
   );
 }

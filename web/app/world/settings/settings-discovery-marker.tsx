@@ -45,7 +45,7 @@ export default function SettingsDiscoveryMarker(){
         <button type="button" disabled={busy} onClick={()=>{if(data.proposal)void review(data.proposal,"approve");}}>Approve and place</button>
         <button type="button" disabled={busy} onClick={()=>{if(data.proposal)void review(data.proposal,"decline");}}>Decline</button>
       </div>
-    </div>:data?.marker?<p>Placed at ({data.marker.x+1}, {data.marker.y+1}). <a href="/world">View garden</a></p>
+    </div>:data?.marker?<p>Placed at ({data.marker.x+1}, {data.marker.y+1}). <a href="/">View garden</a></p>
       :data?.enabled===false?<p className="meta">Discovery markers aren’t enabled in this world.</p>
       :data?.enabled?<p className="meta">Nimo hasn’t proposed a marker yet.</p>
       :!error&&<p className="meta">Checking for a proposal…</p>}
