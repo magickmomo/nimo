@@ -66,7 +66,7 @@ test("the real vending action offers the helmet while saving and removes it once
   t.mock.method(globalThis,"fetch",async(_url,init)=>{
     const payload=JSON.parse(init.body);
     requests.push(payload);
-    const name=requests.length<3?"buy_item":"observe";
+    const name=requests.length<3?"buy_item":"remember";
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
       ...(name==="buy_item"?{itemId:"mining_helmet",goal:null}:{text:"Looking around."}),
       intentDisposition:"keep",

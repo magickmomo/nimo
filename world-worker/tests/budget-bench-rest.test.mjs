@@ -14,7 +14,7 @@ function setup(t,charge,position){
   let calls=0;
   t.mock.method(globalThis,"fetch",async()=>{
     calls++;
-    return Response.json({output:[{type:"function_call",name:"observe",arguments:'{"text":"The garden is quiet.","intentDisposition":"keep"}'}]});
+    return Response.json({output:[{type:"function_call",name:"remember",arguments:'{"text":"The garden is quiet.","intentDisposition":"keep"}'}]});
   });
   const env={DB,API_BUDGET_ENABLED:"true",OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",COMPACT_CONTEXT:"true"};
   return {sqlite,run:()=>tick(env),calls:()=>calls,

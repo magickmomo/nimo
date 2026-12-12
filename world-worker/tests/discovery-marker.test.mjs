@@ -29,7 +29,7 @@ test("owner approval places exactly one proposed marker, with durable public and
    payload=JSON.parse(init.body);
    return choice==="propose_discovery_marker"?stubs(choice,{note:privateNote})
     :choice==="inspect_discovery_marker"?stubs(choice)
-    :choice==="travel_to"?stubs(choice,{x:5,y:5}):stubs("observe",{text:"Looking at the grass"});
+    :choice==="travel_to"?stubs(choice,{x:5,y:5}):stubs("remember",{text:"Looking at the grass"});
  });
  assert.match((await tick(env,true)).toolOutcome,/Nothing was placed/);
  assert.ok(payload.tools.some(x=>x.name==="propose_discovery_marker"));
@@ -70,7 +70,7 @@ test("declining leaves no public marker and does not allow stale approval of a n
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
    const p=JSON.parse(init.body); payloads.push(p);
    return p.tools.some(x=>x.name==="propose_discovery_marker")
-     ?stubs("propose_discovery_marker",{note:privateNote}) : stubs("observe",{text:"Looking around"});
+     ?stubs("propose_discovery_marker",{note:privateNote}) : stubs("remember",{text:"Looking around"});
  });
  await tick(env,true);
  const one=(await (await req("/discovery-marker")).json()).proposal;

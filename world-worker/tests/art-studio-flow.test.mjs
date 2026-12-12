@@ -25,16 +25,16 @@ test("Nimo can choose paper, draw a brush curve, review, revise and hang his own
     ["draw_strokes",{sketchId:1,strokes:[mark]}],
     ["finish_sketch",{sketchId:1,status:"finished"}],
     ["hang_artwork",{sketchId:1}],
-    ["observe",{text:"Looking at the wall."}],
+    ["remember",{text:"Looking at the wall."}],
   ];
   t.mock.method(globalThis,"fetch",async(_url,init)=>{
     const request=JSON.parse(init.body);
     requestList.push(request);
     const [name,args]=moves.shift();
     assert.ok(request.tools.some(tool=>tool.name===name),name+" was not offered");
-    if(name==="observe")assert.ok(!request.tools.some(tool=>tool.name==="hang_artwork"),"remove no-op rehang");
+    if(name==="remember")assert.ok(!request.tools.some(tool=>tool.name==="hang_artwork"),"remove no-op rehang");
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
-      ...args,...(name==="observe"?{}:{goal:null}),intentDisposition:"keep",
+      ...args,...(name==="remember"?{}:{goal:null}),intentDisposition:"keep",
     })}]});
   });
   const env={DB,OPENAI_API_KEY:"local-fixture",COMPACT_CONTEXT:"true"};

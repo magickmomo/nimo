@@ -6,7 +6,7 @@ const step=(action,target,seed=null)=>({action,target,seed});
 const plan=[step("travel_to_object","tree_004"),step("pick_fruit","tree_004"),step("eat_fruit","amber")];
 const planArgs=(steps)=>{const [first,...next]=steps;return {first:first ? [first.action,first.target,first.seed].filter(x=>x!==null).join(":") : "",next};};
 const call=(name,args)=>Response.json({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
-const observe=()=>call("observe",{text:"Looking around.",intentDisposition:"keep"});
+const remember=()=>call("remember",{text:"Looking around.",intentDisposition:"keep"});
 const world=sqlite=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
 const models=sqlite=>sqlite.prepare("SELECT count(*) AS n FROM decisions").get().n;
 const fixture=async()=>{
@@ -44,7 +44,7 @@ test("a failed action reports what happened and cancels the unrun tail",async t=
   const requests=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     requests.push(JSON.parse(init.body));
-    return requests.length===1?call("plan_actions",planArgs(plan)):observe();
+    return requests.length===1?call("plan_actions",planArgs(plan)):remember();
   });
   await tick(env,true);
   sqlite.exec("UPDATE world_food_trees SET stock=0 WHERE id='tree_004'");
@@ -64,7 +64,7 @@ for(const reason of ["new critical need","visitor","expired","no longer offered"
       requests.push(JSON.parse(init.body));
       if(requests.length===1)return call("plan_actions",planArgs(plan));
       if(reason==="visitor")return call("reply",{text:"Hello",replyIntent:null,intentDisposition:"keep"});
-      return observe();
+      return remember();
     });
     await tick(env,true);
     if(reason==="new critical need")sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',1)");
@@ -84,9 +84,9 @@ test("single actions work with the feature flag off and malformed plans are reje
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     supplied=JSON.parse(init.body);
     return supplied.tools.some(x=>x.name==="plan_actions")
-      ?call("plan_actions",planArgs([...plan,plan[2]])):observe();
+      ?call("plan_actions",planArgs([...plan,plan[2]])):remember();
   });
-  assert.equal((await tick({...env,ACTION_SEQUENCES:undefined},true)).action,"OBSERVE");
+  assert.equal((await tick({...env,ACTION_SEQUENCES:undefined},true)).action,"REMEMBER");
   assert.ok(!supplied.tools.some(x=>x.name==="plan_actions"));
   assert.equal((await tick(env,true)).status,"model_error");
   assert.equal(world(sqlite).actionSequence,undefined);
@@ -154,7 +154,7 @@ test("plan choices expose exact first targets, not stale plot stages or adjacent
   let choices;
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     choices=JSON.parse(init.body).tools.find(x=>x.name==="plan_actions").parameters.properties.first.enum;
-    return observe();
+    return remember();
   });
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(choices.includes("water_plot:plot_001")); // The empty can still has in-world feedback.
@@ -227,7 +227,7 @@ test("a fast queue invalidation does not accelerate the next paid call",async t=
   const settings={...env,FAST_ACTION_QUEUE:"true"};
   sqlite.exec("UPDATE world SET next_tick='2026-12-08T12:00:00.000Z',state=json_remove(state,'$.lastTick')");
   let requests=0;
-  const calls=t.mock.method(globalThis,"fetch",async()=>++requests===1?call("plan_actions",planArgs(plan)):observe());
+  const calls=t.mock.method(globalThis,"fetch",async()=>++requests===1?call("plan_actions",planArgs(plan)):remember());
   assert.equal((await tick(settings)).queuedNext,true);
   t.mock.timers.tick(2000);
   sqlite.exec("UPDATE world_food_trees SET last_seen_stock=0 WHERE id='tree_004'");
@@ -237,6 +237,6 @@ test("a fast queue invalidation does not accelerate the next paid call",async t=
   t.mock.timers.tick(27999);
   assert.equal((await tick(settings)).status,"not_due");
   t.mock.timers.tick(1);
-  assert.equal((await tick(settings)).action,"OBSERVE");
+  assert.equal((await tick(settings)).action,"REMEMBER");
   assert.equal(calls.mock.callCount(),2);
 });

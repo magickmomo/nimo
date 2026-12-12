@@ -12,7 +12,7 @@ test("candidate changes only THINK in a matched first payload and keeps legacy t
   const payloads=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     payloads.push(JSON.parse(init.body));
-    return response("observe",{text:"Observe",intentDisposition:"keep"});
+    return response("remember",{text:"Observe",intentDisposition:"keep"});
   });
   for(const enabled of [false,true]){
     const {DB,sqlite}=isolatedWorld();

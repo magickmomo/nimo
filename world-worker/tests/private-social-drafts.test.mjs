@@ -52,7 +52,7 @@ test("the private option is absent while disabled or replying; malformed caption
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
   const requests=[], audits=[];
-  let reply=responses("observe",{text:"Quiet in the garden.",intentDisposition:"keep"});
+  let reply=responses("remember",{text:"Quiet in the garden.",intentDisposition:"keep"});
   t.mock.method(globalThis,"fetch",async(_url,init)=>{requests.push(JSON.parse(init.body));return reply.clone();});
   const env={DB,OPENAI_API_KEY:"mock",COMPACT_CONTEXT:"true",ARCHIVES:{put:async(_key,body)=>audits.push(body)}};
   await tick(env,true);

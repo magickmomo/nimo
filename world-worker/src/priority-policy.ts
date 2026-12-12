@@ -42,7 +42,7 @@ export function computePriorityPolicy(
     mode:"seek_novelty", blockedInspectIds, blockedNoteIds,
     guidance:
       "High boredom: repeated unchanged inspections and edits of already-labelled objects are temporarily unavailable. " +
-      "You may inspect unfamiliar objects, name unnamed objects, travel, write, think, observe, or reply. " +
+      "You may inspect unfamiliar objects, name unnamed objects, travel, write, think, or reply. " +
       "Do not repeat a blocked tool attempt; choose for your own reasons. " +
       "Hunger has no available food action and must not disable unrelated actions.",
   };
