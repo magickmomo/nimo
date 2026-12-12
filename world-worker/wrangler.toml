@@ -26,6 +26,7 @@ service = "nimo-workshop-test"
 TERMINAL_ENABLED = "true"
 OPENAI_MODEL = "gpt-6-luna"
 ACTION_SEQUENCES = "true"
+INTEGRATED_ACTION_QUEUE = "true"
 FAST_ACTION_QUEUE = "true"
 DISCOVERY_MARKER_ENABLED = "true"
 # Review pending evidence on the independent cron; the cursor prevents replays.
