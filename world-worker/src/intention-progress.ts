@@ -14,13 +14,13 @@ export type IntentionUpdate = {
 type Transition = IntentionUpdate & {tick:number};
 export type IntentionProgress = {since:number|null;attempts:Attempt[];lastTransition:Transition|null;familiarExplorationAttempts?:number};
 
-export const intentionFields = (currentGoal:string|null, verifiedIds:ReadonlySet<number>) => ({
-  operation:{type:"string",enum:currentGoal ? (verifiedIds.size?["revise","abandon","complete"]:["revise","abandon"]) : ["set"]},
+export const intentionFields = (currentGoal:string|null, verifiedIds:ReadonlySet<number>, idsInContext=false) => ({
+  operation:{type:"string",enum:currentGoal ? (idsInContext||verifiedIds.size?["revise","abandon","complete"]:["revise","abandon"]) : ["set"]},
   goal:{type:currentGoal?["string","null"]:"string",description:"New aim (1–180 characters); null for abandon or complete."},
   reason:{type:"string",description:"Brief reason, 1–180 characters."},
-  evidenceEventIds:{type:"array",maxItems:Math.min(4,verifiedIds.size),
-    items:{type:"integer",...(verifiedIds.size?{enum:[...verifiedIds]}:{})},
-    description:"Distinct IDs; complete requires one or more. Otherwise [] is valid."},
+  evidenceEventIds:{type:"array",maxItems:idsInContext?4:Math.min(4,verifiedIds.size),
+    items:{type:"integer",...(!idsInContext&&verifiedIds.size?{enum:[...verifiedIds]}:{})},
+    description:idsInContext?"Use only distinct IDs in citableEvidence.intention. Complete requires at least one.":"Distinct IDs; complete requires one or more. Otherwise [] is valid."},
 });
 
 export function validateIntention(args:Record<string,unknown>, currentGoal:string|null, verifiedIds:ReadonlySet<number>):IntentionUpdate {
