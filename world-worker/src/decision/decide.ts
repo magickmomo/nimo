@@ -43,6 +43,7 @@ type DecisionEnv = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  EVIDENCE_IDS_IN_CONTEXT?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -184,10 +185,18 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const verifiedIntentionIds=new Set(offeredIntentionIds.size
     ? history.filter(e=>offeredIntentionIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
     : []);
+  // Keep changing evidence IDs out of the native schemas in the experiment.
+  // The exact same per-request sets still gate validation after the response.
+  const idsInContext=reasoningModel&&env.EVIDENCE_IDS_IN_CONTEXT==="true"&&!pendingMessage&&!needMenu;
+  const citableEvidence=idsInContext&&(intentionProgress||(structuredThinking&&!followThrough))?{
+    ...(structuredThinking&&!followThrough?{think:[...eligibleThoughtEvidence]}:{}),
+    ...(intentionProgress?{intention:[...verifiedIntentionIds]}:{}),
+  }:null;
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
+    ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
     ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>{
       if(compact&&a.eventId!==null&&offeredExperienceIds.has(a.eventId))return {...a,outcome:null};
@@ -235,10 +244,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(criticalNeed?{}:{priorityMode:priority.mode}),
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
-    ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; cite only IDs offered by that tool."
+    ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; "+(idsInContext?"cite only citableEvidence.intention.":"cite only IDs offered by that tool.")
     : "";
   const messages = [
-    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? (idsInContext?"\nFor THINK, assess briefly. Cite only citableEvidence.think, or use [].":"\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use [].") : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -251,7 +260,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const nativeChoices = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
+  const nativeChoices = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds,idsInContext))]:[]),...["think","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence,idsInContext),...(allowCommitment ? {
       commitment:reflectionFields(projects),
       nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
     }: {})}:{text:textField}),intentDisposition:disposition}))];
