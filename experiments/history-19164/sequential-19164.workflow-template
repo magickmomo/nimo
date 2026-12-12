@@ -1,0 +1,58 @@
+name: Sequential trace 19164 approved experiment
+on:
+  push:
+    branches: [experiment/sequential-history-19164]
+    paths: [.github/workflows/sequential-19164-approved.yml]
+permissions:
+  contents: write
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 430b50aa899d6ce3ddc3a19b22757a5af4f8c1d5
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Receive private fixture for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import {generateKeyPairSync,privateDecrypt,createDecipheriv} from 'node:crypto';
+          import {writeFileSync} from 'node:fs';
+          const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:3072});
+          const id=process.env.GITHUB_RUN_ID, branch='experiment/sequential-history-19164';
+          const base='https://api.github.com/repos/magickmomo/nimo/contents/.pilot-handoff/'+id;
+          const headers={Authorization:'Bearer '+process.env.GH_TOKEN,'Content-Type':'application/json','User-Agent':'nimo-pilot'};
+          const upload=await fetch(base+'.pub',{method:'PUT',headers,redirect:'error',body:JSON.stringify({branch,message:'Publish ephemeral pilot encryption key',content:Buffer.from(publicKey.export({type:'spki',format:'der'})).toString('base64')})});
+          if(!upload.ok)throw Error('Public key publish HTTP '+upload.status);
+          for(let i=0;i<75;i++){
+            const response=await fetch(base+'.sealed?ref='+encodeURIComponent(branch),{headers,redirect:'error'});
+            if(response.ok){
+              const obj=await response.json(),env=JSON.parse(Buffer.from(obj.content,'base64'));
+              const dec=x=>Buffer.from(x,'base64');
+              const key=privateDecrypt({key:privateKey,oaepHash:'sha256'},dec(env.wrapped));
+              const c=createDecipheriv('aes-256-gcm',key,dec(env.iv));
+              const all=dec(env.sealed);
+              c.setAuthTag(all.subarray(-16));
+              const bytes=Buffer.concat([c.update(all.subarray(0,-16)),c.final()]);
+              writeFileSync(process.env.RUNNER_TEMP+'/audit.json',bytes,{mode:0o600,flag:'wx'});
+              break;
+            }
+            if(response.status!==404||i===74)throw Error('Sealed fixture unavailable '+response.status);
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          JS
+      - name: Validate reconstruction without model access
+        run: node experiments/history-19164/runner.mjs . "$RUNNER_TEMP/audit.json" smoke
+      - name: Run approved sequential comparison
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node experiments/history-19164/runner.mjs . "$RUNNER_TEMP/audit.json" approved-100-usd-0.25
