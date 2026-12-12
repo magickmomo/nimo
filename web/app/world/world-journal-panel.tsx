@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from "react";
 import type {WorldEvent} from "../../lib/world";
-import {activityLogEvents,groupJournalEvents} from "../../lib/world-journal";
+import {groupJournalEvents} from "../../lib/world-journal";
 import {getBudgetPause,type Snapshot} from "./world-snapshot";
 
 const WORLD_004 = process.env.NEXT_PUBLIC_WORLD_004 === "true";
@@ -170,7 +170,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
     setExportToken,exportError,exportWorld,signInForExport}=journal;
   const state=data.world.state;
   const {pause,pauseLabel}=getBudgetPause(state);
-  const visibleLog=activityLogEvents(data?.offline&&!journalEvents.length ? (data.events??[]) : journalEvents);
+  const visibleLog=data?.offline&&!journalEvents.length ? (data.events??[]) : journalEvents;
   return (
       <aside className={`world-sidebar${mobilePanelOpen?" is-mobile-open":""}`} aria-label="World status and activity log">
         <div className="world-sidebar-mobile-head"><strong>Nimo’s activity log</strong><button type="button" onClick={onClose}>Close</button></div>
@@ -227,7 +227,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
             </div>
           </div>
         </div>
-        <p className="meta">See Nimo’s actions, thoughts and status changes. His written entries are in Journal. Private messages stay in Messages; the complete export requires owner access.</p>
+        <p className="meta">See Nimo’s actions, thoughts and status changes. Read the full entries in Journal. Private messages stay in Messages; the complete export requires owner access.</p>
         {exportError&&<p className="world-warning" role="alert">{exportError}</p>}
         {isOwner && exportLoginRequired&&<form className="world-journal-export-login" onSubmit={event=>void signInForExport(event)}>
           <label htmlFor="world-export-token">Owner access token</label>
@@ -245,7 +245,7 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
               <p className="world-event-route"><strong>From:</strong> {event.movement.from} <span aria-hidden="true">→</span> <strong>To:</strong> {event.movement.to}</p>
             )}
             {event.narration && <p className="world-event-narration"><strong>Nimo:</strong> {event.narration}</p>}
-            {event.outcome && <p className="world-event-result"><strong>{event.narration ? "Result:" : "Event:"}</strong> {event.outcome}</p>}
+            {event.outcome && <p className="world-event-result">{event.label!=="Journal"&&<><strong>{event.narration ? "Result:" : "Event:"}</strong>{" "}</>}{event.outcome}</p>}
           </article>
         )) : <p className="meta">{journalLoading?"Loading activity…":"No activity on this page."}</p>}
         {journalHasMore&&!data?.offline&&<button type="button" className="world-journal-more" disabled={journalLoading}
