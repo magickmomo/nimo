@@ -8,7 +8,8 @@ import {build} from "esbuild";
 import {isolatedWorld, sqliteAdapter} from "./isolated-world.mjs";
 import {offerReflection, extractReflection, applyReflection} from "./reflection-choice.mjs";
 const [mode,out,scenario] = process.argv.slice(2);
-const sessions = scenario === "sessions";
+const harvest = scenario === "harvest";
+const sessions = harvest || scenario === "sessions";
 const visitor = scenario === "visitor";
 const persistent = scenario === "persistent";
 const obstacle = persistent || scenario === "obstacle";
@@ -86,6 +87,7 @@ async function run(arm){
    goal:state().currentGoal,
    projects:sqlite.prepare("SELECT * FROM nimo_projects ORDER BY id").all(),
    sketches:sqlite.prepare("SELECT id,title,status,stroke_count FROM nimo_sketches ORDER BY id").all(),
+   ...(harvest ? {plots:sqlite.prepare("SELECT id,planted_at,watered_at,crop FROM garden_plots ORDER BY id").all()} : {}),
    documents:sqlite.prepare("SELECT path,revision FROM documents ORDER BY path").all().map(row => ({...row}))
  });
  function reopenWorld() {
@@ -98,10 +100,21 @@ async function run(arm){
    DB = sqliteAdapter(sqlite);
    env.DB = DB;
    assert.deepEqual(workState(),checkpoint);
+   if (harvest) sqlite.prepare("UPDATE garden_plots SET watered_at=watered_at-? WHERE watered_at IS NOT NULL").run(15*60_000);
  }
  let decisions=0, spent=0, fatal=null;
  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
  const initial=state().emotions; assert.equal(initial.hunger,0);
+ const testPlot = "plot_001";
+ if (harvest) {
+   const {x,y} = sqlite.prepare("SELECT x,y FROM garden_plots WHERE id=?").get(testPlot);
+   const near = [{x:x-1,y},{x:x+1,y},{x,y:y-1},{x,y:y+1}].find(p=>isWalkable(p));
+   assert.ok(near);
+   sqlite.prepare("UPDATE world_position SET x=?,y=? WHERE id=1").run(near.x,near.y);
+   sqlite.prepare("INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',3),('seed_packet',0)").run();
+   assert.equal(state().currentGoal,null);
+   assert.equal(openProjects().length,0);
+ }
  if (interrupted) {
    await engine.createProject(DB,"Fruit field notes",projectAim,"Read fruit-field-notes.txt and finish the reference");
    sqlite.prepare("INSERT INTO documents(path,content,revision) VALUES(?,?,1)")
@@ -194,6 +207,17 @@ async function run(arm){
    function deliver(body) {
      if (primary && treatment) pending = extractReflection(body);
      return Response.json(body);
+   }
+   if (harvest && !paid && primary) {
+     const actions = ["plant_seed","water_plot","harvest_crop","write_document","read_document"];
+     const name = actions[decisions-1];
+     const names = req.tools.map(tool=>tool.name);
+     assert.ok(names.includes(name));
+     if (decisions < 3) assert.ok(!names.includes("harvest_crop"));
+     const args = {goal:null,intentDisposition:"keep",
+       ...(decisions < 4 ? {plotId:testPlot,...(decisions===1 ? {seed:"seed_packet"} : {})} :
+         {path:"harvest.txt",...(decisions===4 ? {content:"I harvested a turnip."} : {})})};
+     return deliver({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
    }
    if (sessions && !paid && primary) {
      const goal = "Collect useful observations in session-notes.txt.";
@@ -356,7 +380,13 @@ async function run(arm){
      const doc = sqlite.prepare("SELECT revision FROM documents WHERE path='obstacle.txt'").get();
      assert.equal(doc.revision,1);
    }
-   if (!paid && sessions) {
+   if (!paid && harvest) {
+     assert.ok(checkpoint.plots.some(p=>p.id===testPlot && p.watered_at!==null));
+     assert.deepEqual(outcomes.slice(0,3).map(o=>[o.tool,o.failed]),[
+       ["plant_seed",false],["water_plot",false],["harvest_crop",false]
+     ]);
+   }
+   if (!paid && sessions && !harvest) {
      assert.equal(checkpoint.projects[0]?.status,"active");
      assert.deepEqual(checkpoint.documents,[{path:"session-notes.txt",revision:1}]);
      assert.equal(workState().projects[0]?.status,"completed");
@@ -372,7 +402,7 @@ async function run(arm){
      assert.equal(outcomes.at(-1).tool,"write_document");
      assert.equal(outcomes.at(-1).failed,false);
    }
-   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,interference,checkpoint,finalWork:sessions ? workState() : undefined,events:obstacle || sessions ? outcomes.map(o=>[o.decisionKey,o.tool,o.failed,o.outcome?.slice(0,160),o.arguments?.sketchId??o.arguments?.path??o.arguments?.projectId]) : undefined,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
+   log("PHASE1 "+JSON.stringify({arm,scenario,continuity:interrupted ? resume() : null,attempts,reflections,interference,checkpoint,finalWork:sessions ? workState() : undefined,events:obstacle || sessions ? outcomes.map(o=>[o.decisionKey,o.tool,o.failed,o.outcome?.slice(0,160),o.arguments?.sketchId??o.arguments?.path??o.arguments?.plotId??o.arguments?.projectId]) : undefined,spent,inputs:calls.filter(c=>c.primary).map(c=>c.usage?.input_tokens)}));
  } finally {
    log("Estimated GBP "+spent);
    report();
