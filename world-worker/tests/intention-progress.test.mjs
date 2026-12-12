@@ -147,7 +147,9 @@ test("an unverified intention reason stays in the journal but cannot echo in dec
   const journal=sqlite.prepare("SELECT id,kind,action,content FROM events WHERE content=?").get(reason);
   assert.equal(journal.kind,"thought");
   assert.equal(journal.content,reason);
-  fn="observe";args={text:"I can still choose.",intentDisposition:"keep"};
+  // Compatibility with previously recorded plain Observe entries.
+  sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('thought','OBSERVE',?)").run("I can still choose.");
+  fn="remember";args={text:"Keep the previous outcome in mind.",intentDisposition:"keep"};
 
   const check=(ctx)=>{
     assert.equal(ctx.needsPercent.fullness,98);
@@ -197,7 +199,7 @@ test("decision context describes measured meals in words without changing stored
   const inputs=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     inputs.push(payloadContext(JSON.parse(init.body)));
-    return result("observe",{text:"I can still choose.",intentDisposition:"keep"});
+    return result("remember",{text:"I can still choose.",intentDisposition:"keep"});
   });
   assert.equal((await tick(env(DB),true)).status,"ok");
   const ctx=inputs[0];

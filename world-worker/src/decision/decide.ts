@@ -83,7 +83,7 @@ You inhabit a persistent 16×16 world. Coordinates are one-based; north decrease
 Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180; 1–8 strokes per action, 2–24 integer points per stroke, hex color, width 1–8. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
-Choose ACT with a valid toolCall, or THINK, OBSERVE, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
   const model = env.OPENAI_MODEL || "gpt-6-luna";
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
@@ -236,7 +236,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","observe","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
+  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
       commitment:reflectionFields(projects),
       nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
     }: {})}:{text:textField}),intentDisposition:disposition}))];
@@ -292,6 +292,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   });
   const calls=data.output?.filter(o=>o?.type==="function_call")??[];
   if(reasoningModel&&calls.length!==1)throw new DecisionFailure(calls.length?"multiple_tool_calls":"missing_tool_call","Expected exactly one function call");
+  if(reasoningModel&&calls[0].name==="observe")
+    throw new DecisionFailure("observe_unavailable","Choose an offered action");
   if(followThrough&&!tools.some(tool=>tool.name===calls[0].name))
     throw new DecisionFailure("reflection_follow_through_unavailable","Choose an offered action");
   if(reasoningModel&&calls[0].name===sequenceToolName){
@@ -316,6 +318,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
         }
       }
       if(intentionProgress&&call.name==="update_intention"){
+        // Preserve the internal envelope for goal changes; it is not a plain Observe choice.
         if(pendingMessage)throw new DecisionFailure("intention_update_invalid","Intention updates are unavailable during a visitor reply");
         intentionUpdate=validateIntention(args,state.currentGoal,verifiedIntentionIds);
         return JSON.stringify({action:"OBSERVE",monologue:intentionUpdate.reason,activity:call.name,goal:intentionUpdate.goal,
@@ -330,7 +333,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
           if (reflectionCommitment) intentionUpdate=reflectionIntention(reflectionCommitment,structuredThought,state.currentGoal);
         } else structuredThought=validateThought(args,eligibleThoughtEvidence);
       }
-      const mentalAction=["think","observe","remember","request","reply","write_journal"].includes(call.name??"");
+      const mentalAction=["think","remember","request","reply","write_journal"].includes(call.name??"");
       return JSON.stringify({action:mentalAction?call.name!.toUpperCase():"ACT",monologue:mentalAction?(structuredThought?.assessment??text):call.name,activity:call.name,goal:reflectionCommitment?.goal??goal??state.currentGoal??null,identityUpdate:null,toolCall:mentalAction?null:{name:call.name,...parameters},replyIntent:replyIntent??null,intentDisposition});})()
     : data.choices?.[0]?.message?.content;
   if (!raw) throw new DecisionFailure("decision_empty","Empty AI decision" + (data.incomplete_details?.reason ? ": " + data.incomplete_details.reason : ""));
@@ -351,6 +354,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       raw: raw.slice(0, 900),
     }).slice(0, 1600);
   };
+  const proposedAction = typeof parsed==="object"&&parsed!==null ? (parsed as {action?:unknown}).action : undefined;
+  if(!reasoningModel&&typeof proposedAction==="string"&&proposedAction.trim().toUpperCase()==="OBSERVE")
+    throw new DecisionFailure("observe_unavailable","Choose an offered action");
   const terminalPrivate=menu.tools.includes(TERMINAL_ACTION);
   const invalid = (reason: string): never => {
     throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);

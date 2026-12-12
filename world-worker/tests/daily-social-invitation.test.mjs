@@ -5,7 +5,7 @@ import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const ordinary=/Optional private draft:/;
 const invitation=/Evening invitation: draft one real moment from today/;
-const observe=()=>Response.json({output:[{type:"function_call",name:"observe",arguments:JSON.stringify({text:"The garden is quiet.",intentDisposition:"keep"})}]});
+const remember=()=>Response.json({output:[{type:"function_call",name:"remember",arguments:JSON.stringify({text:"The garden is quiet.",intentDisposition:"keep"})}]});
 const ownerNote=()=>Response.json({output:[{type:"function_call",name:"reply",arguments:JSON.stringify({text:"Hello.",intentDisposition:"keep",replyIntent:null})}]});
 
 async function setup(t,at){
@@ -17,7 +17,7 @@ async function setup(t,at){
     STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true"};
   sqlite.exec("UPDATE world SET next_tick='1970-01-01',state=json_set(state,'$.lastTick','1970-01-01')");
   const requests=[];
-  let reply=observe;
+  let reply=remember;
   t.mock.method(console,"log",()=>{});
   t.mock.method(globalThis,"fetch",async(url,init)=>{
     assert.match(String(url),/^https:\/\/api\.openai\.com\/v1\/responses$/);
@@ -72,7 +72,7 @@ test("BST timing, critical needs and a waiting message do not consume the invita
   assert.equal((await f.tick(f.env)).status,"ok");
   assert.deepEqual(f.requests.at(-1).tools.map(x=>x.name),["reply"]);
   assert.equal(f.state().lastSocialInvitationDay,undefined);
-  f.response(observe);
+  f.response(remember);
   f.time("2026-07-01T17:02:00Z");
   assert.equal((await f.tick(f.env)).status,"ok");
   assert.match(f.requests.at(-1).input,invitation);
@@ -89,7 +89,7 @@ test("a failed provider response does not keep nudging on every tick",async t=>{
   assert.equal((await f.tick(f.env)).status,"model_error");
   assert.match(f.requests[0].input,invitation);
   assert.equal(f.state().lastSocialInvitationDay,"2026-12-09");
-  f.response(observe);
+  f.response(remember);
   f.time("2026-12-09T19:01:00Z");
   assert.equal((await f.tick(f.env)).status,"ok");
   assert.doesNotMatch(f.requests[1].input,invitation);

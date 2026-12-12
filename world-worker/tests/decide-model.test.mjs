@@ -123,7 +123,7 @@ test("walking away cancels the shop quantity choice and never sells anything",as
     requests.push(JSON.parse(init.body));
     return Response.json({output:[requests.length===1?
       {type:"function_call",name:"sell_item",arguments:'{"item":"wildflower","goal":null,"intentDisposition":"keep"}'}:
-      {type:"function_call",name:"observe",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
+      {type:"function_call",name:"remember",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
   });
   const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"};
   await tick(env,true);
@@ -144,7 +144,7 @@ test("a real turn beside the red tree does not offer it as a travel destination"
   let payload;
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     payload=JSON.parse(init.body);
-    return Response.json({output:[{type:"function_call",name:"observe",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
+    return Response.json({output:[{type:"function_call",name:"remember",arguments:'{"text":"Looking around.","intentDisposition":"keep"}'}]});
   });
   const turn=await tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
   assert.equal(turn.status,"ok");

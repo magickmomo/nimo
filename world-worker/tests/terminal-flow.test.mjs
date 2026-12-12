@@ -34,11 +34,12 @@ test("a real isolated garden turn offers source drafting at Terminal only; nothi
   const {tick}=await loadWorldWorker();
   let requestCount=0,saves=0;
   const requestSizes=[];
-  const steps=["observe",TERMINAL_ACTION,"observe"];
+  const steps=["remember",TERMINAL_ACTION,"remember"];
   t.mock.method(globalThis,"fetch",async(_url,init)=>{
     const req=JSON.parse(init.body);
     const name=steps.shift();
     assert.equal(req.tools.some(tool=>tool.name===TERMINAL_ACTION),name===TERMINAL_ACTION);
+    assert.ok(!req.tools.some(tool=>tool.name==="observe"));
     requestCount++;
     requestSizes.push(Buffer.byteLength(init.body));
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify(name===TERMINAL_ACTION?
