@@ -13,6 +13,7 @@ test("a blank sketch survives repeated malformed decisions and the next valid ma
       ('thought','THINK','Try a sketch.'),
       ('tool','RESTED','Rested at the nook.'),
       ('tool','SKETCH_STARTED','Opened a page.'),
+      ('system','ERROR','Tick error: network interruption.'),
       ('system','ERROR','Decision failed: Model decision failed (private draft option was offered)');`);
   const captures=[],archives=[];
   const privateString="PRIVATE_MODEL_OUTPUT";
@@ -35,14 +36,13 @@ test("a blank sketch survives repeated malformed decisions and the next valid ma
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches WHERE id=1").get().n,1);
-  assert.equal(captures[0].recentExperiences[0].content,"Previous decision rejected; no action ran. Check the tool arguments.");
+  assert.equal(captures[0].sketchbook.active.lastRejectedAction,"Previous decision rejected; no action ran. Check the tool arguments.");
   for(const c of captures.slice(1,3)) {
-    assert.equal(c.recentExperiences.length,4);
-    assert.equal(c.recentExperiences[0].content,"Drawing rejected; no marks saved. Use a #RRGGBB colour.");
-    assert.equal(c.recentExperiences.filter(e=>e.action==="ERROR").length,1);
-    assert.ok(c.recentExperiences.some(e=>e.action==="SKETCH_STARTED"));
+    assert.deepEqual(c.recentExperiences.map(e=>e.action),["SKETCH_STARTED"]);
+    assert.equal(c.sketchbook.active.lastRejectedAction,"Drawing rejected; no marks saved. Use a #RRGGBB colour.");
   }
-  assert.ok(!captures[3].recentExperiences.some(e=>e.action==="ERROR"));
+  assert.equal(captures[3].sketchbook.active.lastRejectedAction,undefined);
+  assert.deepEqual(captures[3].recentExperiences.map(e=>e.action),["SKETCH_DRAWN"]);
   assert.equal(archives[0].outcome.reasonCode,"sketch_input_invalid");
   assert.ok(!JSON.stringify({captures,archives}).includes(privateString));
   assert.ok(!JSON.stringify(sqlite.prepare("SELECT content FROM events WHERE action='ERROR'").all()).includes(privateString));

@@ -32,15 +32,15 @@ export function safeSketchRejectionMessage(error:unknown):string|null {
 }
 
 // Keep only the newest actionable rejection since the last real turn.
-// The caller puts it in one existing recent-event slot, not a new history block.
-export function sketchRejectionContext(history:readonly EventRow[]):EventRow|null {
+// Keep this tool feedback out of the recent world-event slots.
+export function sketchRejectionContext(history:readonly EventRow[]):string|null {
   for(const event of history){
     if(event.kind!=="system")break;
     if(event.action!=="ERROR")continue;
     const text=event.content.slice("Decision failed: ".length);
-    if(event.content.startsWith("Decision failed: ")&&messages.has(text))return {...event,content:text};
+    if(event.content.startsWith("Decision failed: ")&&messages.has(text))return text;
     if(event.content==="Decision failed: Model decision failed (private draft option was offered)")
-      return {...event,content:"Previous decision rejected; no action ran. Check the tool arguments."};
+      return "Previous decision rejected; no action ran. Check the tool arguments.";
   }
   return null;
 }

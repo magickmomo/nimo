@@ -108,7 +108,7 @@ test("model failures cannot crowd verified outcomes out of the next THINK reques
     payload=JSON.parse(init.body);
     calls++;
     const upcoming=context(payload);
-    assert.deepEqual(upcoming.recentExperiences.map(e=>e.id),[13,12,11,10]);
+    assert.deepEqual(upcoming.recentExperiences.map(e=>e.id),[13]);
     const field=payload.tools.find(tool=>tool.name==="think").parameters.properties.evidenceEventIds;
     assert.deepEqual(field.items.enum,[12,11,10]);
     assert.equal(field.maxItems,3);

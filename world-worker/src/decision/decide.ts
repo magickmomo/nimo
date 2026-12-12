@@ -122,15 +122,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
-  // A rejected model response is diagnostic, not a new world experience.
-  // Keep the same four slots and stop consecutive errors evicting outcomes.
-  const historyForDecision=history.filter(e=>e.action!=="RETRIEVAL_OK"&&
-    e.action!=="SELL_QUANTITY_REQUEST"&&!(structuredThinking&&e.kind==="system"&&
-      e.action==="ERROR"&&e.content.startsWith("Decision failed:")));
   const sketchFeedback=structuredThinking&&!pendingMessage&&sketchbook.active&&menu.tools.includes("draw_strokes")
     ? sketchRejectionContext(history) : null;
-  const experience=buildExperienceContext(sketchFeedback
-    ? [sketchFeedback,...historyForDecision] : historyForDecision);
+  // A rejection is not a world experience. Keep the latest actual outcome
+  // visible during drawing recovery; the feedback lives with the active page.
+  const experience=buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&
+    e.action!=="SELL_QUANTITY_REQUEST"&&!(structuredThinking&&e.kind==="system"&&
+      e.action==="ERROR"&&(sketchFeedback||e.content.startsWith("Decision failed:")))));
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.
   const priorReason=state.intentionProgress?.lastTransition?.reason;
@@ -196,7 +194,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     latestThinking:latestThought
       ? {id:latestThought.id,...(followThrough&&compact?{nextStep:storedThought?JSON.parse(storedThought.thought_json).nextStep??null:null}:storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
-    recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
+    // Shorten the compact Luna history after recall and evidence selection.
+    recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
@@ -212,6 +211,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
       id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,
       marks:sketchbook.active.stroke_count,paper:sketchbook.active.paper_color,
+      ...(sketchFeedback?{lastRejectedAction:sketchFeedback}:{}),
       recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
       })),
