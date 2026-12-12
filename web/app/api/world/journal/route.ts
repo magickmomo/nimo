@@ -14,7 +14,9 @@ export async function GET(req:NextRequest) {
   const window=parameters.get("window")??"1h";
   if(!["1h","6h","24h","all"].includes(window))
     return NextResponse.json({error:"Invalid journal range"},{status:400});
-  // Preview-only bridge until the matching Worker version is deployed.\n  const previewWriting=view==="writing"&&process.env.VERCEL_ENV==="preview";\n  const args=new URLSearchParams({window:previewWriting?"all":window});
+  // Preview-only bridge until the matching Worker version is deployed.
+  const previewWriting=view==="writing";
+  const args=new URLSearchParams({window:previewWriting?"all":window});
   if(view)args.set("view",view);
   for(const key of ["before","until"]){
     const value=parameters.get(key);
