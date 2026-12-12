@@ -108,3 +108,9 @@ Decision after the delayed-work test: keep the reflection mode experimental. The
 ### Live reflection trial, 12 December 2026
 
 Reflection commitments moved into the live Worker through [PR #240](https://github.com/magickmomo/nimo/pull/240). [Production deployment](https://github.com/magickmomo/nimo/actions/runs/48907906802) passed 336 tests and deployed with `REFLECTION_COMMITMENTS=true`. Cloudflare confirmed the live binding. The owner’s automation setting was restored after deployment. The normal sleep schedule remains in effect. Track whether a future THINK saves an aim or project and whether Nimo later acts on it. No live reflection choice was observed during rollout.
+
+### Live monitoring baseline
+
+The previous awake window, 11 December 2026 from 06:00 to 22:00 UK time, had 46 THINK events, 16 intention updates, no newly created projects, and two finished sketches. There was one open project when checked after deployment. The live world has no simultaneous control. Compare the first full awake window with this historical window descriptively and use the isolated instructions-only comparisons for controlled evidence.
+
+Look for a concrete chain from THINK to a commitment, then to action, completion or return after other work. Count reflection commitments only where the live marker, logs or saved state support attribution. Track repeated attempts as well as project creation and completion. Where historical events cannot identify the mechanism, distinguish that uncertainty from an unused feature.
