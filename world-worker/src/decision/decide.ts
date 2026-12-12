@@ -188,7 +188,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     latestThinking:latestThought
       ? {id:latestThought.id,...(followThrough&&compact?{nextStep:storedThought?JSON.parse(storedThought.thought_json).nextStep??null:null}:storedThought?JSON.parse(storedThought.thought_json):{text:latestThought.content.slice(0,500)})}
       : null,
-    recentExperiences:recentExperiences.map(e=>e.kind==="tool"&&e.action==="EAT_OK"
+    // Shorten the compact Luna history after recall and evidence selection.
+    recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
