@@ -4,6 +4,7 @@ import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureReason} from "../decision/decision-failure";
+import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
@@ -320,10 +321,10 @@ export async function tick(env: Env, experiment = false) {
       // Budget-blocked calls above never consumed the invitation. Other
       // dispatched attempts count even if the model response was unusable.
       invitedDay=sentRequest===null?undefined:invitation;
-      const message=menu.tools.includes(DRAFT_ACTION)
+      const message=safeSketchRejectionMessage(error)??(menu.tools.includes(DRAFT_ACTION)
         ? "Model decision failed (private draft option was offered)"
         : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
-        : error instanceof Error ? error.message : String(error);
+        : error instanceof Error ? error.message : String(error));
       const reasonCode=failureReason(error);
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {

@@ -7,6 +7,7 @@ export type DecisionFailureCode =
   | "reflection_commitment_invalid" | "reflection_follow_through_unavailable"
   | "structured_thought_invalid_evidence" | "structured_thought_unavailable" | "intention_update_invalid"
   | "intention_update_invalid_fields" | "intention_update_invalid_goal" | "intention_update_invalid_evidence"
+  | "sketch_input_invalid"
   | "observe_unavailable" | "decision_empty" | "decision_json_invalid" | "decision_validation_failed"
   | "decision_internal_error";
 

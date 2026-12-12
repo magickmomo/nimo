@@ -4,6 +4,7 @@ import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
+import {sketchDecisionFailure,sketchRejectionContext} from "./sketch-rejection";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
@@ -123,9 +124,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
   // A rejected model response is diagnostic, not a new world experience.
   // Keep the same four slots and stop consecutive errors evicting outcomes.
-  const experience = buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&
+  const historyForDecision=history.filter(e=>e.action!=="RETRIEVAL_OK"&&
     e.action!=="SELL_QUANTITY_REQUEST"&&!(structuredThinking&&e.kind==="system"&&
-      e.action==="ERROR"&&e.content.startsWith("Decision failed:"))));
+      e.action==="ERROR"&&e.content.startsWith("Decision failed:")));
+  const sketchFeedback=structuredThinking&&!pendingMessage&&sketchbook.active&&menu.tools.includes("draw_strokes")
+    ? sketchRejectionContext(history) : null;
+  const experience=buildExperienceContext(sketchFeedback
+    ? [sketchFeedback,...historyForDecision] : historyForDecision);
   // Preserve the same recent-event window without backfilling omitted prose.
   // The legacy comparison suppresses the latest duplicate in existing saves.
   const priorReason=state.intentionProgress?.lastTransition?.reason;
@@ -167,7 +172,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     : null;
   const navigation=navigationContext(perception, memory.seen, objects, history);
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
-  const progressContext=progress?progressView(state.currentGoal,progress):null;
+  // An idle retry need not carry the retired goal's attempts. Preserve all
+  // active goal state and instructions, plus the executable action menu.
+  const progressContext=progress&&!(compact&&sketchFeedback&&!state.currentGoal)
+    ? progressView(state.currentGoal,progress) : null;
   const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
   const offeredIntentionIds=new Set(intentionProgress&&!pendingMessage ? [...offeredExperienceIds,
     ...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])] : []);
@@ -207,7 +215,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
       })),
-      tools:"240×180; pencil or brush. Curve: [start, control, end]. Review reports recorded marks.",
+      tools:"1–8 marks, #RRGGBB. Pencil width 1–8; brush 1–16. Integers [x 0–240,y 0–180]. Line 2–24 points; curve 3.",
     }:null,recent:sketchbook.drawings.slice(0,5).map(d=>({id:d.id,title:d.title,status:d.status}))},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     workspace:workspace.slice(0,12).map(d=>({path:d.path,revision:d.revision})),
@@ -216,7 +224,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:compact?menu.tools:offeredActions,
-    capabilityCatalogue:capabilityCatalogue.filter(c=>!c.availableNow||c.action==="sell_item").map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
+    capabilityCatalogue:capabilityCatalogue.filter(c=>
+      (!c.availableNow||c.action==="sell_item")&&
+      (!compact||!sketchFeedback||c.action==="sell_item"||c.action.includes("sketch")||c.action.includes("artwork"))
+    ).map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
     ...(criticalNeed?{}:{priorityMode:priority.mode}),
   };
   const intentionInstructions=intentionProgress&&!pendingMessage
@@ -368,6 +379,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     return {...decision,...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
+    const candidate=parsed&&typeof parsed==="object" ? (parsed as {toolCall?:{name?:unknown}}).toolCall : null;
+    const failure=sketchDecisionFailure(candidate?.name,error);
+    if(failure)throw failure;
     return invalid(error instanceof Error ? error.message : String(error));
   }
 }
