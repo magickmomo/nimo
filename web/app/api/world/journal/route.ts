@@ -14,7 +14,7 @@ export async function GET(req:NextRequest) {
   const window=parameters.get("window")??"1h";
   if(!["1h","6h","24h","all"].includes(window))
     return NextResponse.json({error:"Invalid journal range"},{status:400});
-  const args=new URLSearchParams({window});
+  // Preview-only bridge until the matching Worker version is deployed.\n  const previewWriting=view==="writing"&&process.env.VERCEL_ENV==="preview";\n  const args=new URLSearchParams({window:previewWriting?"all":window});
   if(view)args.set("view",view);
   for(const key of ["before","until"]){
     const value=parameters.get(key);
@@ -25,8 +25,14 @@ export async function GET(req:NextRequest) {
       headers:{Authorization:"Bearer "+secret},cache:"no-store",signal:AbortSignal.timeout(10000),
     });
     const payload=await res.json();
-    if(view==="writing"&&res.ok&&payload?.view!=="writing")
-      return NextResponse.json({error:"Nimo’s journal is temporarily unavailable"},{status:503});
+    if(view==="writing"&&res.ok&&payload?.view!=="writing"){
+      if(!previewWriting||!Array.isArray(payload?.events))
+        return NextResponse.json({error:"Nimo’s journal is temporarily unavailable"},{status:503});
+      const entries=payload.events.filter((event:{kind:string;action:string})=>event.kind==="thought"&&event.action==="WRITE_JOURNAL")
+        .map(({id,created_at,content}:{id:number;created_at:string;content:string})=>({id,created_at,content}));
+      return NextResponse.json({view:"writing",entries,hasMore:payload.hasMore,
+        nextCursor:payload.nextCursor,until:payload.until},{headers:{"Cache-Control":"no-store"}});
+    }
     return NextResponse.json(payload,{status:res.status,headers:{"Cache-Control":"no-store"}});
   }catch{
     return NextResponse.json({error:"Unable to retrieve journal history"},{status:502});
