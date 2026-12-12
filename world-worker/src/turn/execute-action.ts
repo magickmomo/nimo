@@ -50,13 +50,15 @@ type ActionInputs = {
   freeOracle: boolean;
   now: Date;
   decisionKey: string;
+  pickedFruitToEat?:number;
 };
 
 export async function executeAction(env: Env, {
-  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
+  let pickedFruit:Awaited<ReturnType<typeof pickFruit>>|undefined;
   let toolOutcome: string | null = null;
   let verifiedExperience:VerifiedOutcome|null=null;
   let noveltyEvidence:NoveltyEvidence=null;
@@ -197,6 +199,7 @@ export async function executeAction(env: Env, {
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
           ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);
+        pickedFruit=picked;
         toolOutcome=`PICK OK: ${picked.fruit} from ${picked.treeId} (inventory capacity 9).`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
         verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
@@ -204,7 +207,7 @@ export async function executeAction(env: Env, {
       } else if (call.name === "eat_fruit") {
         if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
         const eaten=await traced(env.DB,"inspect",`Eat ${call.fruit} fruit`,
-          ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate),
+          ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
         toolOutcome=describeMeal({fruit:eaten.fruit,beforeFullness:100-eaten.before,
@@ -349,10 +352,10 @@ export async function executeAction(env: Env, {
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
-        return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined};
+        return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
-        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined};
+        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
       if(call.name==="travel_to") {
         const reason=err instanceof JourneyError ? err.code : "execution_error";
@@ -364,5 +367,5 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    newSaleQuote:toolFailed?undefined:newSaleQuote,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
+    newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

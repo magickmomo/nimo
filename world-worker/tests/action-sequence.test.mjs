@@ -168,7 +168,7 @@ test("plan choices expose exact first targets, not stale plot stages or adjacent
 test("matched watering replay compares paid calls, elapsed time and read statements under the normal tick gate",async t=>{
   const start=Date.parse("2026-12-08T12:00:00Z");
   t.mock.timers.enable({apis:["Date"],now:start});
-  let sends, usePlans;
+  let sends, usePlans, integrated;
   const route=[
     ["travel_to_object",{objectId:"well_001"}],
     ["fill_can",{}],
@@ -179,6 +179,12 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
     const p=JSON.parse(init.body);
     assert.equal(p.model,"gpt-6-luna");
     const position=++sends;
+    const tail=[step("fill_can","well_001"),step("travel_to_object","plot_001")];
+    if(integrated){
+      assert.deepEqual(p.tools.map(x=>x.name),["decide_turn"]);
+      return position===1?integratedCall("travel_to_object",{objectId:"well_001"},tail)
+        :integratedCall("water_plot",{plotId:"plot_001"});
+    }
     if(position===1&&usePlans){
       assert.ok(p.tools.find(x=>x.name==="plan_actions").parameters.properties.first.enum.includes("travel_to_object:well_001"));
       return call("plan_actions",planArgs([step("travel_to_object","well_001"),step("fill_can","well_001"),step("travel_to_object","plot_001")]));
@@ -188,9 +194,9 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
     return call(name,{...args,goal:null,intentDisposition:"keep"});
   });
   const stats=[];
-  for(const [mode,plans,fast] of [["single",false,false],["normal queue",true,false],["fast queue",true,true]]){
+  for(const [mode,plans,fast] of [["single",false,false],["normal queue",true,false],["fast queue",true,true],["integrated fast queue",true,true]]){
     t.mock.timers.setTime(start);
-    sends=0;usePlans=plans;
+    sends=0;usePlans=plans;integrated=mode==="integrated fast queue";
     const {env,tick,sqlite}=await fixture();
     sqlite.exec(`UPDATE world_position SET x=10,y=9;
       UPDATE world SET next_tick='2026-12-08T12:00:00.000Z',state=json_remove(state,'$.lastTick') WHERE id=1;
@@ -202,7 +208,7 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
       first:(...args)=>{reads++;return stmt.first(...args);},all:()=>{reads++;return stmt.all();}});
     const DB={...env.DB,prepare:sql=>instrument(prepare(sql))};
     for(let i=0;i<30;i++){
-      const r=await tick({...env,DB,OPENAI_MODEL:"gpt-6-luna",ACTION_SEQUENCES:plans?"true":"false",FAST_ACTION_QUEUE:fast?"true":"false"});
+      const r=await tick({...env,DB,OPENAI_MODEL:"gpt-6-luna",ACTION_SEQUENCES:plans?"true":"false",FAST_ACTION_QUEUE:fast?"true":"false",INTEGRATED_ACTION_QUEUE:integrated?"true":"false"});
       checks++;
       assert.ok(["ok","not_due","action_in_progress"].includes(r.status),JSON.stringify(r));
       if(r.status==="ok")turns++;
@@ -214,8 +220,8 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
     assert.ok(sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at);
     stats.push({mode,simulatedSeconds:(Date.now()-start)/1000,turns,modelCalls:sends,readStatements:reads,checks});
   }
-  assert.equal(stub.mock.callCount(),8);
-  assert.deepEqual(stats.map(x=>[x.turns,x.modelCalls]),[[4,4],[4,2],[4,2]]);
+  assert.equal(stub.mock.callCount(),10);
+  assert.deepEqual(stats.map(x=>[x.turns,x.modelCalls]),[[4,4],[4,2],[4,2],[4,2]]);
   assert.ok(stats[2].simulatedSeconds<stats[1].simulatedSeconds);
   assert.ok(stats[2].readStatements<=stats[1].readStatements);
   console.log("MATCHED_QUEUE_REPLAY",JSON.stringify(stats));
@@ -239,4 +245,174 @@ test("a fast queue invalidation does not accelerate the next paid call",async t=
   t.mock.timers.tick(1);
   assert.equal((await tick(settings)).action,"REMEMBER");
   assert.equal(calls.mock.callCount(),2);
+});
+
+const integratedCall=(action,args={},next=[])=>call("decide_turn",{
+  now:{action,...args,goal:null,intentDisposition:"keep"},next,
+});
+const integratedSettings=env=>({...env,INTEGRATED_ACTION_QUEUE:"true"});
+
+test("one integrated decision feeds the engine; the meal uses the newly picked fruit, not the same fruit already in the bag",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  sqlite.exec("INSERT INTO world_food_inventory(id,fruit) VALUES(11,'amber')");
+  const mock=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    const request=JSON.parse(init.body);
+    assert.deepEqual(request.tools.map(x=>x.name),["decide_turn"]);
+    const fields=request.tools[0].parameters.properties;
+    assert.equal(fields.next.maxItems,2);
+    assert.ok(fields.now.anyOf.some(x=>x.properties.action.enum[0]==="travel_to_object"&&x.properties.objectId.enum.includes("tree_004")));
+    return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+  });
+  const settings=integratedSettings(env);
+  assert.match((await tick(settings,true)).toolOutcome,/beside tree_004/);
+  assert.match((await tick(settings,true)).toolOutcome,/PICK OK.*amber/);
+  const selected=world(sqlite).actionSequence;
+  assert.ok(selected.integrated);
+  assert.equal(selected.nextPickedFruitId,12);
+  assert.match((await tick(settings,true)).toolOutcome,/Ate amber fruit/);
+  assert.deepEqual(sqlite.prepare("SELECT id FROM world_food_inventory").all().map(x=>x.id),[11]);
+  assert.equal(world(sqlite).actionSequence,undefined);
+  assert.equal(mock.mock.callCount(),1);
+  assert.equal(models(sqlite),1);
+});
+
+test("changed fruit stops an integrated plan even when an older matching fruit is available",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  sqlite.exec("INSERT INTO world_food_inventory(id,fruit) VALUES(11,'amber')");
+  const mock=t.mock.method(globalThis,"fetch",async()=>integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1)));
+  const settings=integratedSettings(env);
+  await tick(settings,true);
+  sqlite.exec("UPDATE world_food_trees SET fruit='blue' WHERE id='tree_004'");
+  assert.match((await tick(settings,true)).toolOutcome,/PICK OK.*blue/);
+  assert.equal(world(sqlite).actionSequence,undefined);
+  assert.deepEqual(sqlite.prepare("SELECT fruit FROM world_food_inventory ORDER BY id").all().map(x=>x.fruit),["amber","blue"]);
+  assert.match(sqlite.prepare("SELECT content FROM events WHERE action='PLAN_STOPPED'").get().content,/did not confirm/);
+  assert.equal(mock.mock.callCount(),1);
+});
+
+test("unsupported continuations, stale first targets, and bypassing the wrapper do not mutate the world",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  const settings=integratedSettings(env);
+  const responses=[
+    integratedCall("travel_to_object",{objectId:"unknown"},plan.slice(1)),
+    integratedCall("travel_to_object",{objectId:"tree_004"},[step("confirm_sale","1")]),
+    integratedCall("travel_to_object",{objectId:"tree_004"},[step("sell_item","turnip"),step("eat_fruit","amber")]),
+    call("travel_to_object",{objectId:"tree_004",goal:null,intentDisposition:"keep"}),
+  ];
+  t.mock.method(globalThis,"fetch",async()=>responses.shift());
+  for(let i=0;i<4;i++)assert.equal((await tick(settings,true)).status,"model_error");
+  assert.equal(world(sqlite).actionSequence,undefined);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TRAVEL_OK'").get().n,0);
+});
+
+test("creative actions stay single-step and still use the actual drawing validator",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  sqlite.exec(`INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
+    INSERT INTO nimo_sketches(title,intention) VALUES('Page','Draw a curve');`);
+  const marks={sketchId:1,strokes:[{media:"pencil",width:3,color:"#aa88cc",
+    geometry:{shape:"curve",start:[10,30],control:[50,5],end:[95,38]}}]};
+  const settings=integratedSettings(env);
+  const responses=[integratedCall("draw_strokes",marks,[plan[0]]),integratedCall("draw_strokes",marks)];
+  t.mock.method(globalThis,"fetch",async()=>responses.shift());
+  assert.equal((await tick(settings,true)).status,"model_error");
+  assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches").get().n,0);
+  assert.match((await tick(settings,true)).toolOutcome,/Added 1 pencil/);
+  assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches").get().n,1);
+  assert.equal(world(sqlite).actionSequence,undefined);
+});
+
+test("the same offline meal uses three calls with today's single choices and one with the integrated queue",async t=>{
+  const reports=[];
+  for(const integrated of [false,true]){
+    const {env,tick,sqlite}=await fixture();
+    const requests=[];
+    const fullFlags={INTENTION_PROGRESS:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",
+      SOCIAL_DRAFTS_ENABLED:"true",REFLECTION_FOLLOW_THROUGH:"true",ACTION_SEQUENCES:"true"};
+    const mock=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+      const request=JSON.parse(init.body);
+      requests.push(request);
+      if(integrated)return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+      const [name,args]=[["travel_to_object",{objectId:"tree_004"}],["pick_fruit",{treeId:"tree_004"}],
+        ["eat_fruit",{fruit:"amber"}]][requests.length-1];
+      assert.ok(request.tools.some(x=>x.name==="plan_actions"),"baseline has the separate planning option");
+      return call(name,{...args,goal:null,intentDisposition:"keep"});
+    });
+    const settings={...env,...fullFlags,...(integrated?{INTEGRATED_ACTION_QUEUE:"true"}:{})};
+    const outcomes=[];
+    for(let i=0;i<3;i++)outcomes.push((await tick(settings,true)).toolOutcome);
+    assert.match(outcomes.at(-1),/Ate amber fruit/);
+    reports.push({calls:requests.length,first:requests[0]});
+    mock.mock.restore();
+    sqlite.close();
+  }
+  assert.deepEqual(reports.map(r=>r.calls),[3,1]);
+  if(process.env.NIMO_QUEUE_PAYLOAD_SAMPLE){
+    const {writeFileSync}=await import("node:fs");
+    writeFileSync(process.env.NIMO_QUEUE_PAYLOAD_SAMPLE,JSON.stringify(reports));
+  }
+});
+
+for(const stop of ["empty tree","critical need","visitor","disabled prototype","lost receipt"]){
+  test(`integrated queue safely stops for ${stop}`,async t=>{
+    const {env,tick,sqlite}=await fixture();
+    sqlite.exec("INSERT INTO world_food_inventory(id,fruit) VALUES(11,'amber')");
+    const settings=integratedSettings(env);
+    let calls=0;
+    t.mock.method(globalThis,"fetch",async (_url,init)=>{
+      const p=JSON.parse(init.body);
+      if(++calls===1)return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+      if(stop==="visitor"){
+        assert.deepEqual(p.tools.map(x=>x.name),["reply"]);
+        return call("reply",{text:"Hello",replyIntent:null,intentDisposition:"keep"});
+      }
+      if(stop==="disabled prototype")return remember();
+      if(p.tools.some(x=>x.name==="decide_turn"))return call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]});
+      return remember();
+    });
+    await tick(settings,true);
+    if(stop==="empty tree")sqlite.exec("UPDATE world_food_trees SET stock=0 WHERE id='tree_004'");
+    if(stop==="critical need")sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',1)");
+    if(stop==="visitor")sqlite.exec("INSERT INTO events(kind,content) VALUES('visitor','Hello')");
+    if(stop==="lost receipt"){
+      await tick(settings,true);
+      sqlite.exec("DELETE FROM world_food_inventory WHERE id=12");
+    }
+    await tick(stop==="disabled prototype"?env:settings,true);
+    assert.equal(world(sqlite).actionSequence,undefined);
+    assert.deepEqual(sqlite.prepare("SELECT id FROM world_food_inventory").all().map(x=>x.id),[11]);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='EAT_OK'").get().n,0);
+    assert.equal(calls,["empty tree","lost receipt"].includes(stop)?1:2);
+    sqlite.close();
+  });
+}
+
+test("a fuller context keeps typed creative, project and garden options in the same decision format",async t=>{
+  const snapshots=[];
+  for(const integrated of [false,true]){
+    const {env,tick,sqlite}=await fixture();
+    sqlite.exec(`UPDATE world SET state=json_set(state,'$.currentGoal','Sketch the near tree and compare its silhouette') WHERE id=1;
+      INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
+      INSERT INTO nimo_sketches(title,intention) VALUES('Canopy studies','Compare the shape from the path and the nook');
+      INSERT INTO nimo_sketches(title,intention,status,stroke_count) VALUES('Early shadow','Draw the long shadow on the path','finished',1);
+      INSERT INTO nimo_projects(title,objective,next_step) VALUES('Canopy studies','Compare the shapes of familiar trees at three places in the garden','Review the loose curves and choose which view to draw next');
+      INSERT INTO world_food_inventory(fruit) VALUES('amber'),('blue'),('red');
+      INSERT INTO events(kind,action,content) VALUES('thought','THINK','Compare how much of the canopy is visible from the edge of the path before committing to a composition.');
+      INSERT INTO object_notes(object_id,label,note) VALUES('tree_004','Amber tree','A compact canopy; a place to compare the view along the path.');
+      INSERT INTO documents(path,content) VALUES('canopy.txt','An outline for the study'),('intervals.txt','Notes on drawing');`);
+    const mock=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+      const p=JSON.parse(init.body);
+      snapshots.push(p);
+      const options=integrated?p.tools[0].parameters.properties.now.anyOf.map(x=>x.properties.action.enum[0]):p.tools.map(x=>x.name);
+      for(const action of ["draw_strokes","review_sketch","eat_fruit","update_project","search_memory","update_intention"])assert.ok(options.includes(action),action);
+      return integrated?call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]}):remember();
+    });
+    assert.equal((await tick({...env,INTENTION_PROGRESS:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",
+      SOCIAL_DRAFTS_ENABLED:"true",DISCOVERY_MARKER_ENABLED:"true",...(integrated?{INTEGRATED_ACTION_QUEUE:"true"}:{})},true)).status,"ok");
+    mock.mock.restore();
+    sqlite.close();
+  }
+  if(process.env.NIMO_QUEUE_PAYLOAD_SAMPLE){
+    const {writeFileSync}=await import("node:fs");
+    writeFileSync(process.env.NIMO_QUEUE_PAYLOAD_SAMPLE+".full",JSON.stringify(snapshots));
+  }
 });

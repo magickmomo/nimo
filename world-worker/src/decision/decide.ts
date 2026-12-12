@@ -3,6 +3,7 @@ import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
+import {integratedQueueTail,integratedQueueTool,queueDecisionGuidance,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
 import {sketchDecisionFailure,sketchRejectionContext} from "./sketch-rejection";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
@@ -41,6 +42,7 @@ type DecisionEnv = BudgetEnv & {
   REFLECTION_FOLLOW_THROUGH?: string;
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
+  INTEGRATED_ACTION_QUEUE?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -139,7 +141,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     : "";
   const intentionProgress=reasoningModel&&env.INTENTION_PROGRESS==="true";
   const allowCommitment = structuredThinking && intentionProgress && !pendingMessage && env.REFLECTION_COMMITMENTS==="true";
-  const planTool=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"&&!needMenu?sequenceTool(menu):null;
+  const queueEnabled=reasoningModel&&!pendingMessage&&env.ACTION_SEQUENCES==="true"&&!needMenu;
+  const integrated=queueEnabled&&env.INTEGRATED_ACTION_QUEUE==="true";
+  const planTool=queueEnabled&&!integrated?sequenceTool(menu):null;
   const offeredExperienceIds=new Set(recentExperiences.map(e=>e.id));
   const eligibleThoughtEvidence=new Set(structuredThinking
     ? history.filter(e=>offeredExperienceIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
@@ -234,7 +238,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; cite only IDs offered by that tool."
     : "";
   const messages = [
-    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -247,10 +251,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const mental = (name:string,properties:Record<string,unknown>)=>({type:"function",name,description:name==="reply"?"Reply to the waiting visitor":name,strict:true,parameters:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}});
   const disposition={type:"string",enum:["keep","abandon"]};
   const textField={type:"string"};
-  const tools = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
+  const nativeChoices = pendingMessage ? [mental("reply",{text:textField,replyIntent:{type:["string","null"]},intentDisposition:disposition})] : [...nativeTools,...(planTool?[planTool]:[]),...(intentionProgress&&!needMenu?[mental("update_intention",intentionFields(state.currentGoal,verifiedIntentionIds))]:[]),...["think","remember","request","write_journal"].filter(name=>!needMenu&&(!followThrough||name!=="think")).map(name=>mental(name,{...(name==="think"&&structuredThinking?{...thoughtFields(eligibleThoughtEvidence),...(allowCommitment ? {
       commitment:reflectionFields(projects),
       nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
     }: {})}:{text:textField}),intentDisposition:disposition}))];
+  const tools=integrated?[integratedQueueTool(nativeChoices)]:nativeChoices;
   const payload = reasoningModel
     ? {
         model,
@@ -311,17 +316,20 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     if(!planTool)throw new DecisionFailure("plan_unavailable","Action sequences unavailable");
     return sequenceDecision(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")),menu,state.currentGoal);
   }
+  if(integrated&&calls[0].name!==queueDecisionName)
+    throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
+  const integratedSelection=integrated?unpackQueueDecision(calls[0].arguments,nativeChoices):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;
   const raw = reasoningModel
-    ? (()=>{const call=calls[0];const args=decisionStage("tool_arguments_invalid",()=>{
+    ? (()=>{const call=integratedSelection?.call??calls[0];const args=decisionStage("tool_arguments_invalid",()=>{
       const value=JSON.parse(call.arguments??"{}");
       if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Tool arguments must be an object");
       return value;
     });const {intentDisposition,text,replyIntent,goal,...parameters}=args;
       if(needMenu){
-        const offered=tools.find(t=>t.name===call.name);
+        const offered=nativeChoices.find(t=>t.name===call.name);
         for(const [key,field] of Object.entries(offered?.parameters.properties??{})){
           const allowed=(field as {enum?:unknown[]}).enum;
           if(allowed&&!allowed.includes(args[key]))
@@ -374,11 +382,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
+    const sequenceTail=integratedSelection?integratedQueueTail(decision,integratedSelection.next):[];
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
-    return {...decision,...(structuredThought ? {structuredThought} : {}),
+    return {...decision,...(sequenceTail.length?{sequenceTail}:{}),...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
+    if(error instanceof DecisionFailure)throw error;
     const candidate=parsed&&typeof parsed==="object" ? (parsed as {toolCall?:{name?:unknown}}).toolCall : null;
     const failure=sketchDecisionFailure(candidate?.name,error);
     if(failure)throw failure;
