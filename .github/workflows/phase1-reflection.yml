@@ -24,12 +24,12 @@ jobs:
           npm run typecheck --prefix world-worker
       - name: Check reflection and recall across five scripted decisions per group
         run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1"
-      - name: Verify the barrier persists until Nimo moves
-        run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" persistent
-      - name: Compare fifteen decisions per group with a barrier that persists at the original tile
+      - name: Verify project and document state survive a session reload
+        run: node world-worker/scripts/phase1-reflection.mjs smoke "$RUNNER_TEMP/phase1" sessions
+      - name: Compare two ten-decision sessions per group
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" persistent
+        run: node world-worker/scripts/phase1-reflection.mjs paid "$RUNNER_TEMP/phase1" sessions
       - uses: actions/upload-artifact@v4
         if: always()
         with:
