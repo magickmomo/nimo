@@ -85,7 +85,7 @@ export function buildCapabilityCatalogue(
     ]],
     ["inspect_artwork","Pay 10 coins to receive an image-based visual report for one completed drawing",["Have at least 10 coins","Choose a finished drawing that has not already been inspected","The same finished drawing can only receive one successful paid inspection"]],
     ["start_sketch","Begin a drawing; paper is a hex colour or null for parchment",["Purchase the reusable sketchpad at the vending machine","Finish an existing sketch before opening another"]],
-    ["draw_strokes","Pencil or brush; line uses points, curve uses start/control/end",["Own the sketchpad","Have an unfinished sketch","240×180; up to eight marks"]],
+    ["draw_strokes","Pencil or brush; line has optional waypoints, curve has one control point",["Own the sketchpad","Have an unfinished sketch","240×180; up to eight marks"]],
     ["finish_sketch","Finish or abandon the drawing on the current page",["Own the sketchpad","Have an unfinished sketch"]],
     ["take_can","Collect a watering can from the well",[
       known.has("well_001") ? "Stand adjacent to well_001" : "Find the well",

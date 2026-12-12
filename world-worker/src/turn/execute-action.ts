@@ -269,6 +269,8 @@ export async function executeAction(env: Env, {
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await drawStrokes(env.DB,call.sketchId,call.strokes);
+        if(call.recovery?.corrected)toolOutcome+=` Normalized colour format on ${call.recovery.corrected} mark(s).`;
+        if(call.recovery?.skipped)toolOutcome+=` Skipped ${call.recovery.skipped} invalid mark(s); only valid marks were saved.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
       } else if(call.name==="review_sketch"||call.name==="undo_sketch_stroke"||call.name==="set_sketch_paper"){
         if(!menu.tools.includes(call.name)||!menu.sketchIds.includes(call.sketchId))throw Error("Sketch tool unavailable");

@@ -52,3 +52,46 @@ test("a blank sketch survives repeated malformed decisions and the next valid ma
     writeFileSync(process.env.NIMO_SKETCH_PAYLOAD_SAMPLE,JSON.stringify(archives[0].request));
   }
 });
+
+test("the offered drawing schema and same-turn recovery preserve good marks without a second model call",async t=>{
+  const {DB,sqlite}=isolatedWorld();
+  t.after(()=>sqlite.close());
+  const {tick}=await loadWorldWorker();
+  sqlite.exec(`INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
+    INSERT INTO nimo_sketches(title,intention) VALUES('Open page','Draw a curve');`);
+  const start=[10,30],control=[50,5],end=[95,38];
+  const curve={color:" aBc ",width:3,media:"pencil",geometry:{shape:"curve",start,control,end}};
+  const line={color:"#010203",width:12,media:"brush",geometry:{shape:"line",points:[start,control,end]}};
+  const invalid={...curve,geometry:{shape:"curve",start,end}};
+  const outside={...line,geometry:{shape:"line",points:[start,[240,181]]}};
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    requests++;
+    const {tools}=JSON.parse(init.body);
+    const draw=tools.find(x=>x.name==="draw_strokes");
+    assert.equal(draw.strict,true);
+    const {minItems,maxItems,items}=draw.parameters.properties.strokes;
+    assert.deepEqual([minItems,maxItems],[1,8]);
+    const [lineSchema,curveSchema]=items.properties.geometry.anyOf;
+    assert.deepEqual(lineSchema.required,["shape","points"]);
+    assert.deepEqual(curveSchema.required,["shape","start","control","end"]);
+    assert.equal(curveSchema.additionalProperties,false);
+    assert.equal(curveSchema.properties.control.minItems,2);
+    assert.equal(curveSchema.properties.control.maxItems,2);
+    return Response.json({output:[{type:"function_call",name:"draw_strokes",arguments:JSON.stringify({
+      sketchId:1,goal:null,intentDisposition:"keep",strokes:[invalid,curve,outside,line],
+    })}]});
+  });
+  assert.equal((await tick({DB,OPENAI_API_KEY:"fixture",COMPACT_CONTEXT:"true",STRUCTURED_THINKING:"true"},true)).status,"ok");
+  assert.equal(requests,1);
+  const saved=sqlite.prepare("SELECT stroke_count,strokes_json FROM nimo_sketches WHERE id=1").get();
+  assert.equal(saved.stroke_count,2);
+  const [savedCurve,savedLine]=JSON.parse(saved.strokes_json);
+  assert.equal(savedCurve.color,"#aabbcc");
+  assert.equal(savedCurve.points.length,13);
+  assert.deepEqual([savedCurve.points[0],savedCurve.points.at(-1)],[[10,30],[95,38]]);
+  assert.deepEqual(savedLine,{points:[[10,30],[50,5],[95,38]],color:"#010203",width:12,media:"brush",opacity:.58});
+  const event=sqlite.prepare("SELECT content FROM events WHERE action='SKETCH_DRAWN'").get().content;
+  assert.match(event,/Normalized colour format on 1 mark/);
+  assert.match(event,/Skipped 2 invalid mark/);
+});

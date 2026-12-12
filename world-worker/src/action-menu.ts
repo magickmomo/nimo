@@ -118,6 +118,23 @@ const obj=(properties:Record<string,unknown>)=>({
   type:"object",properties,required:Object.keys(properties),additionalProperties:false,
 });
 
+const integer = { type: "integer" };
+const point = { type: "array", minItems: 2, maxItems: 2, items: integer };
+const shape = (name: "line" | "curve") => ({ type: "string", enum: [name] });
+
+const drawingStrokesSchema = {
+  type: "array", minItems: 1, maxItems: 8,
+  items: obj({
+    media: { type: "string", enum: ["pencil", "brush"] },
+    color: { type: "string" },
+    width: integer,
+    geometry: { anyOf: [
+      obj({ shape: shape("line"), points: { type: "array", minItems: 2, maxItems: 24, items: point } }),
+      obj({ shape: shape("curve"), start: point, control: point, end: point }),
+    ] },
+  }),
+};
+
 /** Constrained response schema: an unavailable tool or target cannot be selected
  * through the model's structured output interface. Runtime checks still apply. */
 export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false) {
@@ -160,8 +177,9 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     }
     if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300),paper:nullableString(7)}));
     if(menu.sketchIds.length){
-      variants.push(obj({name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:{type:"array",items:obj({points:{type:"array",items:{type:"array",items:{type:"integer"}}},color:{type:"string"},width:{type:"integer"},
-        media:{type:"string",enum:["pencil","brush"]},shape:{type:"string",enum:["line","curve"]}})}}));
+      if(menu.tools.includes("draw_strokes"))variants.push(obj({
+        name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:drawingStrokesSchema,
+      }));
       for(const name of ["set_sketch_paper","review_sketch","undo_sketch_stroke"]){
         if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
           ...(name==="set_sketch_paper"?{paper:string(7)}:{})}));

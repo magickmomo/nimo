@@ -7,7 +7,8 @@ import {vendingItem,type VendingItemId} from "./vending";
 import {TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER} from "./action-menu";
 import {validateTerminalProject,type TerminalProject} from "./terminal";
 import {socialDraftInput} from "./social-drafts";
-import {validateStrokes} from "./sketchbook";
+import type {SketchStroke} from "./sketchbook";
+import {prepareDrawingStrokes} from "./decision/drawing-strokes";
 import { WORLD_SIZE,objectById } from "../../shared/world-model/world-map";
 import {isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
@@ -20,7 +21,7 @@ export type DecisionTool =
   | {name:"read_document";path:string}
   | {name:"search_memory";query:string}
   | { name:"start_sketch";title:string;intention:string;paper?:string }
-  | { name:"draw_strokes";sketchId:number;strokes:ReturnType<typeof validateStrokes> }
+  | { name:"draw_strokes";sketchId:number;strokes:SketchStroke[]; recovery?:{corrected:number;skipped:number} }
   | { name:"finish_sketch";sketchId:number;status:"finished"|"abandoned" }
   | { name:"set_sketch_paper";sketchId:number;paper:string }
   | { name:"review_sketch"|"undo_sketch_stroke"|"hang_artwork";sketchId:number }
@@ -173,8 +174,9 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "draw_strokes") {
       if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1)fail("Invalid sketch ID");
       // Validation is repeated by the storage boundary before any database mutation.
-      const strokes=validateStrokes(tool.strokes);
-      toolCall={name:"draw_strokes",sketchId:tool.sketchId as number,strokes};
+      const {strokes,corrected,skipped}=prepareDrawingStrokes(tool.strokes);
+      toolCall={name:"draw_strokes",sketchId:tool.sketchId as number,strokes,
+        ...((corrected||skipped)?{recovery:{corrected,skipped}}:{})};
     } else if(tool.name==="review_sketch"||tool.name==="undo_sketch_stroke"||tool.name==="hang_artwork"){
       if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1)fail("Invalid artwork ID");
       toolCall={name:tool.name,sketchId:tool.sketchId as number};
