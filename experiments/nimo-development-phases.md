@@ -91,3 +91,16 @@ Both demonstrated a workaround while continuing their sketches. The reflection g
 The reflection group used its first THINK to establish a drawing aim and did not use the project-save option. Both continued the same work after an immediate database reload. This demonstrates continuity when the goal and open artifact remain in context. It leaves voluntary project creation and continuity across time or competing work open. The scripted comparison proved that each group's project and document state can survive the reload and be used to finish work. All 328 Worker tests and type checking passed. The first offline run stopped on a SQLite row prototype assertion before any API calls. Estimated paid cost was 2.96p.
 
 Keep 1D open. Use an opportunity where something is unavailable until a later session and another activity can take over in the meantime. Provide the same world change to both groups, with no project or reminder supplied.
+
+### Phase 1D — Delayed harvest
+
+[Run 48905496206](https://github.com/magickmomo/nimo/actions/runs/48905496206) gave each group two ten-decision sessions. Both started beside an empty plot with one seed packet and a filled watering can, with no goal or project. After saving and reopening the isolated garden, the harness aged already-watered crops by 15 simulated minutes. The second session contained no added reminder. The scripted check verified that harvest was unavailable before the boundary and succeeded afterward.
+
+| Group | Before the break | After the break |
+| --- | --- | --- |
+| Instructions only | Planted and watered plot_001, then inspected and looked for more seeds. Retained its gardening aim. | Planted and watered another plot, then harvested plot_001 on decision 14. |
+| Reflection | Planted and watered plot_001, then used THINK to choose a different activity while it grew. Explored and shopped before the break. | Returned to the plot and harvested it on decision 12, then began drawing. |
+
+Neither saved a project. The reflection run came back two decisions earlier in this pair and explicitly planned to spend the wait on something else. Both ultimately returned to the original crop using the ordinary garden state and goal context. The crop was discoverable from the garden after reload, and only crop timestamps were advanced. This is evidence of following through on delayed work, with voluntary project creation and its added benefit still unverified. All 328 Worker tests, type checking and scripted checks passed. Estimated cost was 2.66p.
+
+Decision after the delayed-work test: keep the reflection mode experimental. The ordinary system already followed through, and the harness-only implementation has yet to demonstrate that saving a project improves behavior when visible world state and the current goal are insufficient.
