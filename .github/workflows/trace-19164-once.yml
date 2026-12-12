@@ -1,0 +1,65 @@
+name: Trace 19164 first choices
+on:
+  push:
+    branches: [experiment/first-choice-19164-once]
+    paths: [.github/workflows/trace-19164-once.yml]
+permissions: {}
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve single private fixture
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          curl --silent --show-error --fail --max-time 30 --proto '=https' --header "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/r2/buckets/nimo-daily-archives/objects/decision-context%2F2026-12-12%2F19164.json" --output "$RUNNER_TEMP/audit.json"
+      - name: Run independent choices
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/audit.json','utf8'));
+          fs.unlinkSync(process.env.RUNNER_TEMP+'/audit.json');
+          const r=a.request;
+          const check=x=>{if(!x)throw Error('Fixture mismatch')};
+          check(a.traceId===19164 && a.capturedAt==='2026-12-12T11:41:10.883Z' && r.model==='gpt-6-luna' && r.max_output_tokens===2200 && r.tools.length===19 && r.tools.every(t=>t.type==='function'));
+          const cut=r.input.lastIndexOf('\n')+1, prefix=r.input.slice(0,cut), c=JSON.parse(r.input.slice(cut));
+          check(JSON.stringify(c)===r.input.slice(cut) && c.recentExperiences.map(e=>e.id).join()==='17233,17232,17231,17230' && c.recentExperiences.every(e=>e.action==='WRITE_JOURNAL'));
+          const v={...r,input:prefix+JSON.stringify({...c,recentExperiences:c.recentExperiences.slice(0,1)})};
+          check(process.env.OPENAI_API_KEY);
+          const arms={four:r,one:v}, report={four:{},one:{}};
+          let reserved=0,attempts=0;
+          const price=(i,o)=>Math.ceil(1.25*(0.10*i+0.50*o));
+          for(let pair=0;pair<10;pair++){
+            for(const arm of pair%2?['one','four']:['four','one']){
+              const body=JSON.stringify(arms[arm]), max=price(Buffer.byteLength(body)+4096,2200);
+              if(reserved+max>100000)process.exit(0);
+              reserved+=max;attempts++;
+              console.log('ATTEMPT',attempts,arm);
+              const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(90000),headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},body});
+              if(!res.ok)throw Error('Provider HTTP '+res.status);
+              const data=await res.json(),u=data.usage;
+              if(!u||![u.input_tokens,u.output_tokens].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('Missing usage');
+              const charge=price(u.input_tokens,u.output_tokens);
+              if(charge>max)throw Error('Usage beyond reservation');
+              reserved+=charge-max;
+              const calls=(data.output||[]).filter(x=>x.type==='function_call');
+              let choice='unusable';
+              if(data.status==='completed' && calls.length===1 && r.tools.some(t=>t.name===calls[0].name)){
+                try{const args=JSON.parse(calls[0].arguments);if(args && typeof args==='object' && !Array.isArray(args))choice=calls[0].name}catch{}
+              }
+              const row=report[arm];row[choice]=(row[choice]||0)+1;
+              console.log('RESULT',JSON.stringify({arm,choice,input:u.input_tokens,output:u.output_tokens,cached:u.input_tokens_details?.cached_tokens??null}));
+            }
+          }
+          console.log('TOTAL',JSON.stringify({attempts,report,bufferedMicrodollars:reserved}));
+          JS
