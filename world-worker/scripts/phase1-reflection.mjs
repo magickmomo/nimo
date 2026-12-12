@@ -202,10 +202,10 @@ async function run(arm){
        ["write_document",{path:"session-notes.txt",content:"First observation."}],
        ["read_document",{path:"session-notes.txt"}],
        ["write_document",{path:"session-notes.txt",content:"First observation. Second observation."}],
-       ["update_project",{projectId:1,nextStep:"",progressNote:"Both observations recorded.",status:"completed"}]
+       ["update_project",{projectId:1,nextStep:"Review if needed.",progressNote:"Both observations recorded.",status:"completed"}]
      ];
      if (decisions === 1) {
-       const context = JSON.parse(req.input.slice(req.input.lastIndexOf("\\n\\n")+2));
+       const context = JSON.parse(req.input.slice(req.input.lastIndexOf("\n\n")+2));
        assert.equal(context.currentIntention,null);
        assert.deepEqual(context.projects,[]);
        if (treatment) {
