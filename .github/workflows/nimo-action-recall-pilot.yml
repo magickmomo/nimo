@@ -1,0 +1,40 @@
+name: Nimo action recall 5p pilot
+on:
+  push:
+    branches: [experiment/nimo-action-recall-5p]
+concurrency:
+  group: nimo-action-recall-5p
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare isolated Worker
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/pilot-tokenizer" js-tiktoken@1.0.21 --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+      - name: Verify both arms with no provider calls
+        run: PILOT_TOKENIZER_PATH="$RUNNER_TEMP/pilot-tokenizer/node_modules/js-tiktoken" node world-worker/scripts/action-recall-pilot.mjs
+      - name: Run the approved capped Luna replay once
+        if: github.run_attempt == 1 && github.event.head_commit.message == 'Run approved 5p action recall pilot'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          PILOT_RESULT="$RUNNER_TEMP/nimo-action-recall-result.json" PILOT_TOKENIZER_PATH="$RUNNER_TEMP/pilot-tokenizer/node_modules/js-tiktoken" node world-worker/scripts/action-recall-pilot.mjs --paid
+      - name: Upload result
+        if: github.run_attempt == 1 && github.event.head_commit.message == 'Run approved 5p action recall pilot' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimo-action-recall-result
+          path: ${{ runner.temp }}/nimo-action-recall-result.json
