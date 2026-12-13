@@ -8,16 +8,18 @@ import {GalleryWallSprite} from "./gallery-wall-view";
 import {usesThreeRenderer} from "../../lib/garden-renderer";
 import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
 import {useThreeWorld} from "./use-three-world";
+import {useMapTileHover} from "./use-map-tile-hover";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
 import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
 import "./three-world.css";
+import GardenMinimap from "./garden-minimap";
 
 const HW = 29;
 const HH = 16;
@@ -319,20 +321,24 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   },[inventoryOpen,focalPoint.x,focalPoint.y,viewX,viewY,viewWidth,viewHeight]);
   const visitedKeys = new Set(visited.map(p => `${p.x}:${p.y}`));
   // Seeing a tile on the full grid does not mean it has been inspected.
-  const flowerSprites=(flowers??[
+  const flowerSprites=useMemo(()=>(flowers??[
     {id:"wildflowers_001",x:13,y:11,blooms:3},
     {id:"wildflowers_002",x:2,y:8,blooms:2},
     {id:"wildflowers_003",x:8,y:12,blooms:3},
     {id:"wildflowers_004",x:13,y:5,blooms:2},
     {id:"wildflowers_005",x:5,y:14,blooms:2},
-  ]).map(f=>({...f,kind:"wildflowers" as const}));
+  ]).map(f=>({...f,kind:"wildflowers" as const})),[flowers]);
   // Trust the Worker’s plot positions during staggered web/Worker deploys.
-  const mapObjects=plots.length ? objects.filter(o=>o.kind!=="plot").concat(plots.map(({id,x,y})=>({id,x,y,kind:"plot" as const}))) : objects;
+  const mapObjects=useMemo(()=>plots.length ? objects.filter(o=>o.kind!=="plot").concat(plots.map(({id,x,y})=>({id,x,y,kind:"plot" as const}))) : objects,[plots]);
+  const miniX=Math.round(seated&&nook?nook.x:current.x),miniY=Math.round(seated&&nook?nook.y:current.y);
+  const miniPosition=useMemo(()=>({x:miniX,y:miniY}),[miniX,miniY]);
   const sprites = [...mapObjects, ...flowerSprites,
     ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
 
+  const viewBox=`${viewX} ${viewY} ${viewWidth} ${viewHeight}`;
+  const tileHover=useMapTileHover(canvasRef,MAP_PROJECTION,SIZE,viewBox);
   const terrainRevision=three.active ? [
     showGrid,oracleActive,moving?route.map(p=>`${p.x}:${p.y}`).join(","):"",
   ].join("|") : undefined;
@@ -340,7 +346,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
       <div className="nimo-map-viewport" ref={viewportRef}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} {...pinchHandlers} className="nimo-map-canvas" viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group"
+      <svg ref={canvasRef} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -470,6 +476,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </g>;
         })}
       </svg>
+      <svg className="nimo-map-tile-hover" viewBox={viewBox} aria-hidden="true">
+        <polygon ref={tileHover.outline} points={`0,-${HH-1} ${HW-2},0 0,${HH-1} -${HW-2},0`}
+          fill="#45a4f6" fillOpacity=".18" stroke="#52a7ff" strokeWidth="2"
+          strokeLinejoin="round" vectorEffect="non-scaling-stroke" visibility="hidden"/>
+      </svg>
         {objectCard}
         {inventoryOpen&&inventory&&<div ref={popupRef} className="nimo-inventory-popup" style={popupPosition} role="region" aria-label="Nimo’s bag">
           <button className="nimo-inventory-close" type="button" aria-label="Close inventory" onClick={()=>setInventoryOpen(false)}>×</button>
@@ -492,6 +503,8 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
          <button type="button" onClick={zoomIn} disabled={!canZoomIn} aria-label="Zoom in">+</button>
          <button type="button" onClick={zoomOut} disabled={!canZoomOut} aria-label="Zoom out">−</button>
        </div>
+       <GardenMinimap objects={mapObjects} plots={plots} fruitTrees={fruitTrees} flowers={flowerSprites}
+         marker={discoveryMarker} nimo={miniPosition} shopModel={three.active&&three.status==="ready"}/>
        </div>
        {showMapDiagnostics&&<div className="nimo-map-footer">
         <span><strong>Nimo</strong> · {moving ?
