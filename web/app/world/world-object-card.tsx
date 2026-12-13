@@ -28,7 +28,8 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
   const {id,view}=selection;
   const galleryInk=view==="exhibition"?data.galleryWall?.ink:undefined;
   const galleryStrokes=useMemo(()=>galleryInk?unpackGalleryInk(galleryInk):[],[galleryInk]);
-  const object=objectById(id);
+  const plot=data.garden?.plots.find(plot=>plot.id===id);
+  const object=plot?{id,x:plot.x,y:plot.y,kind:"plot" as const}:objectById(id);
   const detail=data.objects?.find(o=>o.id===id);
   const tree=data.food?.trees.find(t=>t.id===id);
   const panel=useRef<HTMLElement>(null);

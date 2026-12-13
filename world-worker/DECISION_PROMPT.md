@@ -27,6 +27,7 @@ For Luna, the instructions, context and optional visitor block are joined with b
 ```json
 {
   "currentIntention": "Sell the turnips at the general store.",
+  "citableEvidence": { "think": [101], "intention": [] },
   "pendingIntent": null,
   "latestThinking": null,
   "recentExperiences": [
@@ -49,6 +50,10 @@ For Luna, the instructions, context and optional visitor block are joined with b
 Here `action: "TRAVEL_OK"` labels the **previous event**. The **next choice** is a function call to one of the offered tools. In this scene, `sell_item` is a possible call if the tool schema offers the carried crop. A quote is an intermediate result. A confirmed sale is a world outcome.
 
 The one-event limit applies to the rendered history list. Recall, navigation, and evidence selection can still use older events. Some system events can survive the filters, so the sole entry may be diagnostic rather than a completed action. When updating this section, check what Luna would see on both a normal turn and a turn after a failure.
+
+## Cache-friendly evidence
+
+With `EVIDENCE_IDS_IN_CONTEXT = "true"`, eligible citation IDs appear in `citableEvidence.think` and `citableEvidence.intention` instead of the tool schemas on eligible native decision calls. An empty list offers no evidence; completing a goal still requires verified evidence. The Worker checks citations against the exact IDs shown for that request. Keeping schemas stable across evidence changes can improve prefix reuse when the action menu is otherwise unchanged. Set the flag to `"false"` to restore the previous request format.
 
 ## Updating this note
 

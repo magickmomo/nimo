@@ -72,3 +72,22 @@ test("the integrated Worker still rejects invalid, duplicate and unavailable cit
     }
   }
 });
+
+test("cache-friendly citations and a dropped follow-up can coexist on one turn",async t=>{
+  const {tick}=await loadWorldWorker();
+  const {DB,sqlite}=fixture(10);
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    assert.deepEqual(captureContext(JSON.parse(init.body)).citableEvidence,{think:[10],intention:[10]});
+    return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
+      now:{action:"think",purpose:"evaluation",assessment:"The meal is recorded.",nextStep:null,
+        evidenceEventIds:[10],intentDisposition:"keep"},
+      next:[{action:"travel_to_object",target:"tree_004",seed:null}],
+    })}]});
+  });
+  assert.equal((await tick(settings(DB,true),true)).status,"ok");
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='THINK'").get().n,1);
+  const row=sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide' AND status='completed'").get();
+  assert.equal(JSON.parse(row.metadata).sequenceTailDropped,"plan_step_invalid");
+  assert.equal(JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state).actionSequence,undefined);
+  sqlite.close();
+});

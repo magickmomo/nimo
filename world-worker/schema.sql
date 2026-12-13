@@ -252,7 +252,7 @@ CREATE TABLE IF NOT EXISTS garden_plots (
  crop TEXT NOT NULL DEFAULT 'turnip' CHECK(crop IN ('turnip','carrot','tomato'))
 );
 INSERT OR IGNORE INTO garden_plots(id,x,y) VALUES
- ('plot_001',10,10),('plot_002',11,10),('plot_003',12,10);
+ ('plot_001',10,10),('plot_002',11,10),('plot_003',10,11),('plot_004',11,11);
 CREATE TABLE IF NOT EXISTS garden_transactions (
  source_key TEXT PRIMARY KEY,
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
