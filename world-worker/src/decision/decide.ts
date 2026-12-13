@@ -227,6 +227,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
+    // This is the live shared-bag state, not a remembered tool failure. Keep
+    // harvest available so the engine can still explain a blocked attempt.
+    ...(menu.tools.includes("harvest_crop")&&menu.harvestPlotIds?.length&&garden.inventoryUsed>=garden.capacity
+      ?{currentBlockers:{harvest_crop:"Bag full. Free one slot to harvest."}}:{}),
     availableActions:compact?menu.tools:offeredActions,
     capabilityCatalogue:capabilityCatalogue.filter(c=>
       (!c.availableNow||c.action==="sell_item")&&
