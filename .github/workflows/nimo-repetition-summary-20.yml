@@ -79,3 +79,4 @@ jobs:
 # Trigger: run 5 (diagnostic log fix)
 # Trigger: run 6 (mock commitment fix)
 # Trigger: run 7 (tolerate timeouts)
+# Trigger: run 8 (timeout-only tolerance)
