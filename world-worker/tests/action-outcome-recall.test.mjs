@@ -122,3 +122,37 @@ test("real harvest failure and settled sale become memory; an unconfirmed quote 
  assert.equal(JSON.parse(sqlite.prepare("SELECT outcome_json FROM action_outcomes WHERE lookup_key=?")
    .get('["sell_item","amber",""]').outcome_json).changes.find(c=>c.metric==="bagSlotsFree").delta,2);
 });
+
+test("a full-bag harvest prompt can recall a sale before Nimo reaches the shop",async t=>{
+ const {tick}=await loadWorldWorker();
+ const payloads=[];
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.equal(String(url),"https://api.openai.com/v1/responses");
+  payloads.push(JSON.parse(init.body));
+  return Response.json({output:[{type:"function_call",name:"think",arguments:'{"text":"Offline test","intentDisposition":"keep"}'}]});
+ });
+ for(const state of ["baseline","treatment","bag-space"]){
+  const {DB,sqlite}=setup();
+  sqlite.exec(`UPDATE world_position SET x=9,y=10;
+    UPDATE world SET state=json_set(state,'$.currentGoal','Harvest the carrot');
+    UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot' WHERE id='plot_001';
+    INSERT INTO world_food_inventory(fruit) VALUES ('amber'),('amber'),('amber'),('amber'),('amber'),('amber'),('amber'),('amber'),('amber');
+    INSERT INTO consolidated_memories_v2(subject,statement,category,confidence,status,memory_kind) VALUES
+      ('garden:harvest carrot','The carrot plot by the path was observed several times through different growth stages. The soil changed after watering, and the previous crop was ready after Nimo returned from a walk through the garden.', 'experience',0.9,'established','semantic');`);
+  if(state==="bag-space")sqlite.exec("DELETE FROM world_food_inventory WHERE id=(SELECT MAX(id) FROM world_food_inventory)");
+  await rememberActionOutcome(DB,1,{action:"harvest_crop",target:"carrot",result:"blocked",condition:"bag_full"});
+  await rememberActionOutcome(DB,2,{action:"sell_item",target:"amber",result:"applied",changes:[{metric:"bagSlotsFree",delta:2}]});
+  assert.equal((await tick({DB,OPENAI_API_KEY:"mock",COMPACT_CONTEXT:"true",
+    ...(state!=="baseline"?{ACTION_OUTCOME_MEMORY:"true"}:{})},true)).status,"ok");
+ }
+ assert.equal(payloads.length,3);
+ const [baseline,known,space]=payloads.map(p=>JSON.parse(p.input.split("\n\n",3)[1]));
+ assert.equal(baseline.observedActionHistory,undefined);
+ assert.equal(known.availableActions.some(a=>a.name==="sell_item"),false);
+ assert.match(known.observedActionHistory[0],/carrot with a full bag/);
+ assert.match(known.observedActionHistory[1],/Selling amber fruit at the shop freed bag space/);
+ assert.deepEqual(known.availableActions,baseline.availableActions);
+ assert.deepEqual(payloads[0].tools,payloads[1].tools);
+ assert.ok(payloads[1].input.length<payloads[0].input.length);
+ assert.equal(space.observedActionHistory,undefined);
+});
