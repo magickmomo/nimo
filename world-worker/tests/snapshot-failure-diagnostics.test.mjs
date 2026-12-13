@@ -70,6 +70,23 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
     encoding:"utf8",
   });
 
+  // The snapshot preflight must not need to invent an allowed action, nor make
+  // a network call. It only needs to build the real request in both arms.
+  for (const mode of ["false","true"]) {
+    const noFetch='globalThis.fetch=()=>{throw Error("Network is forbidden in preflight")};';
+    const probe=spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(noFetch)}`,
+      runner,snapshot,output,"--preflight"],{
+      env:{...process.env,OPENAI_API_KEY:"",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
+        INTEGRATED_ACTION_QUEUE:"true",REPETITION_SUMMARY:mode},
+      encoding:"utf8",
+    });
+    assert.equal(probe.status,0,probe.stdout+probe.stderr);
+    const result=JSON.parse(readFileSync(output,"utf8"));
+    assert.equal(result.requestPreflight,true);
+    assert.deepEqual(result.calls,[]);
+    assert.deepEqual(result.decisions,[]);
+  }
+
   const recovered=exercise(mock+`
     const reject=globalThis.fetch;
     let first=true;

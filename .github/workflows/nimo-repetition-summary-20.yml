@@ -35,7 +35,7 @@ jobs:
           npm run typecheck --prefix world-worker
           npm test --prefix world-worker
       - name: Build a synthetic snapshot for unpaid runs
-        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')) }}
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify repetition snapshot without model calls')) }}
         run: |
           node --input-type=module -e '
             import { isolatedWorld } from "./world-worker/scripts/isolated-world.mjs";
@@ -46,7 +46,7 @@ jobs:
           python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' \
             "$RUNNER_TEMP/nimo-fixture.sqlite" > "$RUNNER_TEMP/nimo-snapshot.sql"
       - name: Export the live world read-only (once, shared by both arms)
-        if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify repetition snapshot without model calls')
         working-directory: world-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -56,9 +56,11 @@ jobs:
           npx wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/nimo-snapshot.sql" > "$RUNNER_TEMP/nimo-export.log" 2>&1 ||
             { echo "::error::Read-only D1 export failed"; exit 1; }
           test -s "$RUNNER_TEMP/nimo-snapshot.sql"
-      - name: Verify the snapshot can execute a mocked decision
+      - name: Verify both arms build their decision request without model calls
         run: |
-          node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-offline.json" --offline
+          for mode in false true; do
+            REPETITION_SUMMARY="$mode" node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-offline.json" --preflight
+          done
       - name: Arm A baseline, 20 attempts (summary off)
         if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
         env:

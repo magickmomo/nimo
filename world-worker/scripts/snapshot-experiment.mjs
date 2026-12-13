@@ -41,7 +41,7 @@ export function importSnapshot(sql){
   return sqlite;
 }
 
-async function run({snapshot,output,offline,capturedAt,privateOutput}){
+async function run({snapshot,output,offline,preflight,capturedAt,privateOutput}){
   const log=console.log.bind(console);
   const originalFetch=globalThis.fetch;
   const key=process.env.OPENAI_API_KEY;
@@ -81,6 +81,7 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
   const decisionFailures=[];
   const tolerateRejections=process.env.SNAPSHOT_TOLERATE_REJECTIONS==="true";
   let finished=false;
+  let requestPreflight=false;
   const env={DB,OPENAI_API_KEY:offline?"offline-placeholder":key,OPENAI_MODEL:"gpt-6-luna",
     MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS,
     // Match the live flag set in wrangler.toml; arms differ only in
@@ -161,6 +162,13 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
       }
     }
     if(mainDecision && privateOutput)privateTrace.push({kind:"decision-request",ordinal:primary,request});
+    if(preflight && mainDecision){
+      // Test the real snapshot up to request construction. Do not fabricate
+      // an action: the live menu may only offer context-dependent choices.
+      if(!Array.isArray(request.tools)||!request.tools.length)throw Error("No offered tools in preflight");
+      requestPreflight=true;
+      return Response.json({status:"completed",output:[]});
+    }
     if(offline){
       if(!mainDecision)return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
       const thinkArgs=env.STRUCTURED_THINKING==="true"
@@ -233,6 +241,10 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
       if(result.status==="model_error"){
         const trace=getDecisionTrace.get(previousTraceId);
         const reason=traceFailureCode(trace);
+        if(preflight&&requestPreflight&&primary===1&&reason==="missing_tool_call"){
+          log("Snapshot preflight passed: decision request built with no external call.");
+          break;
+        }
         const call=calls.findLast(c=>c.endpoint==="/v1/responses"&&c.model===env.OPENAI_MODEL&&c.decisionOrdinal===primary);
         const providerStatus=call?.status??null;
         failedDecision={ordinal:primary,traceId:trace?.id??null,reason,providerStatus};
@@ -250,6 +262,9 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
     }
     while((await advanceJourney(DB)).status==="travelling")await setTimeout(750);
     if(primary<target)throw Error("Decision budget mismatch");
+    if(preflight && (!requestPreflight || attempts[0]!=="model_error" || decisionFailures.length)) {
+      throw Error("Snapshot did not reach the expected preflight boundary");
+    }
     finished=true;
   } finally {
     const travels=sqlite.prepare(`SELECT action, count(*) AS count FROM events
@@ -260,7 +275,7 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
         const m=content.match(/arrived at \((\d+), (\d+)\) after (\d+) steps/);
         return {eventId:id,arrival:m?{x:Number(m[1]),y:Number(m[2]),steps:Number(m[3])}:null};
       });
-    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
+    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,requestPreflight:preflight&&finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
       finalPosition:getPosition(),finalNeeds:{fullness:100*(1-final.emotions.hunger),curiosity:final.emotions.curiosity},
       finishedAt:new Date().toISOString()},null,2));
     if(privateOutput)writeFileSync(privateOutput,JSON.stringify(privateTrace),{mode:0o600});
@@ -269,12 +284,13 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
 
 if(process.argv[1]?.endsWith("/snapshot-experiment.mjs")){
   const [snapshot,output,third,fourth]=process.argv.slice(2);
-  // Capture timestamp is optional; --offline may sit in its position.
-  const capturedAt=third&&third!=="--offline"?third:new Date().toISOString();
-  const flag=third==="--offline"?third:fourth;
+  // Capture timestamp is optional; an offline mode may sit in its position.
+  const offlineFlags=["--offline","--preflight"];
+  const flag=offlineFlags.includes(third)?third:fourth;
+  const capturedAt=third&&!offlineFlags.includes(third)?third:new Date().toISOString();
   try {
     if(!snapshot||!output)throw Error("Provide a snapshot and output path");
-    await run({snapshot,output,capturedAt,offline:flag==="--offline",privateOutput:flag==="--offline"?undefined:flag});
+    await run({snapshot,output,capturedAt,offline:offlineFlags.includes(flag),preflight:flag==="--preflight",privateOutput:offlineFlags.includes(flag)?undefined:flag});
   } catch {
     // Driver failures can carry raw model output or private data in errors.
     process.stdout.write("Snapshot experiment halted. Check the current workflow step and the redacted artifact.\n");
