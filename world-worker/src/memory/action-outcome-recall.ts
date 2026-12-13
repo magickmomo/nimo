@@ -100,6 +100,7 @@ function describe({ outcome: o, effects, observations }: Evidence, metricsOnly =
 export async function actionOutcomeFacts(
   db: D1Database,
   { options, needs, goal, carried = [], locations = [], focus }: Query,
+  complete = false,
 ): Promise<string[]> {
   const candidates = new Set<string>();
   for (const option of options) {
@@ -133,13 +134,19 @@ export async function actionOutcomeFacts(
       ranked.push({ id, rank, fact: describe({ ...entry, effects }, true) });
     } else ranked.push({ id, rank, fact: describe(entry) });
   }
+  // Keep selection and the 384-byte ranking budget identical across arms.
+  // Expand only the selected observations in the isolated complete-effects trial.
+  const selected: string[] = [];
   const facts: string[] = [];
-  for (const { fact } of ranked.sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id))) {
+  for (const { id, fact } of ranked.sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id))) {
     const bytes = new TextEncoder().encode(
       JSON.stringify({ observedActionHistory: [...facts, fact] }),
     ).length;
-    if (bytes <= 384) facts.push(fact);
+    if (bytes <= 384) {
+      facts.push(fact);
+      selected.push(id);
+    }
     if (facts.length === 4) break;
   }
-  return facts;
+  return complete && focus ? selected.map(id => describe(evidence.get(id)!)) : facts;
 }

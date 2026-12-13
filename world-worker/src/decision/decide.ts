@@ -94,8 +94,9 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
   // Matched arms share the unrestricted menu, including previously harmful foods.
   // An explicit production scope takes precedence over the legacy experiment flag.
+  const completeEffects=env.ACTION_OUTCOME_MEMORY==="resources-complete";
   const evidenceTrial=env.ACTION_OUTCOME_RECALL===undefined&&
-    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control"||env.ACTION_OUTCOME_MEMORY==="resources");
+    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control"||env.ACTION_OUTCOME_MEMORY==="resources"||completeEffects);
   const mealsOnly=env.ACTION_OUTCOME_RECALL==="meals";
   const needMenu=!mealsOnly&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
@@ -178,9 +179,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     try{
       const query=actionEvidenceQuery({
         menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
-        resourcesOnly:evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="resources",
+        resourcesOnly:evidenceTrial&&(env.ACTION_OUTCOME_MEMORY==="resources"||completeEffects),
       });
-      actionHistory=await actionOutcomeFacts(env.DB,query);
+      actionHistory=await actionOutcomeFacts(env.DB,query,evidenceTrial&&completeEffects);
       if(query.focus&&actionHistory.length)currentResource={[query.focus.metric]:query.focus.value};
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
