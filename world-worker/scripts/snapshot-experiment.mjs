@@ -45,6 +45,8 @@ export function importSnapshot(sql){
 async function run({snapshot,output,offline,preflight,capturedAt,privateOutput}){
   const log=console.log.bind(console);
   const stallScreen=process.env.SNAPSHOT_STALL_SCREEN==="true";
+  const queueCheck=process.env.SNAPSHOT_VERIFY_QUEUE==="true";
+  const scenario=process.env.SNAPSHOT_SCENARIO??"journal";
   const originalFetch=globalThis.fetch;
   const key=process.env.OPENAI_API_KEY;
   if(!offline && !key)throw Error("Missing OpenAI API key");
@@ -75,6 +77,15 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
   let firstContext=null;
   const stallProgress=[], promptSizes=[];
   let guardFailure=null;
+  let spendNano=0;
+  const armLimitNano=queueCheck?(Number(process.env.DECISIONS)===20?13_000_000:28_000_000):null;
+  const generationBill=(usage,reserved)=>{
+    if(!Number.isSafeInteger(usage?.input_tokens)||!Number.isSafeInteger(usage?.output_tokens))return reserved;
+    const info=usage.input_tokens_details??{};
+    const cacheRead=info.cached_tokens??0, writes=info.cache_write_tokens??0;
+    const w12=info.cache_write_tokens_details?.ttl_12h_tokens??0;
+    return Math.round((usage.input_tokens-cacheRead-writes)*100+cacheRead*10+(writes-w12)*125+w12*250+usage.output_tokens*500);
+  };
   const thoughts=[],thoughtExposure=[],intentions=[];
   const getMemory=sqlite.prepare("SELECT id,subject,statement,memory_kind,confidence,status,updated_at FROM consolidated_memories_v2 WHERE subject=?");
   const getDecisionTrace=sqlite.prepare("SELECT id,status,result,metadata FROM action_trace WHERE id>? AND kind='decide' ORDER BY id DESC LIMIT 1");
@@ -157,7 +168,9 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
     const mainDecision=pathname==="/v1/responses"&&request.model===env.OPENAI_MODEL;
     if(mainDecision && ++primary>target)throw Error("Decision budget exceeded");
     if(mainDecision){
-      if(stallScreen&&(!Array.isArray(request.tools)||request.tools.some(t=>["decide_turn","plan_actions"].includes(t.name)))){
+      const queueOffered=Array.isArray(request.tools)&&request.tools.some(t=>["decide_turn","plan_actions"].includes(t.name));
+      if(queueCheck&&primary===1&&!request.tools?.some(t=>t.name==="decide_turn"))throw Error("Integrated queue missing in preflight");
+      if(stallScreen&&!queueCheck&&(!Array.isArray(request.tools)||queueOffered)){
         throw Error("The 50-attempt stall screen requires single-action tools");
       }
       primaryResponse=null;
@@ -166,11 +179,15 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
       if(primary===1)firstContext={needsPercent:context.needsPercent,position:context.perception.position,hasIntention:Boolean(context.currentIntention)};
       if(stallScreen&&primary===1){
         const expected=env.REPETITION_SUMMARY==="true";
+        const firstCounts=context.repetition?.activityCounts;
+        const expectedCounts=scenario==="journal"?firstCounts?.writing===12:
+          scenario==="alternating"?firstCounts?.reflecting===6&&firstCounts?.exploring===6:
+          scenario==="healthy-sketch"?firstCounts?.drawing===1&&context.sketchbook?.active?.id===1:false;
         if(context.recentExperiences?.length!==1||
-           (expected?(context.repetition?.activityCounts?.writing!==12):("repetition" in context))){
+           (expected?!expectedCounts:("repetition" in context))){
           throw Error("Unexpected stalled fixture or arm context");
         }
-        firstContext.historyCheck={rawEvents:1,queueEnabled:false,summaryEnabled:expected,recentWriting:expected?12:null};
+        firstContext.historyCheck={rawEvents:1,queueEnabled:queueOffered,summaryEnabled:expected,scenario};
       }
       if(primary===1 && initial.journey==="idle" && initial.storedFullness!==null && Math.abs(initial.storedFullness-context.needsPercent.fullness)>1){
         throw Error("First decision did not preserve stored fullness");
@@ -227,6 +244,7 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
         tool.name==="reply"?{text:"Offline smoke test.",replyIntent:null,intentDisposition:"keep"}
            :thinkArgs)}]});
     }
+    let reserved=0;
     if(stallScreen){
       if(!mainDecision)throw Error("Auxiliary generation is disabled for the stall screen");
       try{
@@ -238,19 +256,24 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
           if(!response.ok)throw Error("Input token count failed (HTTP "+response.status+")");
           return (await response.json()).input_tokens;
         });
+        // Bound each arm before sending. Reserve full output plus worst case 30m cache writes.
+        reserved=fitted.tokens*125+request.max_output_tokens*500;
+        if(armLimitNano!==null&&spendNano+reserved>armLimitNano)throw Error("Experiment spend cap would be exceeded");
         promptSizes.push({ordinal:primary,...{tokens:fitted.tokens,trimmed:fitted.trimmed}});
         request=fitted.request;
         init={...init,body:JSON.stringify(request)};
       }catch(error){
         const safe=String(error?.message??"");
-        guardFailure=/^Input token count failed \(HTTP \d{3}\)$/.test(safe)||safe==="Decision input remains above 6000 after compacting"
+        guardFailure=/^Input token count failed \(HTTP \d{3}\)$/.test(safe)||safe==="Decision input remains above 6000 after compacting"||safe==="Experiment spend cap would be exceeded"
           ? safe : "Input token count unavailable";
         log(`Stopped before generation: ${guardFailure}`);
         throw Error(guardFailure);
       }
     }
+    if(armLimitNano!==null&&mainDecision)spendNano+=reserved;
     const response=await originalFetch(url,init);
     const body=await response.clone().json().catch(()=>null);
+    if(armLimitNano!==null&&mainDecision)spendNano+=generationBill(body?.usage,reserved)-reserved;
     if(mainDecision && privateOutput){
       // Keep function arguments as received, including invalid JSON. Avoid
       // copying unrelated response items such as reasoning or assistant text.
@@ -329,7 +352,8 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
         const m=content.match(/arrived at \((\d+), (\d+)\) after (\d+) steps/);
         return {eventId:id,arrival:m?{x:Number(m[1]),y:Number(m[2]),steps:Number(m[3])}:null};
       });
-    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,stallScreen,stallProgress,promptSizes,guardFailure,requestPreflight:preflight&&finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
+    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,stallScreen,stallProgress,promptSizes,guardFailure,scenario,estimatedCostUsd:armLimitNano===null?undefined:spendNano/1e9,
+      fixtureSketchStatus:scenario==="healthy-sketch"?sqlite.prepare("SELECT status FROM nimo_sketches WHERE id=1").get()?.status??null:undefined,requestPreflight:preflight&&finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
       finalPosition:getPosition(),finalNeeds:{fullness:100*(1-final.emotions.hunger),curiosity:final.emotions.curiosity},
       finishedAt:new Date().toISOString()},null,2));
     if(privateOutput)writeFileSync(privateOutput,JSON.stringify(privateTrace),{mode:0o600});

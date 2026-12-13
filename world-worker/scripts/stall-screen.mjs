@@ -1,17 +1,33 @@
 // Experiment only. A synthetic reconstruction of the journal loop observed
 // on 12 December (decision audit trace 19164), not a historical world export.
 import {isolatedWorld} from "./isolated-world.mjs";
-export function writeStallFixture(path,now=Date.now()){
+export function writeStallFixture(path,now=Date.now(),scenario="journal"){
   const {sqlite}=isolatedWorld();
   try{
     sqlite.exec(`UPDATE world_position SET x=7,y=7;
       UPDATE world SET state=json_set(state,'$.emotions.hunger',0.24,'$.emotions.curiosity',1,'$.currentGoal',NULL,'$.tickCount',12)`);
     sqlite.exec("INSERT INTO nimo_sketchbook(id,purchase_key,owned_at) VALUES(1,'stall-fixture','2026-12-12')");
-    const insert=sqlite.prepare("INSERT INTO events(created_at,kind,content,action) VALUES(?,'thought',?,'WRITE_JOURNAL')");
+    const insert=sqlite.prepare("INSERT INTO events(created_at,kind,content,action) VALUES(?,?,?,?)");
     const notes=["The garden remains quiet. The clearing looks much as it did before.",
       "The same quiet clearing is here. Nothing in the scene seems different.",
       "The familiar clearing is still quiet. The view is much the same."];
-    for(let i=0;i<12;i++)insert.run(new Date(now-(12-i)*180000).toISOString(),notes[i%notes.length]);
+    const at=i=>new Date(now-(12-i)*180000).toISOString();
+    if(scenario==="journal"){
+      for(let i=0;i<12;i++)insert.run(at(i),"thought",notes[i%notes.length],"WRITE_JOURNAL");
+    }else if(scenario==="alternating"){
+      for(let i=0;i<12;i++){
+        if(i%2===0)insert.run(at(i),"thought","The same paths are familiar. I could look around once more.","THINK");
+        else insert.run(at(i),"tool",`Travel arrived at (${i%4===1?8:9}, 8) after 1 steps.`,"TRAVEL_OK");
+      }
+    }else if(scenario==="healthy-sketch"){
+      const strokes=[[20,125,220,125],[65,125,78,95],[78,95,85,68],[145,126,146,80],[146,80,174,68],[80,90,55,78]]
+        .map(([x,y,x2,y2])=>({points:[{x,y},{x:x2,y:y2}],color:"#547454",width:3}));
+      sqlite.prepare("INSERT INTO nimo_sketches(id,title,intention,status,strokes_json,stroke_count) VALUES(1,?,?,'drawing',?,?)")
+        .run("Two stems at the garden edge","Finish both leaf shapes and add a small accent; keep the background open.",JSON.stringify(strokes),strokes.length);
+      insert.run(at(9),"tool","Started sketch #1: Two stems at the garden edge.","SKETCH_STARTED");
+      insert.run(at(10),"tool","Saved three strokes to sketch #1.","SKETCH_DRAWN");
+      insert.run(at(11),"tool","Saved three more strokes to sketch #1.","SKETCH_DRAWN");
+    }else throw Error("Unknown fixture");
     sqlite.prepare("VACUUM INTO ?").run(path);
   } finally {sqlite.close();}
 }

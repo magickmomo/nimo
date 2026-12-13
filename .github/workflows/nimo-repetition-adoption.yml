@@ -1,0 +1,106 @@
+name: Nimo repetition summary adoption check
+on:
+  push:
+    branches: [experiment/nimo-repetition-summary]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-repetition-adoption
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+          npm test --prefix world-worker
+      - name: Verify both prompts in all scenarios, with no model calls
+        env:
+          SNAPSHOT_STALL_SCREEN: 'true'
+          SNAPSHOT_VERIFY_QUEUE: 'true'
+          STRUCTURED_THINKING: 'true'
+          INTENTION_PROGRESS: 'true'
+        run: |
+          for scenario in journal alternating healthy-sketch; do
+            rm -f "$RUNNER_TEMP/fixture.sqlite"
+            node --input-type=module -e 'import {writeStallFixture} from "./world-worker/scripts/stall-screen.mjs"; writeStallFixture(process.argv[1],Date.now(),process.argv[2]);' "$RUNNER_TEMP/fixture.sqlite" "$scenario"
+            python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' "$RUNNER_TEMP/fixture.sqlite" > "$RUNNER_TEMP/fixture.sql"
+            for mode in false true; do
+              SNAPSHOT_SCENARIO="$scenario" REPETITION_SUMMARY="$mode" node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/fixture.sql" "$RUNNER_TEMP/preflight.json" --preflight
+            done
+          done
+  compare:
+    if: github.event.head_commit.message == 'Run paid Nimo repetition adoption checks'
+    needs: verify
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {scenario: journal, trial: 1, turns: 50, order: 'baseline treatment'}
+          - {scenario: journal, trial: 2, turns: 50, order: 'treatment baseline'}
+          - {scenario: alternating, trial: 1, turns: 50, order: 'baseline treatment'}
+          - {scenario: alternating, trial: 2, turns: 50, order: 'treatment baseline'}
+          - {scenario: healthy-sketch, trial: 1, turns: 20, order: 'baseline treatment'}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: world-004
+    env:
+      DECISIONS: '${{ matrix.turns }}'
+      STRUCTURED_THINKING: 'true'
+      INTENTION_PROGRESS: 'true'
+      ACTION_SEQUENCES: 'true'
+      INTEGRATED_ACTION_QUEUE: 'true'
+      SNAPSHOT_STALL_SCREEN: 'true'
+      SNAPSHOT_VERIFY_QUEUE: 'true'
+      SNAPSHOT_TOLERATE_REJECTIONS: 'true'
+      SNAPSHOT_SCENARIO: '${{ matrix.scenario }}'
+      ARM_ORDER: '${{ matrix.order }}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Create a matched starting state for both arms
+        run: |
+          node --input-type=module -e 'import {writeStallFixture} from "./world-worker/scripts/stall-screen.mjs"; writeStallFixture(process.argv[1],Date.now(),process.env.SNAPSHOT_SCENARIO);' "$RUNNER_TEMP/fixture.sqlite"
+          python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' "$RUNNER_TEMP/fixture.sqlite" > "$RUNNER_TEMP/fixture.sql"
+      - name: Compare Luna with and without the summary
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          status=0
+          for arm in $ARM_ORDER; do
+            mode=false; if [[ "$arm" == treatment ]]; then mode=true; fi
+            echo "::group::$arm"
+            REPETITION_SUMMARY="$mode" node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/fixture.sql" "$RUNNER_TEMP/nimo-$arm-results.json" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+      - name: Summarize matched results
+        if: always()
+        run: |
+          set -o pipefail
+          if [[ -s "$RUNNER_TEMP/nimo-baseline-results.json" && -s "$RUNNER_TEMP/nimo-treatment-results.json" ]]; then
+            node world-worker/scripts/analyse-results.mjs "$RUNNER_TEMP/nimo-baseline-results.json" "$RUNNER_TEMP/nimo-treatment-results.json" | tee "$RUNNER_TEMP/nimo-comparison.txt"
+          fi
+      - name: Upload redacted pair results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repetition-adoption-${{ matrix.scenario }}-${{ matrix.trial }}
+          path: |
+            ${{ runner.temp }}/nimo-baseline-results.json
+            ${{ runner.temp }}/nimo-treatment-results.json
+            ${{ runner.temp }}/nimo-comparison.txt
