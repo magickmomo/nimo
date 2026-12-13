@@ -1,0 +1,30 @@
+name: Nimo counterbalanced choices
+on:
+  push:
+    branches: [experiment/interest-dec13]
+    paths: ['.github/workflows/interest-order-dec13.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2
+      - run: node world-worker/scripts/interest-order-dec13.mjs
+      - run: node world-worker/scripts/interest-order-dec13.mjs run
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('study-output/*') != ''
+        with:
+          name: counterbalanced-results
+          path: study-output
