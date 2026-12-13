@@ -16,11 +16,17 @@ let cost = 0,
   stage = "start",
   pending = 0;
 const tokenizer = getEncoding("o200k_base");
-const branch = "refs/heads/experiment/phase3-planning-267";
+// https://developers.openai.com/api/docs/models/gpt-6.2-sol
+const sol = process.argv[3] === "sol";
+const shoppingOnly = sol && process.argv[4] === "shopping";
+const model = sol ? "gpt-6.2-sol" : "gpt-6-luna";
+const branch = sol ? "refs/heads/experiment/phase3-sol-267" : "refs/heads/experiment/phase3-planning-267";
+const [inputPrice, outputPrice] = sol ? [2, 10] : [0.1, 0.5];
+const chargeFor = (i, o) => Math.ceil((i * inputPrice + o * outputPrice) * 1.25);
 const dir = mkdtempSync(join(tmpdir(), "action-evidence-"));
 const worker = await loadWorldWorker();
 const { tick } = worker;
-const flags = { OPENAI_MODEL: "gpt-6-luna", OPENAI_API_KEY: "unused", COMPACT_CONTEXT: "true" };
+const flags = { OPENAI_MODEL: model, OPENAI_API_KEY: "unused", COMPACT_CONTEXT: "true" };
 const trial = {
   ...flags,
   STRUCTURED_THINKING: "true",
@@ -207,14 +213,15 @@ function prepareRequest(req, arm, first, row, step) {
   }
 }
 async function request(req) {
-  assert.equal(req.model, "gpt-6-luna");
+  assert.equal(req.model, model);
+  assert.equal(req.reasoning.effort, "low");
   assert.equal(req.tools.length, 1);
   assert.equal(req.tools[0].name, "decide_turn");
   req.store = false;
   const body = JSON.stringify(req);
   const estimate = tokenizer.encode(req.input).length + tokenizer.encode(JSON.stringify(req.tools)).length;
   assert.ok(estimate <= 5750, "token limit");
-  const reserve = Math.ceil(((Buffer.byteLength(body) + 4096) * 0.1 + req.max_output_tokens * 0.5) * 1.25);
+  const reserve = chargeFor(Buffer.byteLength(body) + 4096, req.max_output_tokens);
   assert.equal(req.max_output_tokens, 2200);
   if (count >= 450 || cost + reserve > ceiling) throw Error("cap");
   pending = reserve;
@@ -230,7 +237,7 @@ async function request(req) {
   const data = await response.json();
   const { input_tokens: i, output_tokens: o } = data.usage;
   assert.ok(Number.isSafeInteger(i) && i > 0 && Number.isSafeInteger(o) && o >= 0);
-  const charge = Math.ceil((i * 0.1 + o * 0.5) * 1.25);
+  const charge = chargeFor(i, o);
   cost += charge;
   pending = 0;
   maxInput = Math.max(maxInput, i);
@@ -238,7 +245,7 @@ async function request(req) {
   return Response.json(data);
 }
 
-async function run(source, block, arm, probe = false) {
+async function run(source, block, arm, probe = false, selectedModel = model) {
   const path = join(dir, "state.sqlite");
   await backup(source, path);
   const db = new DatabaseSync(path),
@@ -283,7 +290,10 @@ async function run(source, block, arm, probe = false) {
         }
       };
       const mode = full(arm) ? "resources-complete" : "resources";
-      const result = await tick({ ...trial, ...logging, DB, ACTION_OUTCOME_MEMORY: mode }, true);
+      const result = await tick(
+        { ...trial, ...logging, DB, OPENAI_MODEL: selectedModel, ACTION_OUTCOME_MEMORY: mode },
+        true,
+      );
       if (failure) throw failure;
       if (!paid || probe) assert.equal(result.status, "ok");
       if (probe) {
@@ -363,7 +373,7 @@ try {
     assert.equal(process.env.GITHUB_REF, branch);
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, "1");
     assert.ok(process.env.OPENAI_API_KEY);
-    assert.ok([100000, 200000].includes(ceiling));
+    assert.ok((shoppingOnly ? [800000] : sol ? [1250000, 5000000] : [100000, 200000]).includes(ceiling));
   }
 
   const sources = {};
@@ -375,6 +385,14 @@ try {
     for (const arm of arms) {
       stage = "profile-" + scenario + arm;
       const profile = await run(source, 0, arm, true);
+      if (sol) {
+        // Use the identical cloned state and mock response, without a second paid call.
+        const luna = await run(source, 0, arm, true, "gpt-6-luna");
+        assert.equal(luna.shared.model, "gpt-6-luna");
+        assert.equal(profile.shared.model, model);
+        luna.shared.model = model;
+        assert.deepEqual(profile, luna);
+      }
       profiles[scenario + arm] = profile;
       assert.deepEqual(profile.shared, profiles[scenario + "base"].shared);
       print("PLANNING_PROFILE", scenario, arm, profile.n, JSON.stringify(profile.facts));
@@ -385,12 +403,23 @@ try {
     const ids = (a) => facts(a).map((f) => f.split(":")[0]);
     assert.deepEqual(ids("base"), ids("complete"));
   }
-  const blocks = paid ? (ceiling === 200000 ? 4 : 2) : 1;
+  const blocks = shoppingOnly
+    ? 4
+    : !paid
+      ? 1
+      : sol
+        ? ceiling === 5000000
+          ? 4
+          : 1
+        : ceiling === 200000
+          ? 4
+          : 2;
   for (let block = 0; block < blocks; block++) {
     for (let j = 0; j < scenarios.length; j++) {
       configure(scenarios[(j + block) % scenarios.length]);
       for (let i = 0; i < arms.length; i++) {
         const arm = arms[(i + j + block) % arms.length];
+        if (shoppingOnly && (!coins() || arm !== "base")) continue;
         stage = scenario + "-" + block + "-" + arm;
         await run(sources[scenario], block, arm);
       }
@@ -409,6 +438,6 @@ try {
   rmSync(dir, { recursive: true, force: true });
   print(
     "PLANNING_TOTAL",
-    JSON.stringify({ paid, count, cost, pending, maxInput, completed: results.length }),
+    JSON.stringify({ paid, model, count, cost, pending, maxInput, completed: results.length }),
   );
 }
