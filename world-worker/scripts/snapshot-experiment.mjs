@@ -141,12 +141,38 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
     if(mainDecision && privateOutput)privateTrace.push({kind:"decision-request",ordinal:primary,request});
     if(offline){
       if(!mainDecision)return Response.json({choices:[{message:{content:'{"reviewSummary":"","memories":[]}'}}]});
+      const thinkArgs=env.STRUCTURED_THINKING==="true"
+        ?{purpose:"reflection",assessment:"Offline smoke test.",nextStep:null,evidenceEventIds:[],intentDisposition:"keep"}
+        :{text:"Offline smoke test.",intentDisposition:"keep"};
+      const queue=request.tools.find(t=>t.name==="decide_turn");
+      if(queue){
+        // Integrated queue wraps every action in one tool; pick the think
+        // variant (or the simplest offered action) as the immediate step.
+        const variants=queue.parameters.properties.now.anyOf;
+        const variant=variants.find(v=>v.properties.action.enum.includes("think"))
+          ??variants.find(v=>v.properties.action.enum.includes("reply"))
+          ??variants[0];
+        const action=variant.properties.action.enum[0];
+        const fill=(key,prop)=>{
+          if(key==="action")return action;
+          if(action==="think"&&key in thinkArgs)return thinkArgs[key];
+          if(prop.enum)return prop.enum.includes("keep")?"keep":prop.enum[0];
+          const types=[].concat(prop.type??[]);
+          if(types.includes("null"))return null;
+          if(types.includes("array"))return [];
+          if(types.includes("number")||types.includes("integer"))return 0;
+          if(types.includes("boolean"))return false;
+          return "Offline smoke test.";
+        };
+        const now=Object.fromEntries(Object.entries(variant.properties)
+          .map(([key,prop])=>[key,fill(key,prop)]));
+        return Response.json({output:[{type:"function_call",name:"decide_turn",
+          arguments:JSON.stringify({now,next:[]})}]});
+      }
       const tool=request.tools.find(t=>t.name==="reply")??request.tools.find(t=>t.name==="think");
       return Response.json({output:[{type:"function_call",name:tool.name,arguments:JSON.stringify(
         tool.name==="reply"?{text:"Offline smoke test.",replyIntent:null,intentDisposition:"keep"}
-           :env.STRUCTURED_THINKING==="true"
-            ?{purpose:"reflection",assessment:"Offline smoke test.",nextStep:null,evidenceEventIds:[],intentDisposition:"keep"}
-            :{text:"Offline smoke test.",intentDisposition:"keep"})}]});
+           :thinkArgs)}]});
     }
     const response=await originalFetch(url,init);
     const body=await response.clone().json().catch(()=>null);
