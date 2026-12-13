@@ -345,11 +345,12 @@ export async function tick(env: Env, experiment = false) {
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
     const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
     invitedDay=invitation;
+    const queueDiagnostic=d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{};
     const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -397,7 +398,7 @@ export async function tick(env: Env, experiment = false) {
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {

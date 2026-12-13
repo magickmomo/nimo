@@ -3,14 +3,14 @@ import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
-import {integratedQueueTail,integratedQueueTool,queueDecisionGuidance,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
+import {integratedQueueTail,integratedQueueTool,type QueueTailSelection,queueDecisionGuidance,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
 import {sketchDecisionFailure,sketchRejectionContext} from "./sketch-rejection";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
-import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
+import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
 import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
@@ -69,7 +69,7 @@ type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;sequenceTail?:DecisionTool[]};
+export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate};
 
 export async function decide(env: DecisionEnv, {
   state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
@@ -382,10 +382,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
-    const sequenceTail=integratedSelection?integratedQueueTail(decision,integratedSelection.next):[];
-    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,monologue:decision.toolCall.name,activity:decision.toolCall.name,
+    const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
+    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
-    return {...decision,...(sequenceTail.length?{sequenceTail}:{}),...(structuredThought ? {structuredThought} : {}),
+    return {...decision,...queue,...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
     if(error instanceof DecisionFailure)throw error;
