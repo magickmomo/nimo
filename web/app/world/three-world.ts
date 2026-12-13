@@ -4,7 +4,7 @@ import {
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {DEFAULT_SUN_ELEVATION,makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
-import {illustrateGardenProp,makeGardenToneRamp} from "./three-illustrated-style";
+import {illustrateGardenProp,makeGardenToneRamp,setGardenPropHovered} from "./three-illustrated-style";
 import {makeFruitTree} from "./three-tree";
 import {TERMINAL_ID} from "../../../shared/world-model/terminal";
 import {makeGardenWell,makeGardenBench,makeGardenTerminal} from "./three-garden-props";
@@ -149,6 +149,21 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     canvas.dataset.shopModel="model";
     sync();
   }).catch(()=>{if(!stopped&&!failed)canvas.dataset.shopModel="fallback";});
+
+  let hovered:Group|undefined,hoveredId:string|null=null;
+  function hoverObject(id:string|null){
+    hoveredId=id;
+    const candidate=id?(id===SHOP_ID?shop:
+      furnishings.get(id)?.object??trees.get(id)?.model.object??planting.get(id)?.model.object):undefined;
+    const target=candidate?.visible?candidate:undefined;
+    if(target===hovered)return Boolean(hovered);
+    if(hovered)setGardenPropHovered(hovered,false);
+    hovered=target&&setGardenPropHovered(target,true)?target:undefined;
+    if(hovered&&id)canvas.dataset.hoveredProp=id;
+    else delete canvas.dataset.hoveredProp;
+    queueDraw();
+    return Boolean(hovered);
+  }
 
   let nimo:Awaited<ReturnType<typeof loadThreeNimo>>;
   canvas.dataset.nimoModel="sprite";
@@ -409,6 +424,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         scene.remove(asset.object);
         entities.delete(id);
       }
+      if(hoveredId)hoverObject(hoveredId);
       queueDraw();
     } catch { fail(); }
   }
@@ -417,7 +433,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   resize.observe(svg);
   sync();
   return {
-    sync,
+    sync,hoverObject,
     dispose(){
       stopped=true;
       cancelAnimationFrame(raf);
