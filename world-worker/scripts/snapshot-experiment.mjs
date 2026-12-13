@@ -145,7 +145,9 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
     const {decisionKey,action,tool,eventId,failed,fullness,curiosity}=data;
     const row={decisionKey,at:data.at,traceId:getDecisionTrace.get(traceMax)?.id,action,tool,eventId,failed,fullness,curiosity,
       hasIntention:Boolean(data.intention),intentionChanged:data.intention!==data.goal,
-      outcomeKind:data.experience?.type??null};
+      outcomeKind:data.experience?.type??null,
+      ...(["plan_step_invalid","plan_length_invalid"].includes(data.sequenceTailDropped)
+        ?{sequenceTailDropped:data.sequenceTailDropped}:{})};
     if(tool==="travel_to"){
       row.attempted={x:data.arguments.x,y:data.arguments.y};
       row.from=getPosition();
