@@ -34,7 +34,11 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
   const runner=fileURLToPath(new URL("../scripts/snapshot-experiment.mjs",import.meta.url));
   const run=spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(mock)}`,
     runner,snapshot,output,new Date().toISOString(),evidence],{
-    env:{...process.env,OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true"},
+    env:{...process.env,OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
+      // Pin the flag set this diagnostic scenario was written against; the
+      // snapshot harness otherwise defaults to the live flag set.
+      COMPACT_CONTEXT:"false",ACTION_SEQUENCES:"false",INTEGRATED_ACTION_QUEUE:"false",
+      REFLECTION_COMMITMENTS:"false",REFLECTION_FOLLOW_THROUGH:"false",REPETITION_SUMMARY:"false"},
     encoding:"utf8",
   });
   assert.ifError(run.error);
