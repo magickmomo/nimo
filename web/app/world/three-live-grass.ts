@@ -14,7 +14,6 @@ const bench=WORLD_OBJECTS.find(o=>o.id===BENCH_ID);
 export function grassCoverage(x:number,z:number,exclusions:ReadonlySet<string>){
   const tileX=Math.round(x),tileZ=Math.round(z), key=tileX+":"+tileZ;
   const object=objectAt({x:tileX,y:tileZ});
-  // Preview beds exclude grass at their displayed positions, not their live save positions.
   if((object&&object.kind!=="plot")||exclusions.has(key))return 0;
   if(apron&&Math.abs(x-apron.x)<SHOP_DISPLAY_WIDTH/2+.10&&Math.abs(z-apron.z)<SHOP_DISPLAY_DEPTH/2+.10)return 0;
   if(bench&&insideBenchFootprint(bench.x,bench.y,x,z))return 0;

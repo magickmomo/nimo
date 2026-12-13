@@ -16,7 +16,8 @@ export const LIVE_GARDEN_LAYOUT = {
     {id:"well_001",x:10,y:7,kind:"well"},
     {id:"plot_001",x:10,y:10,kind:"plot"},
     {id:"plot_002",x:11,y:10,kind:"plot"},
-    {id:"plot_003",x:12,y:10,kind:"plot"},
+    {id:"plot_003",x:10,y:11,kind:"plot"},
+    {id:"plot_004",x:11,y:11,kind:"plot"},
     {id:"garden_nook_001",x:5,y:12,kind:"garden_nook"}, // displayed (6,13); bench and light planting
     GALLERY_WALL,
     TERMINAL,

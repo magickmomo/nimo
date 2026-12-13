@@ -9,13 +9,13 @@ import { importTypeScript } from "./import-typescript.mjs";
 const garden=await importTypeScript(new URL("../src/garden.ts",import.meta.url));
 test("the new garden is reachable but distant from the starting position",async()=>{
  const world=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
- const points=["well_001","store_001","plot_001","plot_002","plot_003"];
+ const points=["well_001","store_001","plot_001","plot_002","plot_003","plot_004"];
  for(const id of points){
   const object=world.WORLD_OBJECTS.find(o=>o.id===id);
   assert.ok(object);
   assert.ok(object.x>=0&&object.x<world.WORLD_SIZE);
   assert.ok(object.y>=0&&object.y<world.WORLD_SIZE);
-  assert.ok(world.shortestPath(world.START_POSITION,{x:object.x,y:object.y-1}));
+  assert.ok([{x:object.x,y:object.y-1},{x:object.x,y:object.y+1},{x:object.x-1,y:object.y},{x:object.x+1,y:object.y}].some(edge=>world.isBesideObject(edge,id)&&world.shortestPath(world.START_POSITION,edge)));
  }
 });
 test("allotment actions require physically adjacent cardinal tiles",()=>{
