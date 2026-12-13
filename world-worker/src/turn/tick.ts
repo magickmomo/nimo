@@ -1,3 +1,4 @@
+import {rememberActionOutcome} from "../memory/action-outcome-recall";
 import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
@@ -379,8 +380,12 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+  if(env.ACTION_OUTCOME_MEMORY==="true"&&actionOutcome&&toolEventId!==null){
+    try{await rememberActionOutcome(env.DB,toolEventId,actionOutcome);}
+    catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
+  }
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
