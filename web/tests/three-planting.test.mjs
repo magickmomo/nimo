@@ -9,7 +9,7 @@ async function load(path) {
   return import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
 }
 const {PREVIEW_BED,plantingDisplayPoint}=await load("../app/world/planting-preview-layout.ts");
-const {makeGardenShrub,makeGardenFlowers,makeAllotmentBed}=await load("../app/world/three-planting.ts");
+const {makeGardenShrub,makeAllotmentBed}=await load("../app/world/three-planting.ts");
 function countMeshes(object){let n=0;object.traverse(x=>{if(x instanceof Mesh)n++;});return n;}
 test("allotment preview lays out an exact 2x2 over its original planting area",()=>{
   const original=[["plot_001",10,10],["plot_002",11,10],["plot_003",12,10]];
@@ -17,15 +17,18 @@ test("allotment preview lays out an exact 2x2 over its original planting area",(
     [{x:10,y:10},{x:11,y:10},{x:10,y:11},{x:11,y:11}]);
   assert.deepEqual(plantingDisplayPoint("shrub_001",2,5),{x:2,y:5});
 });
-test("shrub casts a shadow and flower heads track the live bloom count",()=>{
+test("the shrub canopy is layered leaf geometry and wildflowers keep the original art",()=>{
   const ramp=new DataTexture(), shrub=makeGardenShrub(ramp,"shrub_001");
-  const empty=makeGardenFlowers(ramp,"wildflowers_001",0), full=makeGardenFlowers(ramp,"wildflowers_001",3);
-  assert.equal(countMeshes(full.object)-countMeshes(empty.object),18);
-  assert.ok(shrub.object.children.some(c=>c.castShadow));
+  const leaves=shrub.object.getObjectByName("shrub-leaves");
+  assert.equal(leaves.isInstancedMesh,true);
+  assert.equal(leaves.count,72);
+  assert.ok(leaves.castShadow && leaves.instanceColor);
   const bounds=new Box3().setFromObject(shrub.object);
-  assert.ok(bounds.max.y>.75 && bounds.max.y<1);
-  for(const model of [shrub,empty,full])model.dispose();
-  ramp.dispose();
+  assert.ok(bounds.max.y>.68 && bounds.max.y<1);
+  const map=readFileSync(new URL("../app/world/isometric-world.tsx",import.meta.url),"utf8");
+  assert.match(map,/plantKind=sprite.kind==="plot"\|\|sprite.kind==="shrub"\?/);
+  assert.match(map,/<Wildflowers blooms=\{sprite.blooms\}/);
+  shrub.dispose();ramp.dispose();
 });
 test("each raised bed fits in one tile and renders real crop stages",()=>{
   const ramp=new DataTexture();

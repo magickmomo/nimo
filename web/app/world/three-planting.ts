@@ -1,4 +1,4 @@
-import {BoxGeometry,CylinderGeometry,Group,IcosahedronGeometry,Mesh,MeshBasicMaterial,MeshToonMaterial, type BufferGeometry,type DataTexture,type Material} from "three";
+import {BoxGeometry,CylinderGeometry,BufferGeometry,Color,DoubleSide,Float32BufferAttribute,Group,IcosahedronGeometry,InstancedMesh,Mesh,MeshBasicMaterial,MeshToonMaterial,Object3D,Vector3,type DataTexture,type Material} from "three";
 
 function kit(ramp:DataTexture){
   const object=new Group();
@@ -21,49 +21,67 @@ function kit(ramp:DataTexture){
   return {object,shape,dispose};
 }
 
+/** Folded leaf with a light-catching central rib, not an ellipsoid. */
+function shrubLeaf(){
+  const geometry=new BufferGeometry();
+  const positions:number[]=[], colours:number[]=[], indices:number[]=[];
+  const panels=[[0,.012],[.16,.17],[.33,.225],[.52,.20],[.71,.145],[.88,.085],[1,.002]];
+  for(const [z,half] of panels){
+    const spine=Math.sin(z*Math.PI)*.102-z*z*.09;
+    positions.push(-half,spine-half*.40,z,-.013*half,spine,z,.013*half,spine,z,half,spine-half*.48,z);
+    colours.push(.68,.78,.60, .96,1,.88, .86,.95,.77, .77,.87,.69);
+  }
+  for(let i=0;i<panels.length-1;i++)for(let j=0;j<3;j++){
+    const a=i*4+j,b=a+4;
+    indices.push(a,b,a+1,a+1,b,b+1);
+  }
+  geometry.setAttribute("position",new Float32BufferAttribute(positions,3));
+  geometry.setAttribute("color",new Float32BufferAttribute(colours,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function makeGardenShrub(ramp:DataTexture,id:string){
   const k=kit(ramp),{object,shape}=k;
   const twist=id.endsWith("002")?.46:-.19;
   object.rotation.y=twist;
-  shape(object,"stem","#63513c",0,.14,0,.105,.24,.09).castShadow=true;
-  const foliage=[[-.19,.34,.07,.24,.28,.27],[.18,.40,-.06,.26,.31,.27],[-.06,.52,-.11,.28,.32,.28],
-    [.03,.33,.20,.24,.26,.235],[.23,.28,.15,.17,.2,.18],[-.22,.26,-.14,.18,.22,.19]];
-  const colours=["#52794a","#62874f","#719657","#608750","#79965a","#52784b"];
-  foliage.forEach(([x,y,z,a,b,c],i)=>{
-    const lobe=shape(object,"rounded",colours[i],x,y,z,a,b,c,i*.79,(i%3-1)*.22);lobe.castShadow=true;
-  });
-  // Small pairs of leaves catch the light on the faces, rather than dotting the whole crown.
-  [[-.27,.55,.23],[.06,.63,.14],[.23,.52,.12],[-.12,.42,.36],[.13,.33,.37],[-.23,.72,-.03]].forEach(([x,y,z],i)=>{
-    shape(object,"leaf",i%2?"#89a962":"#a0b874",x-.034,y,z,.061,.022,.036,-i*.61,.48);
-    shape(object,"leaf","#799b5d",x+.043,y+.027,z-.024,.063,.023,.034,i*.94,-.5);
-  });
+  const leaves=new InstancedMesh(shrubLeaf(),new MeshToonMaterial({gradientMap:ramp,vertexColors:true,side:DoubleSide}),72);
+  leaves.name="shrub-leaves";leaves.castShadow=true;leaves.receiveShadow=true;object.add(leaves);
+  const leaf=new Object3D(), palette=["#496f42","#5c844a","#729653","#527949","#7fa25c","#8ba568"];
+  const goldenAngle=Math.PI*(3-Math.sqrt(5));
+  const root=new Vector3(0,.035,0);
+  const trunkAxis=new Vector3(0,1,0);
+  let n=0;
+  for(let i=0;i<9;i++){
+    const az=i*goldenAngle+twist;
+    const radius=i===0?.065:i<4?.19:.31;
+    const end=new Vector3(Math.sin(az)*radius,i===0?.69:i<4?.55:.35+(i%3)*.044,Math.cos(az)*radius);
+    const shoot=end.clone().sub(root);
+    const mid=end.clone().add(root).multiplyScalar(.5);
+    const twig=shape(object,"stem","#625a3a",mid.x,mid.y,mid.z,.022,shoot.length(),.021);
+    twig.quaternion.setFromUnitVectors(trunkAxis,shoot.clone().normalize());
+    for(let j=0;j<8;j++){
+      const along=.29+j*.095;
+      leaf.position.copy(root).addScaledVector(shoot,along);
+      const yaw=az+(j%2===0?-1:1)*(.59+(j%3)*.37);
+      const pitch=.08+(j%4)*.145+(i<4?.10:0);
+      leaf.rotation.set(-pitch,yaw,(j%3-1)*.26,"YXZ");
+      const length=(.21+(j%3)*.041)*(i===0?.87:1);
+      leaf.scale.setScalar(length);
+      leaf.updateMatrix();
+      leaves.setMatrixAt(n,leaf.matrix);
+      leaves.setColorAt(n,new Color(palette[(i+2*j)%palette.length]));
+      n++;
+    }
+  }
+  leaves.instanceMatrix.needsUpdate=true;
+  if(leaves.instanceColor)leaves.instanceColor.needsUpdate=true;
+  leaves.computeBoundingSphere();
   const marker=shape(object,"rounded","#ead597",0,.022,0,.49,.009,.43,0,0,true);
   marker.visible=false;
-  return {...k,select(value:boolean){marker.visible=value;}};
-}
-
-const blossomSpots=[[-.22,.10,.41],[.045,-.21,.57],[.26,.11,.44],[-.21,-.2,.36],[.04,.25,.34]];
-const petalColours=["#fae8cc","#dda3b5","#c9b0e3","#f4c876","#eee5ae"];
-export function makeGardenFlowers(ramp:DataTexture,id:string,blooms:number){
-  const k=kit(ramp),{object,shape}=k;
-  const seed=Number(id.slice(-2))||0;
-  object.rotation.y=seed*1.17;
-  // Retain the stems after picking; the number of open heads is the actual game count.
-  const count=Math.min(blossomSpots.length,Math.max(0,Math.floor(blooms)||0));
-  blossomSpots.slice(0,Math.max(3,count)).forEach(([x,z,height],i)=>{
-    const flowering=i<count, h=flowering?height:height*.27;
-    shape(object,"stem","#608748",x,h/2,z,.016,h,.016,0,-.085);
-    shape(object,"leaf","#74985a",x-.05,h*.52,z,.078,.017,.035,i*.8,-.30);
-    shape(object,"leaf","#93af69",x+.043,h*.34,z+.01,.065,.017,.027,-i*.72,.33);
-    if(!flowering)return;
-    const head=new Group();head.position.set(x+.025,h,z);head.rotation.set(.33+i*.14,seed*.4,(i%2?.27:-.34));object.add(head);
-    for(let j=0;j<5;j++){
-      const t=j*Math.PI*2/5;
-      shape(head,"rounded",petalColours[(i+seed)%petalColours.length],Math.cos(t)*.078,0,Math.sin(t)*.078,.066,.024,.043,-t);
-    }
-    shape(head,"rounded","#e5ac44",0,.017,0,.055,.034,.055).castShadow=true;
-  });
-  return k;
+  return {object,select(value:boolean){marker.visible=value;},dispose(){
+    leaves.geometry.dispose();leaves.material.dispose();leaves.dispose();k.dispose();
+  }};
 }
 
 export function makeAllotmentBed(ramp:DataTexture,stage:string,crop:string,cropColour:string){

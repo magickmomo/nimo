@@ -15,7 +15,7 @@ import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDi
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {loadThreeNimo} from "./three-nimo";
-import {makeGardenShrub,makeGardenFlowers,makeAllotmentBed} from "./three-planting";
+import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {makeLiveGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
@@ -298,14 +298,13 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           const stage=node.dataset.threePlotStage??"empty";
           const rawCrop=node.dataset.threePlotCrop??"";
           const crop=isAllotmentCrop(rawCrop)?rawCrop:"turnip";
-          const blooms=Number(node.dataset.threeBlooms??0);
-          const key=kind==="plot"?[stage,crop].join(":"):kind==="wildflowers"?String(blooms):kind;
+          const key=kind==="plot"?[stage,crop].join(":"):kind;
           seenPlants.add(id);
           let prop=planting.get(id);
           if(!prop||prop.key!==key){
             if(prop){scene.remove(prop.model.object);prop.model.dispose();}
             const model=kind==="plot"?makeAllotmentBed(toneRamp,stage,crop,ALLOTMENT_CROPS[crop].color)
-              :kind==="shrub"?makeGardenShrub(toneRamp,id):makeGardenFlowers(toneRamp,id,blooms);
+              :makeGardenShrub(toneRamp,id);
             model.object.position.set(x,0,z);scene.add(model.object);sun.invalidate();
             prop={key,model};planting.set(id,prop);
           }

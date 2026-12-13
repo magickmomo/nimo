@@ -391,7 +391,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const p = project(three.active&&three.status==="ready"?modelPoint:sprite);
           const previewOnly=sprite.id===PREVIEW_BED.id;
           const plot=sprite.kind==="plot"?plots.find(plot=>plot.id===sprite.id):undefined;
-          const plantKind=sprite.kind==="plot"||sprite.kind==="shrub"||sprite.kind==="wildflowers"?sprite.kind:undefined;
+          const plantKind=sprite.kind==="plot"||sprite.kind==="shrub"?sprite.kind:undefined;
           const shopPlacement=three.active&&sprite.id===SHOP_ID?shopDisplayCenter(sprite.x,sprite.y):null;
           const shopCentre=shopPlacement?project({x:shopPlacement.x,y:shopPlacement.z}):null;
           const shopApron=shopPlacement?shopDisplayCorners().map(({x,z})=>{
@@ -416,7 +416,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-planting={three.active?plantKind:undefined}
             data-three-plot-stage={three.active&&sprite.kind==="plot"?plot?.stage??"empty":undefined}
             data-three-plot-crop={three.active?plot?.crop:undefined}
-            data-three-blooms={three.active&&sprite.kind==="wildflowers"?sprite.blooms:undefined}
             data-three-oracle-awake={oracleCenter?oracleActive:undefined}
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
