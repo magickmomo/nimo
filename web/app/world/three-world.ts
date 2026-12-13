@@ -16,6 +16,7 @@ import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./thr
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {loadThreeNimo} from "./three-nimo";
 import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
+import {makePlantingHover} from "./three-planting-hover";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {makeLiveGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
@@ -93,6 +94,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   let inView=true;
   let lastWindFrame=0;
   const toneRamp=makeGardenToneRamp();
+  const plantingHover=makePlantingHover();
   const planting=new Map<string,{key:string;model:{object:Group;dispose():void;select?(value:boolean):void}}>();
   canvas.dataset.plantingPreview="three";
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
@@ -158,7 +160,11 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     const target=candidate?.visible?candidate:undefined;
     if(target===hovered)return Boolean(hovered);
     if(hovered)setGardenPropHovered(hovered,false);
-    hovered=target&&setGardenPropHovered(target,true)?target:undefined;
+    const plantingTarget=id&&planting.get(id)?.model.object===target?target:undefined;
+    const hasPlantMask=plantingHover.setTarget(plantingTarget);
+    hovered=target&&(hasPlantMask||setGardenPropHovered(target,true))?target:undefined;
+    if(hasPlantMask)canvas.dataset.hoverOutline="plant-mask";
+    else delete canvas.dataset.hoverOutline;
     if(hovered&&id)canvas.dataset.hoveredProp=id;
     else delete canvas.dataset.hoveredProp;
     queueDraw();
@@ -184,6 +190,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       renderer.render(backdrop,backdropCamera);
       renderer.clearDepth();
       renderer.render(scene,camera);
+      plantingHover.draw(renderer,scene,camera,w,h);
       if (!ready && ground.texture && [...entities.values()].every(asset=>asset.texture)) {
         ready=true;
         onState("ready");
@@ -448,6 +455,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         asset.object.material.dispose();
       }
       trees.forEach(({model})=>model.dispose());
+      plantingHover.dispose();
       planting.forEach(({model})=>model.dispose());
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
