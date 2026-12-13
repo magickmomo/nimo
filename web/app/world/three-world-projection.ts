@@ -30,3 +30,11 @@ export function isometricCamera(map: MapProjection, centerX: number, centerY: nu
     elevation: Math.asin(map.halfTileHeight/map.halfTileWidth),
   };
 }
+
+/** Invert the shared SVG/Three ground projection and reject the area outside the grid. */
+export function mapTileAt(map:MapProjection,size:number,mapX:number,mapY:number) {
+  const difference=(mapX-map.originX)/map.halfTileWidth;
+  const sum=(mapY-map.originY)/map.halfTileHeight;
+  const x=Math.round((sum+difference)/2),y=Math.round((sum-difference)/2);
+  return x>=0&&y>=0&&x<size&&y<size?{x:x||0,y:y||0}:null;
+}
