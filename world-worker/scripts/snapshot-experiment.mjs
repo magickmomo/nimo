@@ -201,9 +201,12 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
 }
 
 if(process.argv[1]?.endsWith("/snapshot-experiment.mjs")){
-  const [snapshot,output,capturedAt,flag]=process.argv.slice(2);
+  const [snapshot,output,third,fourth]=process.argv.slice(2);
+  // Capture timestamp is optional; --offline may sit in its position.
+  const capturedAt=third&&third!=="--offline"?third:new Date().toISOString();
+  const flag=third==="--offline"?third:fourth;
   try {
-    if(!snapshot||!output||!capturedAt)throw Error("Provide a snapshot, output path and capture timestamp");
+    if(!snapshot||!output)throw Error("Provide a snapshot and output path");
     await run({snapshot,output,capturedAt,offline:flag==="--offline",privateOutput:flag==="--offline"?undefined:flag});
   } catch {
     // Driver failures can carry raw model output or private data in errors.
