@@ -4,7 +4,7 @@ import {
 } from "three";
 import {fitMapView, isometricCamera, type MapProjection} from "./three-world-projection";
 import {DEFAULT_SUN_ELEVATION,makeGardenSun,tagSolidShadowCasters} from "./three-garden-sun";
-import {illustrateGardenProp,makeGardenToneRamp} from "./three-illustrated-style";
+import {illustrateGardenProp,makeGardenToneRamp,setGardenPropHovered} from "./three-illustrated-style";
 import {makeFruitTree} from "./three-tree";
 import {TERMINAL_ID} from "../../../shared/world-model/terminal";
 import {makeGardenWell,makeGardenBench,makeGardenTerminal} from "./three-garden-props";
@@ -16,6 +16,7 @@ import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./thr
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {loadThreeNimo} from "./three-nimo";
 import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
+import {makePlantingHover} from "./three-planting-hover";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {makeLiveGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
@@ -93,6 +94,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   let inView=true;
   let lastWindFrame=0;
   const toneRamp=makeGardenToneRamp();
+  const plantingHover=makePlantingHover();
   const planting=new Map<string,{key:string;model:{object:Group;dispose():void;select?(value:boolean):void}}>();
   canvas.dataset.plantingPreview="three";
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
@@ -150,6 +152,25 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     sync();
   }).catch(()=>{if(!stopped&&!failed)canvas.dataset.shopModel="fallback";});
 
+  let hovered:Group|undefined,hoveredId:string|null=null;
+  function hoverObject(id:string|null){
+    hoveredId=id;
+    const candidate=id?(id===SHOP_ID?shop:
+      furnishings.get(id)?.object??trees.get(id)?.model.object??planting.get(id)?.model.object):undefined;
+    const target=candidate?.visible?candidate:undefined;
+    if(target===hovered)return Boolean(hovered);
+    if(hovered)setGardenPropHovered(hovered,false);
+    const plantingTarget=id&&planting.get(id)?.model.object===target?target:undefined;
+    const hasPlantMask=plantingHover.setTarget(plantingTarget);
+    hovered=target&&(hasPlantMask||setGardenPropHovered(target,true))?target:undefined;
+    if(hasPlantMask)canvas.dataset.hoverOutline="plant-mask";
+    else delete canvas.dataset.hoverOutline;
+    if(hovered&&id)canvas.dataset.hoveredProp=id;
+    else delete canvas.dataset.hoveredProp;
+    queueDraw();
+    return Boolean(hovered);
+  }
+
   let nimo:Awaited<ReturnType<typeof loadThreeNimo>>;
   canvas.dataset.nimoModel="sprite";
   void loadThreeNimo(toneRamp,()=>stopped||failed,queueDraw).then(model=>{
@@ -169,6 +190,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       renderer.render(backdrop,backdropCamera);
       renderer.clearDepth();
       renderer.render(scene,camera);
+      plantingHover.draw(renderer,scene,camera,w,h);
       if (!ready && ground.texture && [...entities.values()].every(asset=>asset.texture)) {
         ready=true;
         onState("ready");
@@ -409,6 +431,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         scene.remove(asset.object);
         entities.delete(id);
       }
+      if(hoveredId)hoverObject(hoveredId);
       queueDraw();
     } catch { fail(); }
   }
@@ -417,7 +440,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   resize.observe(svg);
   sync();
   return {
-    sync,
+    sync,hoverObject,
     dispose(){
       stopped=true;
       cancelAnimationFrame(raf);
@@ -432,6 +455,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         asset.object.material.dispose();
       }
       trees.forEach(({model})=>model.dispose());
+      plantingHover.dispose();
       planting.forEach(({model})=>model.dispose());
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);

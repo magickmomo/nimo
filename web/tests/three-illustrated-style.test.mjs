@@ -3,9 +3,11 @@ import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import ts from "typescript";
 import {BackSide,Box3,BoxGeometry,DataTexture,Group,Mesh,MeshBasicMaterial,MeshStandardMaterial,MeshToonMaterial,NearestFilter,Vector3} from "three";
-const source=readFileSync(new URL("../app/world/three-illustrated-style.ts",import.meta.url),"utf8");
-const compiled=ts.transpileModule(source.replace('from "three"',`from "${import.meta.resolve("three")}"`),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {makeGardenToneRamp,groundImportedModel,illustrateGardenProp}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+const asModule=(source)=>"data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
+const palette=asModule(readFileSync(new URL("../app/world/map-hover-color.ts",import.meta.url),"utf8"));
+const source=readFileSync(new URL("../app/world/three-illustrated-style.ts",import.meta.url),"utf8")
+ .replace('from "three"',`from "${import.meta.resolve("three")}"`).replace('from "./map-hover-color"',`from "${palette}"`);
+const {makeGardenToneRamp,groundImportedModel,illustrateGardenProp,setGardenPropHovered}=await import(asModule(source));
 
 test("one four-tone nearest-filter ramp preserves textured surfaces and unlit effects",()=>{
  const ramp=makeGardenToneRamp(),model=new Group(),texture=new DataTexture();
@@ -41,4 +43,23 @@ test("imported model drops to ground and is centered without altering dimensions
  assert.ok(after.getSize(new Vector3()).distanceTo(before)<1e-9);
  assert.ok(size.distanceTo(before)<1e-9);
  assert.ok(Math.abs(center.x)<1e-9&&Math.abs(center.z)<1e-9&&Math.abs(after.min.y)<1e-9);
+});
+
+test("hover borrows and restores only the existing object silhouette",()=>{
+ const ramp=makeGardenToneRamp(),model=new Group(),other=new Group();
+ const body=new Mesh(new BoxGeometry(1,1,1),new MeshStandardMaterial());
+ const neighbour=new Mesh(new BoxGeometry(1,1,1),new MeshStandardMaterial());
+ model.add(body);other.add(neighbour);
+ illustrateGardenProp(model,ramp);illustrateGardenProp(other,ramp);
+ const hull=body.children[0],ink=hull.material,original=ink.color.getHex();
+ assert.ok(setGardenPropHovered(model,true));
+ assert.equal(ink.color.getHex(),0x52a7ff);
+ assert.equal(ink.opacity,1);
+ assert.equal(ink.userData.gardenInkWidth.value,.06);
+ assert.equal(neighbour.children[0].material.color.getHex(),original);
+ assert.equal(hull.geometry,body.geometry);
+ assert.ok(setGardenPropHovered(model,false));
+ assert.equal(ink.color.getHex(),original);
+ assert.equal(ink.opacity,.62);
+ assert.equal(setGardenPropHovered(new Group(),true),false);
 });
