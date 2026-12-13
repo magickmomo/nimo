@@ -15,6 +15,8 @@ import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDi
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
 import {loadThreeNimo} from "./three-nimo";
+import {makeGardenShrub,makeGardenFlowers,makeAllotmentBed} from "./three-planting";
+import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {makeLiveGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
@@ -91,6 +93,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   let inView=true;
   let lastWindFrame=0;
   const toneRamp=makeGardenToneRamp();
+  const planting=new Map<string,{key:string;model:{object:Group;dispose():void;select?(value:boolean):void}}>();
+  canvas.dataset.plantingPreview="three";
   const trees=new Map<string,{fruit:string;model:ReturnType<typeof makeFruitTree>}>();
   const well=makeGardenWell(),bench=makeGardenBench(),terminal=makeGardenTerminal();
   bench.object.rotation.y=BENCH_ROTATION;
@@ -266,7 +270,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         x:Number(node.dataset.threeX),z:Number(node.dataset.threeZ),
       })));
       canvas.dataset.grassBlades=String(grass.layer.bladeCount);
-      const seen=new Set<string>();
+      const seen=new Set<string>(), seenPlants=new Set<string>();
       trees.forEach(({model})=>{model.object.visible=false;});
       furnishings.forEach(({object})=>{object.visible=false;});
       if(shop)shop.visible=false;
@@ -287,6 +291,25 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           canvas.dataset.nimoThought=String(mode==="think");
           canvas.dataset.nimoPose=mode;
           canvas.dataset.nimoHelmet=node.dataset.threeNimoHelmet==="true"?"worn":"off";
+          return;
+        }
+        const kind=node.dataset.threePlanting;
+        if(kind){
+          const stage=node.dataset.threePlotStage??"empty";
+          const rawCrop=node.dataset.threePlotCrop??"";
+          const crop=isAllotmentCrop(rawCrop)?rawCrop:"turnip";
+          const blooms=Number(node.dataset.threeBlooms??0);
+          const key=kind==="plot"?[stage,crop].join(":"):kind==="wildflowers"?String(blooms):kind;
+          seenPlants.add(id);
+          let prop=planting.get(id);
+          if(!prop||prop.key!==key){
+            if(prop){scene.remove(prop.model.object);prop.model.dispose();}
+            const model=kind==="plot"?makeAllotmentBed(toneRamp,stage,crop,ALLOTMENT_CROPS[crop].color)
+              :kind==="shrub"?makeGardenShrub(toneRamp,id):makeGardenFlowers(toneRamp,id,blooms);
+            model.object.position.set(x,0,z);scene.add(model.object);sun.invalidate();
+            prop={key,model};planting.set(id,prop);
+          }
+          prop.model.select?.(node.dataset.threeSelected==="true");
           return;
         }
         let art:SVGGElement=node;
@@ -371,6 +394,11 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
           sprite.visible=true;
         });
       });
+      for(const [id,prop] of planting){
+        if(seenPlants.has(id))continue;
+        scene.remove(prop.model.object);prop.model.dispose();planting.delete(id);sun.invalidate();
+      }
+      canvas.dataset.plantingModels=[...seenPlants].sort().join(",");
       canvas.dataset.fruitTrees=[...trees].filter(([,t])=>t.model.object.visible)
         .map(([id,t])=>id+":"+t.fruit).sort().join(",");
       canvas.dataset.gardenProps=[...furnishings].filter(([,p])=>p.object.visible).map(([id])=>id).join(",");
@@ -405,6 +433,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
         asset.object.material.dispose();
       }
       trees.forEach(({model})=>model.dispose());
+      planting.forEach(({model})=>model.dispose());
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
       nimo?.dispose();

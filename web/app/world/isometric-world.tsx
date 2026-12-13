@@ -18,6 +18,7 @@ import {useThreeWorld} from "./use-three-world";
 import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-placement";
 import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
 import "./three-world.css";
+import {PREVIEW_BED,plantingDisplayPoint} from "./planting-preview-layout";
 
 const HW = 29;
 const HH = 16;
@@ -327,6 +328,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
     {id:"wildflowers_005",x:5,y:14,blooms:2},
   ]).map(f=>({...f,kind:"wildflowers" as const}));
   const sprites = [...objects.map(o => ({ ...o })), ...flowerSprites,
+    ...(three.active?[PREVIEW_BED]:[]),
     ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
@@ -385,7 +387,11 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
         )}
         </GroundLayer>
         {sprites.map(sprite => {
-          const p = project(sprite);
+          const modelPoint=plantingDisplayPoint(sprite.id,sprite.x,sprite.y);
+          const p = project(three.active&&three.status==="ready"?modelPoint:sprite);
+          const previewOnly=sprite.id===PREVIEW_BED.id;
+          const plot=sprite.kind==="plot"?plots.find(plot=>plot.id===sprite.id):undefined;
+          const plantKind=sprite.kind==="plot"||sprite.kind==="shrub"||sprite.kind==="wildflowers"?sprite.kind:undefined;
           const shopPlacement=three.active&&sprite.id===SHOP_ID?shopDisplayCenter(sprite.x,sprite.y):null;
           const shopCentre=shopPlacement?project({x:shopPlacement.x,y:shopPlacement.z}):null;
           const shopApron=shopPlacement?shopDisplayCorners().map(({x,z})=>{
@@ -401,16 +407,22 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const oracleCenter=three.active&&sprite.id===ORACLE_ID?oracleDisplayCenter(sprite.x,sprite.y):null;
           const oracleHit=oracleCenter?project({x:oracleCenter.x,y:oracleCenter.z}):null;
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
-          const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
+          const selectable=!previewOnly&&sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const objectTrigger=selectable&&!inventoryTrigger;
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
+            visibility={previewOnly?"hidden":undefined}
+            aria-hidden={previewOnly||undefined}
+            data-three-planting={three.active?plantKind:undefined}
+            data-three-plot-stage={three.active&&sprite.kind==="plot"?plot?.stage??"empty":undefined}
+            data-three-plot-crop={three.active?plot?.crop:undefined}
+            data-three-blooms={three.active&&sprite.kind==="wildflowers"?sprite.blooms:undefined}
             data-three-oracle-awake={oracleCenter?oracleActive:undefined}
             data-three-fruit={fruit}
             data-three-entity={three.active?sprite.id:undefined}
-            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall"||sprite.kind==="terminal")?true:undefined}
-            data-three-x={three.active?sprite.x:undefined}
-            data-three-z={three.active?sprite.y:undefined}
+            data-three-grass-exclusion={three.active&&(sprite.kind==="wildflowers"||sprite.kind==="plot"||sprite.kind==="discovery_marker"||sprite.kind==="gallery_wall"||sprite.kind==="terminal")?true:undefined}
+            data-three-x={three.active?modelPoint.x:undefined}
+            data-three-z={three.active?modelPoint.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
             data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":thinking?"think":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
