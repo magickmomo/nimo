@@ -1,3 +1,5 @@
+import {purchaseCost,purchaseResourceBlocker} from "../../shared/world-model/interaction-resources";
+import {ActionBlocked,purchaseActionOutcome,type ActionOutcome} from "./turn/action-outcome";
 /** A genuine, editable vector sketchbook: the model selects its own strokes.
  * No AI image endpoint and no generated SVG/HTML are accepted.
  */
@@ -78,20 +80,27 @@ export async function sketchbookPage(db:D1Database,status:SketchFilter="all",pag
    page,pageSize,totalPages,counts};
 }
 
-export async function buySketchbook(db:D1Database,sourceKey:string){
+export async function buySketchbookResult(db:D1Database,sourceKey:string){
  const existing=await db.prepare("SELECT owned_at FROM nimo_sketchbook WHERE id=1").first();
- if(existing)return "Already own the sketchbook; no coins deducted";
+ if(existing)return {message:"Already own the sketchbook; no coins deducted",success:false,
+  outcome:{action:"buy_item",target:"sketchpad",result:"blocked",condition:"already_owned"} satisfies ActionOutcome};
  const state=await db.prepare("SELECT coins,inspected_at FROM vending_state WHERE id=1").first<{coins:number;inspected_at:string|null}>();
  if(!state?.inspected_at)throw Error("Inspect the vending machine first");
- if(state.coins<3)throw Error("Sketchbook costs 3 coins");
+ const price=purchaseCost("sketchpad")!.coins,b=purchaseResourceBlocker("sketchpad",state.coins);
+ if(b)throw new ActionBlocked(`Sketchbook costs ${price} coins`,
+   {action:"buy_item",target:"sketchpad",result:"blocked",condition:b.reason,missing:b.missing});
  const result=await db.batch([
   db.prepare(`INSERT OR IGNORE INTO nimo_sketchbook(id,owned_at,purchase_key)
     SELECT 1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?
-    WHERE (SELECT coins FROM vending_state WHERE id=1)>=3`).bind(sourceKey),
-  db.prepare("UPDATE vending_state SET coins=coins-3 WHERE id=1 AND coins>=3 AND changes()=1")
+    WHERE (SELECT coins FROM vending_state WHERE id=1)>=?`).bind(sourceKey,price),
+  db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1 AND coins>=? AND changes()=1").bind(price,price)
  ]);
  if(result[0].meta.changes!==1||result[1].meta.changes!==1)throw Error("Sketchbook purchase conflict");
- return "Bought a sketchbook for 3 coins. You can now plan and draw your own art.";
+ return {message:`Bought a sketchbook for ${price} coins. You can now plan and draw your own art.`,
+  success:true,outcome:purchaseActionOutcome("sketchpad",price,0)};
+}
+export async function buySketchbook(db:D1Database,sourceKey:string){
+ return (await buySketchbookResult(db,sourceKey)).message;
 }
 export async function beginSketch(db:D1Database,title:string,intention:string,paper?:unknown){
  const paperColor=paper==null?DEFAULT_SKETCH_PAPER:validatePaper(paper);

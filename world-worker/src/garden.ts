@@ -1,4 +1,5 @@
-import {ActionBlocked,type ActionOutcome} from "./turn/action-outcome";
+import {harvestResourceBlocker,harvestSlots,purchaseCost,purchaseResourceBlocker} from "../../shared/world-model/interaction-resources";
+import {ActionBlocked,purchaseActionOutcome,type ActionOutcome} from "./turn/action-outcome";
 import {ALLOTMENT_CROPS,allotmentCropForSeed,allotmentGrowthMs,allotmentLabel,type AllotmentCrop,type AllotmentProduce,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
 import { isBesideObject, type Point } from "../../shared/world-model/world-map";
 import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
@@ -41,7 +42,8 @@ export function transactionGuardSql(predicate:string){
 function guard(db:D1Database,key:string,action:string,detail:string,predicate:string,params:(string|number)[]=[]){
  return db.prepare(transactionGuardSql(predicate)).bind(key,...params,action,detail);
 }
-const inventoryRoom="((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory)) < "+INVENTORY_CAPACITY;
+const inventoryRoomFor=(slots:number)=>"((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory)) <= "+(INVENTORY_CAPACITY-slots);
+const inventoryRoom=inventoryRoomFor(1);
 
 export async function takeCan(db:D1Database,pos:Point,key:string){
  if(!nearObject(pos,"well_001"))throw Error("Stand next to the well");
@@ -105,17 +107,19 @@ export async function harvestCropResult(db:D1Database,pos:Point,plotId:string,ke
  const crop=plot.crop??"turnip", now=Date.now();
  if(!started(plot,now))throw Error("Crop is not yet ready");
  const s=await gardenSnapshot(db);
- if(s.inventoryUsed>=INVENTORY_CAPACITY)throw new ActionBlocked("Bag already full. Free a slot to harvest.",
-  {action:"harvest_crop",target:crop,location:plotId,result:"blocked",condition:"bag_full"});
+ const blocker=harvestResourceBlocker(crop,s);
+ if(blocker)throw new ActionBlocked("Bag already full. Free a slot to harvest.",
+  {action:"harvest_crop",target:crop,location:plotId,result:"blocked",condition:blocker.reason,missing:blocker.missing});
  await db.batch([
   guard(db,key,"harvest_crop",plotId,
-   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoom,
+   "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoomFor(harvestSlots(crop)),
    [plotId,plot.planted_at!,plot.watered_at!,crop,now-allotmentGrowthMs(crop)]),
   db.prepare("UPDATE garden_plots SET planted_at=NULL,watered_at=NULL,crop='turnip' WHERE id=? AND planted_at=? AND watered_at=?").bind(plotId,plot.planted_at,plot.watered_at),
   db.prepare("INSERT INTO garden_inventory(kind) VALUES(?)").bind(ALLOTMENT_CROPS[crop].produce)
  ]);
  const outcome:ActionOutcome={action:"harvest_crop",target:crop,location:plotId,result:"applied",
-  changes:[{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-1}]};
+  changes:[{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-harvestSlots(crop)}],
+  transitions:[{fact:"plotStage",before:"ready",after:"empty"}]};
  return {message:"Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId,outcome};
 }
 export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:string){
@@ -154,19 +158,25 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,
   outcome:{action:"sell_item",target:item,location:"store_001",result:"applied",changes:[
    {metric:"items",delta:-count},{metric:"coins",delta:price*count},{metric:"bagSlotsFree",delta:count}]}};
 }
-export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
+export async function buySeedsResult(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
  const packet=requestedPacket??"seed_packet";
  if(!nearObject(pos,"vending_001"))throw Error("Stand next to vending machine");
  const vending=await db.prepare("SELECT inspected_at,coins FROM vending_state WHERE id=1").first<{inspected_at:string|null;coins:number}>();
  if(!vending?.inspected_at)throw Error("Inspect the vending machine first");
- const {label, buyPrice:price}=itemDefinition(packet);
- if(vending.coins<price)throw Error(label+" cost "+price+" coins");
- const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Inventory full");
+ const {label}=itemDefinition(packet),cost=purchaseCost(packet)!;
+ const b=purchaseResourceBlocker(packet,vending.coins)??purchaseResourceBlocker(packet,vending.coins,await gardenSnapshot(db));
+ if(b)throw new ActionBlocked(b.reason==="insufficient_coins"?label+" cost "+cost.coins+" coins":"Inventory full",
+  {action:"buy_item",target:packet,result:"blocked",condition:b.reason,missing:b.missing});
+ const price=cost.coins;
  await db.batch([
   guard(db,key,"buy_seeds",label+" for "+price+" coins",
-   "EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?) AND "+inventoryRoom,[price]),
+   "EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?) AND "+inventoryRoomFor(cost.slots),[price]),
   db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1 AND coins>=?").bind(price,price),
   db.prepare("INSERT INTO garden_inventory(kind) VALUES(?)").bind(packet)
  ]);
- return "Bought "+label.toLowerCase()+" for "+price+" coins";
+ return {message:"Bought "+label.toLowerCase()+" for "+price+" coins",outcome:purchaseActionOutcome(packet,price,cost.slots)};
+}
+
+export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
+ return (await buySeedsResult(db,pos,key,requestedPacket)).message;
 }

@@ -379,7 +379,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(outcomeEventId!==null){
     const call=d.toolCall!;
@@ -396,7 +396,7 @@ export async function tick(env: Env, experiment = false) {
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
-      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(outcome)).run();
+      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(actionOutcome?{...outcome,actionOutcome}:outcome)).run();
   }
   console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.

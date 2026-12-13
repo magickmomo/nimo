@@ -1,3 +1,5 @@
+import {purchaseResourceBlocker} from "../../shared/world-model/interaction-resources";
+import {purchaseActionOutcome,type ActionOutcome} from "./turn/action-outcome";
 import type {Point} from "../../shared/world-model/world-map";
 import {LIVE_GARDEN_LANDMARKS} from "../../shared/world-model/live-garden-layout";
 import {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
@@ -39,7 +41,9 @@ export async function buyMiningHelmet(db:D1Database,position:Point){
   const state=await vendingSnapshot(db);
   if(!state.inspected)throw Error("Inspect the vending machine before buying anything");
   if(state.miningHelmetEquipped)return {item,coins:state.coins,success:false,firstAttempt:false,message:"Already wearing the mining helmet. No coins deducted."};
-  if(state.coins<item.price)return {item,coins:state.coins,success:false,firstAttempt:false,
+  const b=purchaseResourceBlocker(item.id,state.coins);
+  if(b)return {item,coins:state.coins,success:false,firstAttempt:false,
+    outcome:{action:"buy_item",target:item.id,result:"blocked",condition:b.reason,missing:b.missing} satisfies ActionOutcome,
     message:`PURCHASE FAILED: Mining helmet costs ${item.price} coins. Balance: ${state.coins}; save ${item.price-state.coins} more.`};
   const funded="EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?)";
   // Same atomic D1 batch: the unique receipt prevents a second debit, and
@@ -49,6 +53,7 @@ export async function buyMiningHelmet(db:D1Database,position:Point){
     db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1").bind(item.price),
   ]);
   return {item,coins:state.coins-item.price,success:true,firstAttempt:true,
+    outcome:purchaseActionOutcome(item.id,item.price,0),
     message:`Bought and put on the mining helmet for ${item.price} coins.`};
 }
 

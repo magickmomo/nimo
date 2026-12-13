@@ -13,11 +13,11 @@ import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
-import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeeds, nearObject, type SaleQuote } from "../garden";
+import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult, nearObject, type SaleQuote } from "../garden";
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbook, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
@@ -328,13 +328,14 @@ export async function executeAction(env: Env, {
           if(itemId==="mining_helmet")return buyMiningHelmet(env.DB,position);
           if(isAllotmentSeed(itemId)||itemId==="sketchpad"){
             const price=itemDefinition(itemId).buyPrice;
-            const message=isAllotmentSeed(itemId)
-              ? await buySeeds(env.DB,position,decisionKey,itemId)
-              : await buySketchbook(env.DB,decisionKey);
-            return {message,success:true,item:{id:itemId,price},coins:vending.coins-price,firstAttempt:true};
+            const result=isAllotmentSeed(itemId)
+              ? {...await buySeedsResult(env.DB,position,decisionKey,itemId),success:true}
+              : await buySketchbookResult(env.DB,decisionKey);
+            return {...result,item:{id:itemId,price},coins:vending.coins-(result.success?price:0),firstAttempt:result.success};
           }
           return attemptPurchase(env.DB,position,itemId,decisionKey);
         },result=>result.message);
+        actionOutcome="outcome" in purchase?purchase.outcome??null:null;
         toolOutcome=purchase.message;
         if(!purchase.success)toolFailed=true;
         await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");

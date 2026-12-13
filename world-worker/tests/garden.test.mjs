@@ -202,7 +202,7 @@ test("a full bag records a typed crop-specific blocker and the same plot succeed
   await h.sql("UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot'");
   for(let i=0;i<9;i++)await h.sql("INSERT INTO world_food_inventory(fruit) VALUES('amber')");
   await assert.rejects(()=>garden.harvestCropResult(h.db,pos,"plot_001","blocked"),e=>{
-   assert.deepEqual(e.outcome,{action:"harvest_crop",target:"carrot",location:"plot_001",result:"blocked",condition:"bag_full"});
+   assert.deepEqual(e.outcome,{action:"harvest_crop",target:"carrot",location:"plot_001",result:"blocked",condition:"bag_full",missing:1});
    return true;
   });
   const sale=await garden.sellItem(h.db,{x:11,y:5},"amber","sell",2);
