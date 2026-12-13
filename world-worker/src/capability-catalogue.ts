@@ -1,4 +1,5 @@
 import {isAllotmentSeed} from "../../shared/world-model/allotment-crops";
+import { objectById } from "../../shared/world-model/world-map";
 import type { ActionMenu } from "./action-menu";
 import type { GardenState } from "./garden";
 import {itemDefinition,isSaleableItem} from "../../shared/world-model/item-registry";
@@ -45,7 +46,7 @@ export function buildCapabilityCatalogue(
   const supplies = garden.inventory;
   const hasSeed = supplies.some(item=>isAllotmentSeed(item.kind));
   const hasCan = supplies.find(item=>item.kind === "watering_can");
-  const knownPlot = ["plot_001","plot_002","plot_003"].some(id=>known.has(id));
+  const knownPlot = knownObjectIds.some(id=>objectById(id)?.kind==="plot");
   const canSellHere=menu.tools.includes("sell_item");
   const carriedKinds=[...supplies.map(i=>i.kind),...food.inventory.map(i=>i.fruit),...(menu.heldFlowerKinds??[])];
   const quote=menu.saleQuote;

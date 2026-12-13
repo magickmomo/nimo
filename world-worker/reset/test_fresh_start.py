@@ -39,7 +39,7 @@ assert db.execute('SELECT COUNT(*) FROM events').fetchone()[0]==1
 assert db.execute('SELECT planted_at,watered_at FROM garden_plots WHERE id="plot_001"').fetchone()==(None,None)
 assert db.execute('SELECT coins,inspected_at FROM vending_state').fetchone()==(0,None)
 assert db.execute("SELECT stock,capacity,seen_fruit FROM world_food_trees WHERE id='tree_001'").fetchone()==(2,2,None)
-assert db.execute('SELECT COUNT(*) FROM garden_plots').fetchone()[0]==3
+assert db.execute('SELECT COUNT(*) FROM garden_plots').fetchone()[0]==4
 assert db.execute('SELECT COUNT(*) FROM world_food_trees').fetchone()[0]==5
 assert db.execute('SELECT COUNT(*) FROM world_visited').fetchone()[0]==1
 print('Full Nimo reset SQL checked: learned history cleared, world mechanics retained.')
