@@ -14,7 +14,7 @@ import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./b
 import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
 import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/world";
-import { hungerRate, refreshFood, foodView } from "../food";
+import { isConsumable, hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
 import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withGalleryChoices, withSocialDraft } from "../action-menu";
@@ -137,8 +137,9 @@ export async function tick(env: Env, experiment = false) {
   const food=await foodView(env.DB);
   const vending=await vendingSnapshot(env.DB);
   const garden=await gardenSnapshot(env.DB,now.getTime());
+  const edibleItems=[...new Set([...garden.inventory,...wildflowers.inventory].map(i=>i.kind).filter(isConsumable))];
   const urgentNeed:UrgentNeed|undefined=isCriticalFullness(fullnessFromHunger(emotions.hunger))?{
-    metric:"fullness",improve:"increase",carried:food.inventory.map(item=>"fruit:"+item.fruit),
+    metric:"fullness",improve:"increase",carried:[...food.inventory.map(item=>"fruit:"+item.fruit),...edibleItems.map(item=>"food:"+item)],
     known:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
       ? ["fruit:"+tree.seen_fruit]:[]),
   }:undefined;
@@ -227,6 +228,10 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  if(!pendingMessage&&edibleItems.length){
+    baseMenu.edibleItems=edibleItems;
+    baseMenu.tools.push("eat_item");
+  }
   const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
     ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
@@ -388,16 +393,16 @@ export async function tick(env: Env, experiment = false) {
       : "plotId" in call ? call.plotId : "item" in call ? call.item
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
-      ? {fruit:verifiedExperience.subject,beforeFullness:100-verifiedExperience.before,
+      ? {...(call.name==="eat_item"?{item:verifiedExperience.subject}:{fruit:verifiedExperience.subject}),beforeFullness:100-verifiedExperience.before,
         afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,
-        needEffects:[{subjectId:"fruit:"+verifiedExperience.subject,metric:"fullness",
+        needEffects:[{subjectId:(call.name==="eat_item"?"food:":"fruit:")+verifiedExperience.subject,metric:"fullness",
           before:100-verifiedExperience.before,after:100-verifiedExperience.after,
           censored:verifiedExperience.censored}] satisfies NeedEffect[],...(effect?{effect}:{})}
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(actionOutcome?{...outcome,actionOutcome}:outcome)).run();
-    if(env.ACTION_OUTCOME_MEMORY==="true"&&actionOutcome){
+    if((env.ACTION_OUTCOME_RECORDING??env.ACTION_OUTCOME_MEMORY)==="true"&&actionOutcome){
       try{await rememberActionOutcome(env.DB,outcomeEventId,actionOutcome);}
       catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
     }

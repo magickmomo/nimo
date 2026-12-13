@@ -23,8 +23,8 @@ export class ActionBlocked extends Error {
   }
 }
 
-export function mealActionOutcome(fruit: string, before: number, after: number, censored: boolean): ActionOutcome {
-  return {action:"eat_fruit",target:fruit,result:"applied",changes:[
+export function mealActionOutcome(target: string, before: number, after: number, censored: boolean, action:"eat_fruit"|"eat_item"="eat_fruit"): ActionOutcome {
+  return {action,target,result:"applied",changes:[
     {metric:"fullness",before,after,delta:Math.round((after-before)*100)/100,censored},
   ]};
 }

@@ -1,9 +1,43 @@
 # Action outcome memory
 
-This experiment asks whether Nimo uses measured outcomes to choose between
-available options. Keep the live configuration unchanged during offline tests.
+## Meal rollout
+
+The production configuration records the supported interactions and retrieves
+only measured outcomes of meals currently on offer. It keeps the full food menu
+after reflection. It leaves the normal shop catalogue and recent journal alone.
+There is no extra model call. New evidence accumulates from deployment onward.
+
+| Worker variable | Enabled setting | How to pause |
+| --- | --- | --- |
+| ACTION_OUTCOME_RECORDING | true writes the indexed summaries | false pauses writes without losing previous observations |
+| ACTION_OUTCOME_RECALL | meals adds offered meal history | off removes the field and restores prior reflection behaviour |
+
+The main branch deployment workflow applies 048 and 049 before the Worker
+update. Both migrations are repeatable. Switching off the projection leaves
+the journal and episodic records intact.
+
+### Adding a food
+
+Keep existing fruit IDs, the eat_fruit tool and historical evidence keys.
+Additional foods use eat_item with the registered inventory kind. Register
+a finite hunger delta in LIVE_GARDEN_RULES.consumables on the server. For
+example, a negative delta increases fullness. The live map starts empty.
+Give any new item the usual item registry entry, inventory storage and
+acquisition mechanics. The additional food path supports the existing
+kind-based garden and wildflower inventories. Introducing a different
+inventory source requires an engine adapter.
+
+The action menu supplies available targets to memory. Neither the item's
+hidden hunger delta nor a guessed outcome enters recall. Both eating tools
+consume one item, verify the deletion, then report the measured change.
+The legacy pick-and-eat queue still uses the exact picked fruit. Additional
+foods are single-step choices. The lifecycle test registers a carrot only in
+an isolated world and changes its hidden effect after the first observation.
 
 ## Experiment settings
+
+The comparison below uses isolated worlds with both production variables
+unset. Do not set the trial flag on the production Worker.
 
 | ACTION_OUTCOME_MEMORY | Decision behaviour | Projection |
 | --- | --- | --- |

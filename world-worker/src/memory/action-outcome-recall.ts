@@ -1,4 +1,4 @@
-import type { ActionMenu } from "../action-menu";
+import { offeredMeals, type ActionMenu } from "../action-menu";
 import type { GardenState } from "../garden";
 import { key, readEvidence, type Evidence, type Effect } from "./action-evidence";
 
@@ -12,6 +12,7 @@ type Query = {
 };
 type Context = {
   menu: ActionMenu;
+  mealsOnly?: boolean;
   garden: GardenState;
   needs: readonly string[];
   goal?: string | null;
@@ -20,8 +21,10 @@ type Context = {
 
 /** Translate menu argument IDs to the identities used by the executor.
  * No effect or preferred response is specified by this adapter. */
-export function actionEvidenceQuery({ menu, garden, needs, goal, vending }: Context): Query {
-  const options: Option[] = [];
+export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsOnly }: Context): Query {
+  const options: Option[] = offeredMeals(menu);
+  // Keep direct meal recall independent of remote locations, resources and other actions.
+  if (mealsOnly) return { options, needs, goal };
   const resources = new Set(needs);
   const full = garden.inventoryUsed >= garden.capacity;
   if (full) resources.add("bagSlotsFree");
@@ -29,7 +32,6 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending }: Cont
     ...new Set([...menu.heldFruit, ...menu.heldFlowerKinds, ...garden.inventory.map((i) => i.kind)]),
   ];
   const targets: Record<string, readonly string[]> = {
-    eat_fruit: menu.heldFruit,
     harvest_crop: garden.plots
       .filter((p) => p.ready && menu.harvestPlotIds?.includes(p.id))
       .map((p) => p.crop ?? "turnip"),

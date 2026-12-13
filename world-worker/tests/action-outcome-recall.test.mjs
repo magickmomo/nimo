@@ -116,7 +116,7 @@ test("real decision tick preserves ordinary recall; treatment does not add a mod
     STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",REFLECTION_FOLLOW_THROUGH:"true",
     SOCIAL_DRAFTS_ENABLED:"true",DISCOVERY_MARKER_ENABLED:"true"}:{};
   assert.equal((await tick({DB,OPENAI_API_KEY:"mock",COMPACT_CONTEXT:"true",...flags,
-    ACTION_OUTCOME_MEMORY:enabled?"true":"control"},true)).status,"ok");
+    ACTION_OUTCOME_RECORDING:"true",ACTION_OUTCOME_RECALL:enabled?"meals":"off"},true)).status,"ok");
   sqlite.close();
  }
  assert.equal(payloads.length,4);

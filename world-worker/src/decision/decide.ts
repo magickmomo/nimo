@@ -44,6 +44,7 @@ type DecisionEnv = BudgetEnv & {
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
   ACTION_OUTCOME_MEMORY?: string;
+  ACTION_OUTCOME_RECALL?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -92,8 +93,11 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
   // Matched arms share the unrestricted menu, including previously harmful foods.
-  const evidenceTrial=env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control";
-  const needMenu=!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
+  // An explicit production scope takes precedence over the legacy experiment flag.
+  const evidenceTrial=env.ACTION_OUTCOME_RECALL===undefined&&
+    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control");
+  const mealsOnly=env.ACTION_OUTCOME_RECALL==="meals";
+  const needMenu=!mealsOnly&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
   const menu=needMenu??fullMenu;
   const compact=env.COMPACT_CONTEXT==='true';
@@ -116,6 +120,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
     name==="plant_wildflower_seed"?{name,directions:menu.flowerPlantDirections}:
     name==="discard_wildflower"?{name,kinds:menu.heldFlowerKinds}:
+    name==="eat_item"?{name,items:menu.edibleItems}:
     name==="eat_fruit"||name==="discard_fruit"?{name,fruits:name==="discard_fruit"?(menu.discardFruitChoices??menu.heldFruit):menu.heldFruit}:
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
@@ -168,10 +173,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
   let actionHistory:string[]=[];
-  if(env.ACTION_OUTCOME_MEMORY==="true"&&!pendingMessage){
+  if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
     try{
       actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
-        menu,garden,needs,goal:state.currentGoal,vending,
+        menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
       }));
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }

@@ -8,7 +8,7 @@ import {effectFromExperience,observedPosition,type ObservableEffect} from "./obs
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
-import { inspectFruit, pickFruit, eatFruit, discardFruit, type foodView } from "../food";
+import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
@@ -206,18 +206,22 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
         verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:picked.treeId});
-      } else if (call.name === "eat_fruit") {
-        if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
-        const eaten=await traced(env.DB,"inspect",`Eat ${call.fruit} fruit`,
-          ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat),
+      } else if (call.name === "eat_fruit" || call.name === "eat_item") {
+        const subject=call.name==="eat_fruit"?call.fruit:call.item;
+        if(call.name==="eat_fruit"&&!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
+        if(call.name==="eat_item"&&(!menu.tools.includes(call.name)||!menu.edibleItems?.includes(subject)))
+          throw Error("Food not offered");
+        const eaten=await traced(env.DB,"inspect",`Eat ${subject}`,
+          ()=>call.name==="eat_fruit"?eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat)
+            :eatItem(env.DB,call.item,state.emotions.hunger,rate),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
-        toolOutcome=describeMeal({fruit:eaten.fruit,beforeFullness:100-eaten.before,
-          afterFullness:100-eaten.after,censored:eaten.censored});
+        toolOutcome=describeMeal({...(call.name==="eat_fruit"?{fruit:subject}:{item:subject}),
+          beforeFullness:100-eaten.before,afterFullness:100-eaten.after,censored:eaten.censored});
         await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
-        actionOutcome=mealActionOutcome(eaten.fruit,100-eaten.before,100-eaten.after,eaten.censored);
-        verifiedExperience={type:"eating",subject:eaten.fruit,before:eaten.before,after:eaten.after,censored:eaten.censored};
-        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,censored:eaten.censored,difference:eaten.after-eaten.before});
+        actionOutcome=mealActionOutcome(subject,100-eaten.before,100-eaten.after,eaten.censored,call.name);
+        verifiedExperience={type:"eating",subject,before:eaten.before,after:eaten.after,censored:eaten.censored};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject,censored:eaten.censored,difference:eaten.after-eaten.before});
       } else if (call.name === "discard_fruit") {
         if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
         await discardFruit(env.DB,call.fruit);

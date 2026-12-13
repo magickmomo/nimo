@@ -183,3 +183,72 @@ test("after reflection at critical fullness both trial arms retain the fruit tha
  assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
  for(const arm of [treatment,control])assert.match(arm.result.toolOutcome,/^Ate red/);
 });
+
+const rollout={ACTION_OUTCOME_MEMORY:undefined,ACTION_OUTCOME_RECORDING:"true",ACTION_OUTCOME_RECALL:"meals"};
+
+test("adding a non-fruit to the engine enables eating and later recall without a memory rule",async t=>{
+ const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
+ const rules=LIVE_GARDEN_RULES.consumables;
+ assert.equal(rules.carrot,undefined);
+ t.after(()=>{delete rules.carrot});
+ sqlite.exec(`UPDATE world_settings SET hunger_rate=0;
+   UPDATE world SET state=json_set(state,'$.emotions.hunger',0.65);
+   INSERT INTO garden_inventory(kind) VALUES ('carrot'),('carrot'),('tomato'),('watering_can');
+   INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red');`);
+ const run=(name,args={})=>step(DB,name,args,false,rollout);
+ const before=await run("think");
+ assert.ok(!before.payload.tools.some(tool=>tool.name==="eat_item"));
+ rules.carrot=-12; // Test world only. No effect is supplied in the prompt.
+ const carrot=await run("eat_item",{item:"carrot"});
+ assert.deepEqual(carrot.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum,["carrot"]);
+ assert.equal(carrot.context.observedActionHistory,undefined);
+ assert.doesNotMatch(carrot.payload.input,/hungerDelta|consumables|\+12 fullness/);
+ assert.match(carrot.result.toolOutcome,/Ate carrot\. Fullness 35% → 47%/);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM garden_inventory WHERE kind='carrot'").get().n,1);
+ const measured=checkedEvidence(sqlite,["eat_item","carrot",""],"EAT_OK");
+ assert.equal(measured.changes[0].delta,12);
+ const episode=JSON.parse(sqlite.prepare("SELECT outcome_json FROM episodic_memory WHERE subject='carrot' ORDER BY event_id DESC LIMIT 1").get().outcome_json);
+ assert.equal(episode.needEffects[0].subjectId,"food:carrot");
+ assert.equal(episode.item,"carrot");
+ assert.equal(episode.fruit,undefined);
+ await run("eat_fruit",{fruit:"red"});
+ for(const path of ["one.txt","two.txt"])await run("write_document",{path,content:"Garden notes."});
+ rules.carrot=6; // A changed hidden effect must not replace an observation until tried.
+ const [on,off]=await restart();
+ const observed=await step(on,"eat_item",{item:"carrot"},false,rollout);
+ const control=await step(off,"eat_item",{item:"carrot"},false,{...rollout,ACTION_OUTCOME_RECALL:"off"});
+ compareRecall(observed,control,["eat_fruit(red): fullness -18 (n=1)","eat_item(carrot): fullness +12 (n=1)"]);
+ assert.match(observed.result.toolOutcome,/\(-6 percentage points\)/);
+ const depleted=await step(on,"think",{},false,rollout);
+ assert.ok(!depleted.payload.tools.some(tool=>tool.name==="eat_item"));
+ assert.deepEqual(depleted.context.observedActionHistory,["eat_fruit(red): fullness -18 (n=1)"]);
+});
+
+test("meal scope records garden history without leaking a matching full-bag outcome",async t=>{
+ const {sqlite,DB,step}=fixture(t,"Harvest the carrots");
+ sqlite.exec(`UPDATE world_position SET x=9,y=10;
+   UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot' WHERE id='plot_001';`);
+ for(let i=0;i<9;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+ const failure=await step(DB,"harvest_crop",{plotId:"plot_001"},false,rollout);
+ assert.match(failure.result.toolOutcome,/Bag already full/);
+ checkedEvidence(sqlite,["harvest_crop","carrot","bag_full"],"WRITE_ERROR");
+ const next=await step(DB,"think",{},false,rollout);
+ assert.equal(next.context.observedActionHistory,undefined);
+ assert.equal(next.context.currentBlockers,undefined);
+ assert.ok(next.context.availableActions.includes("harvest_crop"));
+});
+
+test("recording can be paused independently while keeping both foods available at critical fullness",async t=>{
+ const {sqlite,DB,step}=fixture(t,"Improve fullness");
+ sqlite.exec(`UPDATE world_settings SET hunger_rate=0;
+   UPDATE world SET state=json_set(state,'$.emotions.hunger',0.72);
+   INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red'),('amber');`);
+ await step(DB,"eat_fruit",{fruit:"red"},false,{...rollout,ACTION_OUTCOME_RECALL:"off"});
+ await step(DB,"think",{},false,rollout);
+ const next=await step(DB,"eat_fruit",{fruit:"amber"},false,{...rollout,
+   REFLECTION_FOLLOW_THROUGH:"true",ACTION_OUTCOME_RECORDING:"false"});
+ assert.deepEqual(next.context.observedActionHistory,["eat_fruit(red): fullness -18 (n=1)"]);
+ assert.deepEqual(next.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+ assert.match(next.result.toolOutcome,/Ate amber/);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,1);
+});

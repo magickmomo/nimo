@@ -15,6 +15,7 @@ export type ActionMenu = {
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];
+  edibleItems?: readonly string[];
   heldFruit: ("amber"|"blue"|"red")[];
   discardFruitChoices?: ActionMenu["heldFruit"];
   vendingItemIds: string[];
@@ -39,6 +40,14 @@ export type ActionMenu = {
   travelObjectIds?:string[];
   discoveryMarker?:{status:"placed"|"awaiting_approval";at:{x:number;y:number}};
 };
+/** Food identity follows the executable menu. Retain original fruit keys for existing saves. */
+export function offeredMeals(menu:ActionMenu){
+  return [
+    ...(menu.tools.includes("eat_fruit")?menu.heldFruit.map(target=>({action:"eat_fruit",target})):[]),
+    ...(menu.tools.includes("eat_item")?(menu.edibleItems??[]).map(target=>({action:"eat_item",target})):[]),
+  ];
+}
+
 const dir = (d:string):d is Direction => ["north","south","east","west"].includes(d);
 
 /** Build actual offered actions from verified perception and persistent memory.
@@ -166,6 +175,8 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false)
     if(menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
     if(menu.tools.includes("plant_wildflower_seed"))variants.push(obj({name:{type:"string",enum:["plant_wildflower_seed"]},direction:{type:"string",enum:menu.flowerPlantDirections}}));
     if(menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
+    if(menu.tools.includes("eat_item")&&menu.edibleItems?.length)
+      variants.push(obj({name:{type:"string",enum:["eat_item"]},item:{type:"string",enum:menu.edibleItems}}));
     if(menu.heldFruit.length)variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
     if((menu.discardFruitChoices??menu.heldFruit).length)variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.discardFruitChoices??menu.heldFruit}}));
     if(menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
