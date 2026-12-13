@@ -1,0 +1,29 @@
+name: Nimo observed action evidence pilot
+on:
+  push:
+    branches: [experiment/action-evidence-266]
+    paths: ['.github/workflows/action-evidence-266.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-action-evidence-266
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2 js-tiktoken@1.0.21
+      - run: node world-worker/scripts/action-evidence-pilot.mjs
+      - name: Luna paired replay under five pence
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/action-evidence-pilot.mjs paid
