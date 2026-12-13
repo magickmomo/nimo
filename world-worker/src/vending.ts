@@ -1,18 +1,19 @@
 import type {Point} from "../../shared/world-model/world-map";
+import {LIVE_GARDEN_LANDMARKS} from "../../shared/world-model/live-garden-layout";
 import {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
 import {transactionGuardSql} from "./garden";
 import {itemDefinition} from "../../shared/world-model/item-registry";
 export {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
 
 /** Physical vending state, not a suggested quest or prompt reward. */
-export const VENDING_MACHINE_ID="vending_001";
+export const VENDING_MACHINE_ID=LIVE_GARDEN_LANDMARKS.VM.id;
 export type VendingItemId=typeof VENDING_ITEMS[number]["id"];
 // A permanent purchase receipt doubles as the equipment unlock. The join
 // hits the ledger's primary key and adds no extra snapshot request.
 const HELMET_RECEIPT="equipment:mining_helmet";
-const MACHINE_POSITION:Point={x:7,y:3};
 export function isAdjacentToVending(position:Point) {
-  return Math.abs(position.x-MACHINE_POSITION.x)+Math.abs(position.y-MACHINE_POSITION.y)===1;
+  const machine=LIVE_GARDEN_LANDMARKS.VM;
+  return Math.abs(position.x-machine.x)+Math.abs(position.y-machine.y)===1;
 }
 export function vendingItem(id:string){return VENDING_ITEMS.find(item=>item.id===id);}
 export async function vendingSnapshot(db:D1Database) {

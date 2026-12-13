@@ -10,7 +10,7 @@ import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-mo
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
-import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
+import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
@@ -282,7 +282,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length,replayDeadline,lastRestedAt,sleeping]);
 
   // D1 owns the route and arrival; presentation alone interpolates the shared timeline.
-  const authoritative=position??{x:4,y:4};
+  const authoritative=position??START_POSITION;
   const frame=movementFrame({position:authoritative,journey,now:clock,sleeping,lastRestedAt,budgetBenchRest,
     replay:replayIsCurrent?replay:null});
   const {walking:moving,seated}=frame;

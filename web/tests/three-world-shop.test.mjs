@@ -32,7 +32,10 @@ test("the enlarged shop stays centred on the visual five-by-three footprint",asy
   assert.ok(dimensions.x*scale<=2.92 && dimensions.z*scale<=4.92);
   assert.ok(dimensions.z*scale>3.5,"Shop mesh widens while keeping its proportions");
   const layout=readFileSync(new URL("../../shared/world-model/live-garden-layout.ts",import.meta.url),"utf8");
-  assert.match(layout,/id:"store_001",x:11,y:4/);
-  assert.doesNotMatch(layout,/footprints:[^\n]*store_001/);
+  const code=ts.transpileModule(layout,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+  const {LIVE_GARDEN_LANDMARKS,GARDEN_FOOTPRINTS}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  const shop=LIVE_GARDEN_LANDMARKS.SH;
+  assert.equal(shop.id,SHOP_ID);
+  assert.equal(GARDEN_FOOTPRINTS[SHOP_ID],undefined);
   assert.ok(shopDisplayCenter(11,4).x+corners[1].x<=15.5);
 });
