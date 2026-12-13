@@ -217,7 +217,8 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
         // A transient model timeout should not void a whole arm; count the
         // failure and continue, but halt if failures pile up.
         const failures=attempts.filter(a=>a==="model_error").length;
-        if(offline||failures>3)throw Error("Model decision failed");
+        const transient=/timeout|timed out|aborted/i.test(String(trace?.result??""));
+        if(offline||!transient||failures>3)throw Error("Model decision failed");
         log(`Continuing after model_error (${failures} so far)`);
       }
     }
