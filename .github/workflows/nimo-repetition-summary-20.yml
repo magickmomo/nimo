@@ -75,3 +75,4 @@ jobs:
             ${{ runner.temp }}/nimo-comparison.txt
           if-no-files-found: ignore
 # Trigger: run 3 (offline mock queue fix)
+# Trigger: run 4 (offline diagnostic)
