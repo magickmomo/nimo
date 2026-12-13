@@ -16,7 +16,6 @@ jobs:
       DECISIONS: '50'
       STRUCTURED_THINKING: 'true'
       INTENTION_PROGRESS: 'true'
-      SNAPSHOT_STALL_SCREEN: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +33,8 @@ jobs:
           node --input-type=module -e 'import {writeStallFixture} from "./world-worker/scripts/stall-screen.mjs"; writeStallFixture(process.argv[1]);' "$RUNNER_TEMP/nimo-stall.sqlite"
           python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' "$RUNNER_TEMP/nimo-stall.sqlite" > "$RUNNER_TEMP/nimo-stall.sql"
       - name: Verify both arm contexts without model calls
+        env:
+          SNAPSHOT_STALL_SCREEN: 'true'
         run: |
           for mode in false true; do
             REPETITION_SUMMARY="$mode" node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-preflight.json" --preflight
@@ -44,6 +45,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'false'
           SNAPSHOT_TOLERATE_REJECTIONS: 'true'
+          SNAPSHOT_STALL_SCREEN: 'true'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-baseline-results.json"
       - name: Summary, 50 Luna attempts from the same fixture
         if: github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'
@@ -51,6 +53,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'true'
           SNAPSHOT_TOLERATE_REJECTIONS: 'true'
+          SNAPSHOT_STALL_SCREEN: 'true'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-treatment-results.json"
       - name: Compare verified progress
         if: always() && github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'

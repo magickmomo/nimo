@@ -34,7 +34,7 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
   const runner=fileURLToPath(new URL("../scripts/snapshot-experiment.mjs",import.meta.url));
   const run=spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(mock)}`,
     runner,snapshot,output,new Date().toISOString(),evidence],{
-    env:{...process.env,DECISIONS:"20",SNAPSHOT_TOLERATE_REJECTIONS:"false",OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
+    env:{...process.env,SNAPSHOT_STALL_SCREEN:"false",DECISIONS:"20",SNAPSHOT_TOLERATE_REJECTIONS:"false",OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
       // Pin the flag set this diagnostic scenario was written against; the
       // snapshot harness otherwise defaults to the live flag set.
       COMPACT_CONTEXT:"false",ACTION_SEQUENCES:"false",INTEGRATED_ACTION_QUEUE:"false",
@@ -63,7 +63,7 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
 
   const exercise=(source,limit=2)=>spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(source)}`,
     runner,snapshot,output],{
-    env:{...process.env,DECISIONS:String(limit),SNAPSHOT_TOLERATE_REJECTIONS:"true",
+    env:{...process.env,SNAPSHOT_STALL_SCREEN:"false",DECISIONS:String(limit),SNAPSHOT_TOLERATE_REJECTIONS:"true",
       OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
       COMPACT_CONTEXT:"false",ACTION_SEQUENCES:"false",INTEGRATED_ACTION_QUEUE:"false",
       REFLECTION_COMMITMENTS:"false",REFLECTION_FOLLOW_THROUGH:"false",REPETITION_SUMMARY:"false"},
@@ -76,7 +76,7 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
     const noFetch='globalThis.fetch=()=>{throw Error("Network is forbidden in preflight")};';
     const probe=spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(noFetch)}`,
       runner,snapshot,output,"--preflight"],{
-      env:{...process.env,OPENAI_API_KEY:"",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
+      env:{...process.env,SNAPSHOT_STALL_SCREEN:"false",OPENAI_API_KEY:"",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
         INTEGRATED_ACTION_QUEUE:"true",REPETITION_SUMMARY:mode},
       encoding:"utf8",
     });
