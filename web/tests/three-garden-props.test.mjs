@@ -11,12 +11,16 @@ async function load(path){
 const {benchCenter,benchDisplayPoint,insideBenchFootprint,BENCH_ROTATION,BENCH_WIDTH,gardenTreeFruit}=await load("../app/world/three-garden-placement.ts");
 const {makeGardenWell,makeGardenBench}=await load("../app/world/three-garden-props.ts");
 const {makeFruitTree}=await load("../app/world/three-tree.ts");
-test("the two-tile bench and 3D well keep the simulation anchors unchanged",()=>{
+test("the two-tile bench and 3D well use fixed-layout anchors",async()=>{
   const b=makeGardenBench(),w=makeGardenWell();
-  assert.deepEqual(benchCenter(5,12),{x:5,z:11.5});
-  assert.deepEqual(benchDisplayPoint(5,12,1,.11),{x:5.11,z:10.5});
-  assert.ok(insideBenchFootprint(5,12,5,11)&&insideBenchFootprint(5,12,5,12));
-  assert.equal(insideBenchFootprint(5,12,6,12),false);
+  const {LIVE_GARDEN_LANDMARKS,GARDEN_FOOTPRINTS}=await load("../../shared/world-model/live-garden-layout.ts");
+  const {x,y,id}=LIVE_GARDEN_LANDMARKS.BN;
+  assert.deepEqual(GARDEN_FOOTPRINTS[id],{width:1,height:2,offsetY:-1});
+  assert.equal(LIVE_GARDEN_LANDMARKS.WE.kind,"well");
+  assert.deepEqual(benchCenter(x,y),{x,z:y-.5});
+  assert.deepEqual(benchDisplayPoint(x,y,1,.11),{x:x+.11,z:y-1.5});
+  assert.ok(insideBenchFootprint(x,y,x,y-1)&&insideBenchFootprint(x,y,x,y));
+  assert.equal(insideBenchFootprint(x,y,x+1,y),false);
   const across=new Vector3(1,0,0).applyAxisAngle(new Vector3(0,1,0),BENCH_ROTATION);
   assert.ok(Math.abs(across.x)<1e-9 && across.z===-1);
   const bounds=new Box3();
@@ -25,9 +29,6 @@ test("the two-tile bench and 3D well keep the simulation anchors unchanged",()=>
   const well=new Box3().setFromObject(w.object).getSize(new Vector3());
   assert.ok(size.x>1.7 && size.x<=BENCH_WIDTH+.16);
   assert.ok(well.y>.8 && well.x<1.3);
-  const layout=readFileSync(new URL("../../shared/world-model/live-garden-layout.ts",import.meta.url),"utf8");
-  assert.match(layout,/id:"garden_nook_001",x:5,y:12/);
-  assert.match(layout,/id:"well_001",x:10,y:7/);
   b.dispose();w.dispose();
 });
 test("all five trees match the world's fruit varieties and can use an observed override",()=>{

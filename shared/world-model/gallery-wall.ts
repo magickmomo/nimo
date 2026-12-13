@@ -1,8 +1,8 @@
-import type {Point,WorldObject} from "./map-layout";
+import type {Point} from "./map-layout";
+import {LIVE_GARDEN_LANDMARKS} from "./live-garden-layout";
 
-export const GALLERY_WALL_ID="gallery_wall_001";
-// Beyond the right end of the bench, on the same tile axis.
-export const GALLERY_WALL={id:GALLERY_WALL_ID,x:5,y:9,kind:"gallery_wall"} as const satisfies WorldObject;
+export const GALLERY_WALL=LIVE_GARDEN_LANDMARKS.GA;
+export const GALLERY_WALL_ID=GALLERY_WALL.id;
 
 export function isByGalleryWall(position:Point){
   return Math.abs(position.x-GALLERY_WALL.x)+Math.abs(position.y-GALLERY_WALL.y)===1;

@@ -7,18 +7,20 @@ const tickSource=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"ut
 const load=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const moduleSource=load("../src/vending.ts");
 const vending=await importTypeScript(new URL("../src/vending.ts",import.meta.url));
-const worldMap=load("../../shared/world-model/live-garden-layout.ts");
+const {LIVE_GARDEN_LANDMARKS}=await importTypeScript(new URL("../../shared/world-model/live-garden-layout.ts",import.meta.url));
 const index=load("../src/turn/execute-action.ts");
 const schema=load("../schema.sql");
 const actionMenu=load("../src/action-menu.ts");
 const decision=load("../src/decision-schema.ts");
 
 test("machine is a blocking world object with reachable adjacent access",()=>{
-  assert.match(worldMap,/vending_001",x:7,y:3,kind:"machine"/);
-  assert.equal(vending.isAdjacentToVending({x:6,y:3}),true);
-  assert.equal(vending.isAdjacentToVending({x:7,y:2}),true);
-  assert.equal(vending.isAdjacentToVending({x:7,y:3}),false);
-  assert.equal(vending.isAdjacentToVending({x:1,y:1}),false);
+  const {id,x,y,kind}=LIVE_GARDEN_LANDMARKS.VM;
+  assert.equal(id,vending.VENDING_MACHINE_ID);
+  assert.equal(kind,"machine");
+  assert.equal(vending.isAdjacentToVending({x:x-1,y}),true);
+  assert.equal(vending.isAdjacentToVending({x,y:y-1}),true);
+  assert.equal(vending.isAdjacentToVending({x,y}),false);
+  assert.equal(vending.isAdjacentToVending({x:x+1,y:y+1}),false);
 });
 test("catalog is finite and never invents coins or purchased items",()=>{
   assert.deepEqual(vending.VENDING_ITEMS.filter(item=>item.id.includes("seed")).map(item=>[item.id,item.price]),[["seed_packet",2],["carrot_seeds",3],["tomato_seeds",4]]);
