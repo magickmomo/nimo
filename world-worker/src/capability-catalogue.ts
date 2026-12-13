@@ -41,6 +41,7 @@ export function buildCapabilityCatalogue(
   food: {inventory:{fruit:string}[]; capacity:number; trees:{id:string;last_seen_stock:number|null}[]},
   vending: {inspected:boolean;coins:number;items:readonly {readonly id:string;readonly price:number}[]},
   knownObjectIds: readonly string[],
+  projectShopEffects=true,
 ): Capability[] {
   const known = new Set(knownObjectIds);
   const supplies = garden.inventory;
@@ -52,7 +53,7 @@ export function buildCapabilityCatalogue(
   const quote=menu.saleQuote;
   const saleHint=quote?`Shop: how many ${quote.item} to sell? 1–${quote.max} or cancel. ${quote.price} coin(s) each.`:canSellHere
     ? shopInventory(menu)
-    : known.has("store_001")?shopSaleHint(carriedKinds,garden.capacity-garden.inventoryUsed):null;
+    : projectShopEffects&&known.has("store_001")?shopSaleHint(carriedKinds,garden.capacity-garden.inventoryUsed):null;
   const room = garden.inventoryUsed < garden.capacity;
 
   const items = [

@@ -4,13 +4,14 @@ import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const {tick}=await loadWorldWorker();
 
-function fixture(t,name,args,setup){
+function fixture(t,name,args,setup,beforeReply){
  const {DB,sqlite}=isolatedWorld();
  t.after(()=>sqlite.close());
  sqlite.exec(setup);
  const requests=[];
  t.mock.method(globalThis,"fetch",async (_url,init)=>{
   requests.push(JSON.parse(init.body));
+  beforeReply?.(sqlite);
   return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
    ...args,goal:null,intentDisposition:"keep",
   })}]});
@@ -111,4 +112,74 @@ test("taking the can explains a full bag at the well and cannot duplicate the ca
  await f.run();
  assert.equal(f.tool(2),undefined);
  assert.equal(count(f.sqlite,"garden_inventory"),1);
+});
+
+const context=(f,i)=>JSON.parse(f.requests[i].input.split("\n\n")[1]);
+function latestActionOutcome(sqlite){
+ const r=sqlite.prepare("SELECT outcome_json FROM episodic_memory ORDER BY event_id DESC LIMIT 1").get();
+ return JSON.parse(r.outcome_json).actionOutcome;
+}
+
+test("harvest records a confirmed no-op or committed changes, without pre-action notices",async t=>{
+ const f=fixture(t,"harvest_crop",{plotId:"plot_001"},`
+   UPDATE world_position SET x=9,y=10;
+   UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot' WHERE id='plot_001';
+   ${flowers(9)}`);
+ assert.match((await f.run()).toolOutcome,/Bag already full/);
+ assert.equal(context(f,0).currentBlockers,undefined);
+ assert.deepEqual(latestActionOutcome(f.sqlite),{
+   action:"harvest_crop",target:"carrot",location:"plot_001",result:"blocked",condition:"bag_full",missing:1,
+ });
+ f.sqlite.exec(removeFlower);
+ assert.match((await f.run()).toolOutcome,/HARVEST_CROP OK/);
+ assert.equal(context(f,1).currentBlockers,undefined);
+ assert.deepEqual(f.tool(0),f.tool(1));
+ assert.deepEqual(latestActionOutcome(f.sqlite),{
+   action:"harvest_crop",target:"carrot",location:"plot_001",result:"applied",
+   changes:[{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-1}],
+   transitions:[{fact:"plotStage",before:"ready",after:"empty"}],
+ });
+});
+
+test("buying records resource failures and committed changes using item rules",async t=>{
+ const f=fixture(t,"buy_item",{itemId:"carrot_seeds"},`
+  UPDATE world_position SET x=7,y=4;
+  UPDATE vending_state SET coins=1,inspected_at='2026-12-08T00:00:00Z';
+  ${flowers(9)}`);
+ assert.match((await f.run()).toolOutcome,/cost 3 coins/);
+ assert.equal(context(f,0).currentBlockers,undefined);
+ assert.equal(latestActionOutcome(f.sqlite).condition,"insufficient_coins");
+ f.sqlite.exec("UPDATE vending_state SET coins=3");
+ assert.match((await f.run()).toolOutcome,/Inventory full/);
+ assert.equal(latestActionOutcome(f.sqlite).condition,"bag_full");
+ f.sqlite.exec(removeFlower);
+ assert.match((await f.run()).toolOutcome,/Bought carrot seeds for 3 coins/);
+ assert.deepEqual(f.tool(0),f.tool(2));
+ assert.deepEqual(latestActionOutcome(f.sqlite),{action:"buy_item",target:"carrot_seeds",result:"applied",
+   changes:[{metric:"coins",delta:-3},{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-1}]});
+ assert.equal(f.sqlite.prepare("SELECT coins FROM vending_state").get().coins,0);
+});
+
+test("equipment purchases do not use a bag slot",async t=>{
+ const f=fixture(t,"buy_item",{itemId:"mining_helmet"},`
+  UPDATE world_position SET x=7,y=4;
+  UPDATE vending_state SET coins=50,inspected_at='2026-12-08T00:00:00Z';
+  ${flowers(9)}`);
+ assert.match((await f.run()).toolOutcome,/Bought and put on the mining helmet/);
+ assert.deepEqual(latestActionOutcome(f.sqlite),{action:"buy_item",target:"mining_helmet",result:"applied",
+   changes:[{metric:"coins",delta:-50}],transitions:[{fact:"ownership",before:"not_owned",after:"owned"}]});
+ assert.equal(count(f.sqlite,"wildflower_inventory"),9);
+});
+
+
+test("a purchase reports no change if the coins change before execution",async t=>{
+ const f=fixture(t,"buy_item",{itemId:"carrot_seeds"},
+  `UPDATE world_position SET x=7,y=4;
+    UPDATE vending_state SET coins=3,inspected_at='2026-12-08T00:00:00Z';`,
+  sqlite=>sqlite.exec("UPDATE vending_state SET coins=2"));
+ assert.match((await f.run()).toolOutcome,/cost 3 coins/);
+ assert.equal(context(f,0).currentBlockers,undefined);
+ assert.equal(latestActionOutcome(f.sqlite).condition,"insufficient_coins");
+ assert.equal(count(f.sqlite,"garden_inventory"),0);
+ assert.equal(f.sqlite.prepare("SELECT coins FROM vending_state").get().coins,2);
 });

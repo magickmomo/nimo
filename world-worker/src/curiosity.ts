@@ -15,6 +15,7 @@ const ACTIONS:Record<string,Activity> = {
   pick_flowers:{name:"flower_gathering",category:"nature",phase:"instant"},
   plant_wildflower_seed:{name:"gardening",category:"gardening",phase:"instant"},
   discard_wildflower:{name:"inventory_management",category:"survival",phase:"instant"},
+  eat_item:{name:"eating",category:"survival",phase:"instant"},
   eat_fruit:{name:"eating",category:"survival",phase:"instant"},
   discard_fruit:{name:"inventory_management",category:"survival",phase:"instant"},
   take_can:{name:"gardening",category:"gardening",phase:"instant"},
@@ -107,6 +108,7 @@ export function verifiedActivityEvidence(action:string,detail:{
    if(!subject||detail.comparison==="unchanged"||!detail.comparison)return null;
    return {key:"inspect:"+subject+":"+(detail.comparison==="changed"?"change:"+(detail.inspectionVersion??"unknown"):"first"),
      strength:"meaningful"};
+  case "eat_item":
   case "eat_fruit":
    return subject&&(detail.informativeTrials??0)===0&&!detail.censored&&
      Number.isFinite(detail.difference)&&Math.abs(detail.difference!)>=0.02

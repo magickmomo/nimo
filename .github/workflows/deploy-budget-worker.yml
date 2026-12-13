@@ -63,6 +63,9 @@ jobs:
           if ! jq -e '.[0].success == true and (.[0].results | map([.id,.x,.y])) == [["plot_001",10,10],["plot_002",11,10],["plot_003",10,11],["plot_004",11,11]]' <<< "$beds" >/dev/null; then
             echo "Allotment positions did not update; refusing to deploy"; exit 1
           fi
+          npx wrangler d1 execute nimo-world --remote --file=migrations/048_action_outcomes.sql
+          npx wrangler d1 execute nimo-world --remote --file=migrations/049_action_effects.sql
+          npx wrangler d1 execute nimo-world --remote --command="SELECT a.lookup_key,a.event_id,a.observations,a.outcome_json,e.metric,e.samples,e.total,e.minimum,e.maximum FROM action_outcomes a LEFT JOIN action_effects e ON e.lookup_key=a.lookup_key LIMIT 0"
           if grep -Fqx 'DISCOVERY_MARKER_ENABLED = "true"' wrangler.toml; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/042_discovery_marker.sql
             marker="$(npx wrangler d1 execute nimo-world --remote --json --command="SELECT count(*) AS expected_objects FROM sqlite_master WHERE (type='table' AND name='discovery_marker') OR (type='trigger' AND name='discovery_marker_approved')")"

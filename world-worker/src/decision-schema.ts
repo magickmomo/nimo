@@ -1,3 +1,4 @@
+import {isConsumable,type AdditionalFood} from "./food";
 import {markerNote} from "./world/discovery-marker";
 import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
@@ -38,6 +39,7 @@ export type DecisionTool =
   | { name: "pick_flowers"; patchId:string }
   | { name: "plant_wildflower_seed"; direction:"north"|"south"|"east"|"west" }
   | { name: "discard_wildflower"; kind:"wildflower"|"flower_seed" }
+  | { name: "eat_item"; item: AdditionalFood }
   | { name: "eat_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "discard_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "buy_item"; itemId: VendingItemId }
@@ -61,7 +63,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = [TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = [TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -155,6 +157,9 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "discard_wildflower") {
       if(!["wildflower","flower_seed"].includes(String(tool.kind)))fail("Invalid flower item");
       toolCall={name:"discard_wildflower",kind:tool.kind as "wildflower"|"flower_seed"};
+    } else if(tool.name==="eat_item"){
+      if(!isConsumable(tool.item))fail("Invalid food");
+      toolCall={name:"eat_item",item:tool.item};
     } else if (tool.name === "eat_fruit" || tool.name === "discard_fruit") {
       if (!["amber","blue","red"].includes(String(tool.fruit)))fail("Invalid fruit type");
       toolCall={name:tool.name,fruit:tool.fruit as "amber"|"blue"|"red"};

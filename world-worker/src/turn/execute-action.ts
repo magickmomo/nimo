@@ -1,3 +1,4 @@
+import {ActionBlocked,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
@@ -7,16 +8,16 @@ import {effectFromExperience,observedPosition,type ObservableEffect} from "./obs
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
-import { inspectFruit, pickFruit, eatFruit, discardFruit, type foodView } from "../food";
+import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
-import { takeCan, fillCan, plantSeed, waterPlot, harvestCrop, sellItem, buySeeds, nearObject, type SaleQuote } from "../garden";
+import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult, nearObject, type SaleQuote } from "../garden";
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbook, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
@@ -67,6 +68,7 @@ export async function executeAction(env: Env, {
   let movementEffect:ObservableEffect|undefined;
   let outcomeEventId:number|null=null;
   let toolEventId:number|null=null;
+  let actionOutcome:ActionOutcome|null=null;
   const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
     const id=await log(db,kind,content,action);
     toolEventId=id;
@@ -204,17 +206,22 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
         verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:picked.treeId});
-      } else if (call.name === "eat_fruit") {
-        if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
-        const eaten=await traced(env.DB,"inspect",`Eat ${call.fruit} fruit`,
-          ()=>eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat),
+      } else if (call.name === "eat_fruit" || call.name === "eat_item") {
+        const subject=call.name==="eat_fruit"?call.fruit:call.item;
+        if(call.name==="eat_fruit"&&!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
+        if(call.name==="eat_item"&&(!menu.tools.includes(call.name)||!menu.edibleItems?.includes(subject)))
+          throw Error("Food not offered");
+        const eaten=await traced(env.DB,"inspect",`Eat ${subject}`,
+          ()=>call.name==="eat_fruit"?eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat)
+            :eatItem(env.DB,call.item,state.emotions.hunger,rate),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
-        toolOutcome=describeMeal({fruit:eaten.fruit,beforeFullness:100-eaten.before,
-          afterFullness:100-eaten.after,censored:eaten.censored});
+        toolOutcome=describeMeal({...(call.name==="eat_fruit"?{fruit:subject}:{item:subject}),
+          beforeFullness:100-eaten.before,afterFullness:100-eaten.after,censored:eaten.censored});
         await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
-        verifiedExperience={type:"eating",subject:eaten.fruit,before:eaten.before,after:eaten.after,censored:eaten.censored};
-        noveltyEvidence=verifiedActivityEvidence(call.name,{subject:eaten.fruit,censored:eaten.censored,difference:eaten.after-eaten.before});
+        actionOutcome=mealActionOutcome(subject,100-eaten.before,100-eaten.after,eaten.censored,call.name);
+        verifiedExperience={type:"eating",subject,before:eaten.before,after:eaten.after,censored:eaten.censored};
+        noveltyEvidence=verifiedActivityEvidence(call.name,{subject,censored:eaten.censored,difference:eaten.after-eaten.before});
       } else if (call.name === "discard_fruit") {
         if(!menu.heldFruit.includes(call.fruit))throw Error("Fruit not carried");
         await discardFruit(env.DB,call.fruit);
@@ -241,6 +248,7 @@ export async function executeAction(env: Env, {
         } else {
           toolOutcome="SELL_ITEM OK: "+result.sold;
           await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_ITEM_OK");
+          actionOutcome=result.outcome;
           noveltyEvidence=verifiedActivityEvidence("sell_item",{subject:item,completed:true});
         }
       } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop") {
@@ -254,7 +262,11 @@ export async function executeAction(env: Env, {
           if(call.name==="fill_can")return fillCan(env.DB,position,decisionKey);
           if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey,call.seed);
           if(call.name==="water_plot")return waterPlot(env.DB,position,call.plotId,decisionKey);
-          if(call.name==="harvest_crop")return harvestCrop(env.DB,position,call.plotId,decisionKey);
+          if(call.name==="harvest_crop"){
+            const harvested=await harvestCropResult(env.DB,position,call.plotId,decisionKey);
+            actionOutcome=harvested.outcome;
+            return harvested.message;
+          }
           throw Error("Unknown garden tool");
         },v=>v);
         toolOutcome=`${call.name.toUpperCase()} OK: ${result}`;
@@ -320,13 +332,14 @@ export async function executeAction(env: Env, {
           if(itemId==="mining_helmet")return buyMiningHelmet(env.DB,position);
           if(isAllotmentSeed(itemId)||itemId==="sketchpad"){
             const price=itemDefinition(itemId).buyPrice;
-            const message=isAllotmentSeed(itemId)
-              ? await buySeeds(env.DB,position,decisionKey,itemId)
-              : await buySketchbook(env.DB,decisionKey);
-            return {message,success:true,item:{id:itemId,price},coins:vending.coins-price,firstAttempt:true};
+            const result=isAllotmentSeed(itemId)
+              ? {...await buySeedsResult(env.DB,position,decisionKey,itemId),success:true}
+              : await buySketchbookResult(env.DB,decisionKey);
+            return {...result,item:{id:itemId,price},coins:vending.coins-(result.success?price:0),firstAttempt:result.success};
           }
           return attemptPurchase(env.DB,position,itemId,decisionKey);
         },result=>result.message);
+        actionOutcome="outcome" in purchase?purchase.outcome??null:null;
         toolOutcome=purchase.message;
         if(!purchase.success)toolFailed=true;
         await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");
@@ -349,10 +362,11 @@ export async function executeAction(env: Env, {
       }
     } catch (err) {
       toolFailed=true;
+      actionOutcome=err instanceof ActionBlocked?err.outcome:null;
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
-        return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
         noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
@@ -366,6 +380,6 @@ export async function executeAction(env: Env, {
       verifiedExperience={type:"failure",subject:call.name,reason:err instanceof Error?err.message:String(err)};
     }
   }
-  return {toolOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
+  return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

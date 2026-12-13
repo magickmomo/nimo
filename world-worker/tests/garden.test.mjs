@@ -195,3 +195,21 @@ test("the sale quantity works for separate fruit slots, rejects stale quantities
   assert.equal((await h.sql("SELECT COUNT(*) AS n FROM world_food_inventory WHERE fruit='amber'"))[0].n,5);
  }finally{h.close();}
 });
+
+test("a full bag records a typed crop-specific blocker and the same plot succeeds once space is free",async()=>{
+ const h=sqliteHarness(),pos={x:9,y:10};
+ try {
+  await h.sql("UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot'");
+  for(let i=0;i<9;i++)await h.sql("INSERT INTO world_food_inventory(fruit) VALUES('amber')");
+  await assert.rejects(()=>garden.harvestCropResult(h.db,pos,"plot_001","blocked"),e=>{
+   assert.deepEqual(e.outcome,{action:"harvest_crop",target:"carrot",location:"plot_001",result:"blocked",condition:"bag_full",missing:1});
+   return true;
+  });
+  const sale=await garden.sellItem(h.db,{x:11,y:5},"amber","sell",2);
+  assert.deepEqual(sale.outcome.changes,[{metric:"items",delta:-2},{metric:"coins",delta:2},{metric:"bagSlotsFree",delta:2}]);
+  const harvest=await garden.harvestCropResult(h.db,pos,"plot_001","opened");
+  assert.equal(harvest.outcome.target,"carrot");
+  assert.equal(harvest.outcome.result,"applied");
+  assert.deepEqual(harvest.outcome.changes,[{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-1}]);
+ }finally{h.close();}
+});
