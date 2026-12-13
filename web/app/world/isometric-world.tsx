@@ -340,7 +340,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
 
   const viewBox=`${viewX} ${viewY} ${viewWidth} ${viewHeight}`;
   const hoverId=useId().replace(/[^a-zA-Z0-9_-]/g,"");
-  const tileHover=useMapTileHover(canvasRef,MAP_PROJECTION,SIZE,viewBox,
+  const tileHover=useMapTileHover(canvasRef,MAP_PROJECTION,SIZE,viewBox,selectedObjectId,
     three.status==="ready"?three.hoverObject:undefined);
   const terrainRevision=three.active ? [
     showGrid,oracleActive,moving?route.map(p=>`${p.x}:${p.y}`).join(","):"",
@@ -433,7 +433,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
             data-three-heading={three.active&&sprite.kind==="nimo"?heading:undefined}
             data-three-nimo-glow={three.active&&sprite.kind==="nimo"&&oracleActive?true:undefined}
-            data-three-selected={three.active&&selectedObjectId===sprite.id?true:undefined}
             data-nimo-inventory-trigger={inventoryTrigger?true:undefined}
             data-garden-object={objectTrigger?sprite.id:undefined}
             data-map-hover-object={selectable?sprite.id:undefined}
@@ -458,7 +457,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
-              {selectedObjectId === sprite.id && <ellipse cx="0" cy="0" rx="26" ry="14" fill="none" stroke="#f1d58b" strokeWidth="3"/>}
               <g data-map-hover-art="" id={`garden-art-${hoverId}-${sprite.id}`}>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
                 <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>
