@@ -1,0 +1,76 @@
+name: Nimo repetition stall 50-attempt comparison
+on:
+  push:
+    branches: [experiment/nimo-repetition-summary]
+concurrency:
+  group: nimo-repetition-summary-50
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 60
+    env:
+      DECISIONS: '50'
+      STRUCTURED_THINKING: 'true'
+      INTENTION_PROGRESS: 'true'
+      SNAPSHOT_STALL_SCREEN: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check worker and experiment
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+          npm test --prefix world-worker
+      - name: Build one isolated reconstruction of the journal stall
+        run: |
+          node --input-type=module -e 'import {writeStallFixture} from "./world-worker/scripts/stall-screen.mjs"; writeStallFixture(process.argv[1]);' "$RUNNER_TEMP/nimo-stall.sqlite"
+          python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' "$RUNNER_TEMP/nimo-stall.sqlite" > "$RUNNER_TEMP/nimo-stall.sql"
+      - name: Verify both arm contexts without model calls
+        run: |
+          for mode in false true; do
+            REPETITION_SUMMARY="$mode" node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-preflight.json" --preflight
+          done
+      - name: Baseline, 50 Luna attempts
+        if: github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          REPETITION_SUMMARY: 'false'
+          SNAPSHOT_TOLERATE_REJECTIONS: 'true'
+        run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-baseline-results.json"
+      - name: Summary, 50 Luna attempts from the same fixture
+        if: github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          REPETITION_SUMMARY: 'true'
+          SNAPSHOT_TOLERATE_REJECTIONS: 'true'
+        run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-stall.sql" "$RUNNER_TEMP/nimo-treatment-results.json"
+      - name: Compare verified progress
+        if: always() && github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'
+        run: |
+          set -o pipefail
+          if [[ -s "$RUNNER_TEMP/nimo-baseline-results.json" && -s "$RUNNER_TEMP/nimo-treatment-results.json" ]]; then
+            node world-worker/scripts/analyse-results.mjs "$RUNNER_TEMP/nimo-baseline-results.json" "$RUNNER_TEMP/nimo-treatment-results.json" | tee "$RUNNER_TEMP/nimo-comparison.txt"
+          else
+            echo "Both arms did not finish; no behavioural comparison." | tee "$RUNNER_TEMP/nimo-comparison.txt"
+            exit 1
+          fi
+      - name: Upload redacted results
+        if: always() && github.event.head_commit.message == 'Run paid Nimo 50-attempt stall comparison'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimo-repetition-stall-50-results
+          path: |
+            ${{ runner.temp }}/nimo-baseline-results.json
+            ${{ runner.temp }}/nimo-treatment-results.json
+            ${{ runner.temp }}/nimo-comparison.txt
+      - name: Remove fixture and temporary results
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/nimo-stall.sqlite "$RUNNER_TEMP"/nimo-stall.sql "$RUNNER_TEMP"/nimo-preflight.json "$RUNNER_TEMP"/nimo-*-results.json "$RUNNER_TEMP"/nimo-comparison.txt

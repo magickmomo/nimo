@@ -36,7 +36,24 @@ function metrics(path) {
     }),
     { input: 0, output: 0 },
   );
+  const progress=data.stallProgress??[];
+  const firstProgress=progress.find(turn=>turn.verified.length)?.ordinal??null;
+  let dry=0,longestAfterProgress=0;
+  for(const turn of progress){
+    if(firstProgress===null||turn.ordinal<=firstProgress)continue;
+    dry=turn.verified.length?0:dry+1;
+    longestAfterProgress=Math.max(longestAfterProgress,dry);
+  }
   return {
+    snapshotSha256:data.initial?.snapshotSha256??null,
+    ...(data.stallScreen?{firstVerifiedProgress:firstProgress,
+      attemptsWithVerifiedProgress:progress.filter(turn=>turn.verified.length).length,
+      longestNoProgressRunAfterFirstProgress:firstProgress===null?null:longestAfterProgress,
+      verifiedOutcomes:Object.fromEntries([...new Set(progress.flatMap(turn=>turn.verified))]
+        .map(outcome=>[outcome,progress.filter(turn=>turn.verified.includes(outcome)).length])),
+      maxDecisionInput:Math.max(0,...(data.promptSizes??[]).map(row=>row.tokens)),
+      promptCompactions:(data.promptSizes??[]).filter(row=>row.trimmed).length,
+      guardFailure:data.guardFailure}:{}),
     decisions: decisions.length,
     attempts: data.attempts?.length ?? decisions.length,
     rejectedReplies: data.attempts?.filter(status => status === "model_error").length ?? 0,
@@ -65,7 +82,7 @@ const baseline = metrics(baselinePath);
 const treatment = metrics(treatmentPath);
 console.log(JSON.stringify({ baseline, treatment }, null, 2));
 if (!baseline.finished || !treatment.finished ||
-    baseline.attempts !== treatment.attempts || !baseline.decisions || !treatment.decisions) {
+    baseline.attempts !== treatment.attempts || baseline.snapshotSha256 !== treatment.snapshotSha256 || !baseline.decisions || !treatment.decisions) {
   console.error("Incomplete or unmatched trial; no behavioural comparison.");
   process.exit(1);
 }

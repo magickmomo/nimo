@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
+import {fitDecisionRequest,scoreStallTurn} from "./stall-screen.mjs";
 import { initialiseSnapshotClock } from "./snapshot-clock.mjs";
 import { sha256 } from "./snapshot-envelope.mjs";
 import { setTimeout } from "node:timers/promises";
@@ -43,6 +44,7 @@ export function importSnapshot(sql){
 
 async function run({snapshot,output,offline,preflight,capturedAt,privateOutput}){
   const log=console.log.bind(console);
+  const stallScreen=process.env.SNAPSHOT_STALL_SCREEN==="true";
   const originalFetch=globalThis.fetch;
   const key=process.env.OPENAI_API_KEY;
   if(!offline && !key)throw Error("Missing OpenAI API key");
@@ -71,6 +73,8 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
   await resumeJourney(DB,new Date(clock.startedAt));
   const calls=[], decisions=[], recall=[], reviews=[], attempts=[], privateTrace=[];
   let firstContext=null;
+  const stallProgress=[], promptSizes=[];
+  let guardFailure=null;
   const thoughts=[],thoughtExposure=[],intentions=[];
   const getMemory=sqlite.prepare("SELECT id,subject,statement,memory_kind,confidence,status,updated_at FROM consolidated_memories_v2 WHERE subject=?");
   const getDecisionTrace=sqlite.prepare("SELECT id,status,result,metadata FROM action_trace WHERE id>? AND kind='decide' ORDER BY id DESC LIMIT 1");
@@ -83,7 +87,7 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
   let finished=false;
   let requestPreflight=false;
   const env={DB,OPENAI_API_KEY:offline?"offline-placeholder":key,OPENAI_MODEL:"gpt-6-luna",
-    MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS,
+    MEMORY_CONSOLIDATION_ENABLED:stallScreen?"false":"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS,
     // Match the live flag set in wrangler.toml; arms differ only in
     // REPETITION_SUMMARY.
     COMPACT_CONTEXT:process.env.COMPACT_CONTEXT||"true",
@@ -149,7 +153,7 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
     if(origin!=="https://api.openai.com" || !["/v1/responses","/v1/chat/completions"].includes(pathname)){
       throw Error("Unexpected outbound request");
     }
-    const request=JSON.parse(init.body);
+    let request=JSON.parse(init.body);
     const mainDecision=pathname==="/v1/responses"&&request.model===env.OPENAI_MODEL;
     if(mainDecision && ++primary>target)throw Error("Decision budget exceeded");
     if(mainDecision){
@@ -157,6 +161,14 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
       const context=JSON.parse(request.input.split("\n\n",3)[1]);
       if(context.latestThinking?.purpose)thoughtExposure.push({ordinal:primary,eventId:context.latestThinking.id});
       if(primary===1)firstContext={needsPercent:context.needsPercent,position:context.perception.position,hasIntention:Boolean(context.currentIntention)};
+      if(stallScreen&&primary===1){
+        const expected=env.REPETITION_SUMMARY==="true";
+        if(context.recentExperiences?.length!==1||
+           (expected?(context.repetition?.activityCounts?.writing!==12):("repetition" in context))){
+          throw Error("Unexpected stalled fixture or arm context");
+        }
+        firstContext.historyCheck={rawEvents:1,summaryEnabled:expected,recentWriting:expected?12:null};
+      }
       if(primary===1 && initial.journey==="idle" && initial.storedFullness!==null && Math.abs(initial.storedFullness-context.needsPercent.fullness)>1){
         throw Error("First decision did not preserve stored fullness");
       }
@@ -212,6 +224,28 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
         tool.name==="reply"?{text:"Offline smoke test.",replyIntent:null,intentDisposition:"keep"}
            :thinkArgs)}]});
     }
+    if(stallScreen){
+      if(!mainDecision)throw Error("Auxiliary generation is disabled for the stall screen");
+      try{
+        const fitted=await fitDecisionRequest(request,async payload=>{
+          const {model,input,tools,tool_choice,parallel_tool_calls,reasoning}=payload;
+          const response=await originalFetch("https://api.openai.com/v1/responses/input_tokens",{
+            ...init, body:JSON.stringify({model,input,tools,tool_choice,parallel_tool_calls,reasoning}),
+          });
+          if(!response.ok)throw Error("Input token count failed (HTTP "+response.status+")");
+          return (await response.json()).input_tokens;
+        });
+        promptSizes.push({ordinal:primary,...{tokens:fitted.tokens,trimmed:fitted.trimmed}});
+        request=fitted.request;
+        init={...init,body:JSON.stringify(request)};
+      }catch(error){
+        const safe=String(error?.message??"");
+        guardFailure=/^Input token count failed \(HTTP \d{3}\)$/.test(safe)||safe==="Decision input remains above 6000 after compacting"
+          ? safe : "Input token count unavailable";
+        log(`Stopped before generation: ${guardFailure}`);
+        throw Error(guardFailure);
+      }
+    }
     const response=await originalFetch(url,init);
     const body=await response.clone().json().catch(()=>null);
     if(mainDecision && privateOutput){
@@ -227,8 +261,17 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
     calls.push({model:request.model,endpoint:pathname,status:response.status,usage:body?.usage,decisionOrdinal:primary});
     return response;
   };
+  function progressState(){
+    return {strokes:countSketchStrokes.get().n,plotState:JSON.stringify(plotChanges.all())};
+  }
+  const countSketchStrokes=sqlite.prepare("SELECT COALESCE(SUM(stroke_count),0) AS n FROM nimo_sketches");
+  const plotChanges=sqlite.prepare("SELECT id,planted_at,watered_at,crop FROM garden_plots ORDER BY id");
+  const eventsAfter=sqlite.prepare("SELECT action FROM events WHERE id>? ORDER BY id");
+  const highestEvent=sqlite.prepare("SELECT COALESCE(MAX(id),0) AS id FROM events");
+  let scoredThrough=eventMax;
   try {
     while(attempts.length<target){
+      const before=stallScreen?progressState():null;
       const previousTraceId=getDecisionTrace.get(traceMax)?.id??traceMax;
       const result=await tick(env,true);
       if(result.status==="action_in_progress"){
@@ -237,6 +280,13 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
       }
       if(!["ok","model_error"].includes(result.status))throw Error("Unexpected decision status");
       attempts.push(result.status);
+      if(stallScreen){
+        const actions=eventsAfter.all(scoredThrough).map(row=>row.action);
+        scoredThrough=highestEvent.get().id;
+        const meal=result.status==="ok"?decisions.at(-1)?.eating:null;
+        stallProgress.push({ordinal:attempts.length,
+          verified:scoreStallTurn({actions,before,after:progressState(),meal})});
+      }
       log(`${attempts.length}/${target} ${result.status}`);
       if(result.status==="model_error"){
         const trace=getDecisionTrace.get(previousTraceId);
@@ -256,7 +306,8 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
         const invalidReply=tolerateRejections&&providerStatus===200&&rejectedResponseCodes.has(reason);
         // Count rejected replies against the same fixed model-call budget.
         // Stop on provider/internal failures or too many unusable attempts.
-        if(offline||(!timeout&&!invalidReply)||decisionFailures.length>3)throw Error("Model decision failed");
+        const consecutive=attempts.slice(-4).length===4&&attempts.slice(-4).every(s=>s==="model_error");
+        if(offline||guardFailure||(!timeout&&!invalidReply)||decisionFailures.length>(stallScreen?7:3)||consecutive)throw Error("Model decision failed");
         log(`Continuing after model_error (${decisionFailures.length} so far)`);
       }
     }
@@ -275,7 +326,7 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
         const m=content.match(/arrived at \((\d+), (\d+)\) after (\d+) steps/);
         return {eventId:id,arrival:m?{x:Number(m[1]),y:Number(m[2]),steps:Number(m[3])}:null};
       });
-    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,requestPreflight:preflight&&finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
+    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,stallScreen,stallProgress,promptSizes,guardFailure,requestPreflight:preflight&&finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
       finalPosition:getPosition(),finalNeeds:{fullness:100*(1-final.emotions.hunger),curiosity:final.emotions.curiosity},
       finishedAt:new Date().toISOString()},null,2));
     if(privateOutput)writeFileSync(privateOutput,JSON.stringify(privateTrace),{mode:0o600});
