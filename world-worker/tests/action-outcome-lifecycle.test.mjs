@@ -6,7 +6,7 @@ import {backup,DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker,sqliteAdapter} from "../scripts/isolated-world.mjs";
 
-const {tick,advanceJourney}=await loadWorldWorker();
+const {tick,advanceJourney,LIVE_GARDEN_RULES}=await loadWorldWorker();
 
 function fixture(t,goal){
  const {sqlite,DB}=isolatedWorld();
@@ -23,10 +23,10 @@ function fixture(t,goal){
  sqlite.prepare(`INSERT INTO consolidated_memories_v2(subject,statement,category,confidence,status,memory_kind)
    VALUES(?,?,'experience',0.9,'established','semantic')`).run(goal,
    "On earlier walks the garden beds and the path toward the shop looked different in the changing light. Those walks were useful for noticing the arrangement. That observation does not say how much food, money or inventory space is currently available.");
- const step=async(db,name,args={},recall=true)=>{
+ const step=async(db,name,args={},recall=true,settings={})=>{
   payload=null;next={name,args};
   const result=await tick({DB:db,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",
-    ...(recall?{ACTION_OUTCOME_MEMORY:"true"}:{})},true);
+    ACTION_OUTCOME_MEMORY:recall?"true":"control",...settings},true);
   assert.ok(payload,"Model payload must be captured");
   return {result,context:JSON.parse(payload.input.split("\n\n",3)[1]),payload};
  };
@@ -64,7 +64,7 @@ function compareRecall(treatment,control,expected){
  assert.equal(control.context.currentBlockers,undefined);
  assert.deepEqual(treatment.payload.tools,control.payload.tools);
  assert.deepEqual(treatment.context.availableActions,control.context.availableActions);
- assert.ok(treatment.payload.input.length<control.payload.input.length);
+ assert.deepEqual(treatment.context.recentMemories,control.context.recentMemories);
 }
 
 test("actual meals survive intervening actions and reopened storage without seeded outcome rows",async t=>{
@@ -87,7 +87,7 @@ test("actual meals survive intervening actions and reopened storage without seed
  const treatment=await step(withRecall,"think"),control=await step(withoutRecall,"think",{},false);
  assert.ok(treatment.context.recentExperiences.length);
  assert.ok(treatment.context.recentExperiences.every(e=>e.action!=="EAT_OK"));
- compareRecall(treatment,control,["Eating amber: +35 fullness points.","Eating red: -18 fullness points."]);
+ compareRecall(treatment,control,["eat_fruit(amber): fullness +35 (n=1)","eat_fruit(red): fullness -18 (n=1)"]);
 });
 
 test("a real blocked harvest and settled sale return as evidence at another ripe plot",async t=>{
@@ -119,5 +119,67 @@ test("a real blocked harvest and settled sale return as evidence at another ripe
  const treatment=await step(withRecall,"think"),control=await step(withoutRecall,"think",{},false);
  assert.equal(treatment.context.garden.inventoryUsed,9);
  assert.ok(treatment.context.recentExperiences.every(e=>!["WRITE_ERROR","SELL_ITEM_OK"].includes(e.action)));
- compareRecall(treatment,control,["Harvesting carrot with a full bag yielded nothing.","Selling picked wildflower at the shop freed bag space."]);
+ compareRecall(treatment,control,[
+  "harvest_crop(carrot) (last at plot_001): bagSlotsFree -1 (n=1), items +1 (n=1), last plotStage ready→empty",
+  "harvest_crop(carrot) failed with bag_full (n=1)",
+  "sell_item(wildflower) (last at store_001): bagSlotsFree +1 (n=1), coins +1 (n=1), items -1 (n=1)",
+ ]);
+});
+
+// Only this test process's in-memory Worker sees the alternative physics.
+// The final response is scripted. The experiment measures the inputs to choice.
+for(const [world,red,amber] of [
+ ["normal",-18,35],["reversed",35,-18],["equal",20,20],["unknown",null,null],
+]){
+ test("paired meal evidence with no ordinary memories: "+world,async t=>{
+  const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
+  const rules=LIVE_GARDEN_RULES.fruit.hungerDelta;
+  const original={...rules};
+  t.after(()=>Object.assign(rules,original));
+  sqlite.exec(`DELETE FROM consolidated_memories_v2;
+    UPDATE world_settings SET hunger_rate=0;
+    UPDATE world SET state=json_set(state,'$.emotions.hunger',0.6);
+    INSERT INTO world_food_inventory(fruit) VALUES ('red'),('amber');`);
+  if(red!==null){
+   Object.assign(rules,{red:-red,amber:-amber});
+   sqlite.exec("INSERT INTO world_food_inventory(fruit) VALUES ('red'),('amber')");
+   for(const fruit of ["red","amber"]){
+    const {result}=await step(DB,"eat_fruit",{fruit});
+    assert.match(result.toolOutcome,/^Ate /);
+   }
+  }
+  for(const path of ["one.txt","two.txt"])await step(DB,"write_document",{path,content:"A path in the garden."});
+  sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.9)");
+  const [on,off]=await restart();
+  const treatment=await step(on,"think"),control=await step(off,"think",{},false);
+  const facts=red===null?undefined:[
+    `eat_fruit(amber): fullness +${amber} (n=1)`.replace("+-","-"),
+    `eat_fruit(red): fullness +${red} (n=1)`.replace("+-","-"),
+  ];
+  compareRecall(treatment,control,facts);
+  assert.equal(treatment.context.recentMemories.length,0);
+  assert.equal(treatment.context.needsPercent.fullness,10);
+  assert.doesNotMatch(control.payload.input,/Ate (amber|red)|(?:raised|lowered) fullness|fullness [+-]\d/i);
+  assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+  const {observedActionHistory,...rest}=treatment.context;
+  assert.deepEqual(rest,control.context);
+ });
+}
+
+test("after reflection at critical fullness both trial arms retain the fruit that lowered fullness",async t=>{
+ const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
+ sqlite.exec(`UPDATE world_settings SET hunger_rate=0;
+  UPDATE world SET state=json_set(state,'$.emotions.hunger',0.72);
+  INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red'),('amber');`);
+ await step(DB,"eat_fruit",{fruit:"red"});
+ await step(DB,"think");
+ const [on,off]=await restart();
+ const settings={REFLECTION_FOLLOW_THROUGH:"true"};
+ const treatment=await step(on,"eat_fruit",{fruit:"red"},true,settings);
+ const control=await step(off,"eat_fruit",{fruit:"red"},false,settings);
+ compareRecall(treatment,control,["eat_fruit(red): fullness -18 (n=1)"]);
+ assert.equal(treatment.context.criticalNeed,"fullness");
+ assert.ok(!treatment.payload.tools.some(x=>x.name==="think"));
+ assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+ for(const arm of [treatment,control])assert.match(arm.result.toolOutcome,/^Ate red/);
 });

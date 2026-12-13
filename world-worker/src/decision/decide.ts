@@ -1,4 +1,3 @@
-import {actionOutcomeFacts,replaceRecallSlots} from "../memory/action-outcome-recall";
 import {TERMINAL_ACTION} from "../action-menu";
 import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
@@ -13,7 +12,7 @@ import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} fro
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
-import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
+import {actionEvidenceQuery,actionOutcomeFacts,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {reflectionFields, reflectionIntention, resolveReflection, type ReflectionCommitment} from "../reflection-commitment";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
@@ -92,7 +91,9 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const model = env.OPENAI_MODEL || "gpt-6-luna";
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
-  const needMenu=followThrough&&urgentNeed?.metric==="fullness"
+  // Matched arms share the unrestricted menu, including previously harmful foods.
+  const evidenceTrial=env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control";
+  const needMenu=!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
   const menu=needMenu??fullMenu;
   const compact=env.COMPACT_CONTEXT==='true';
@@ -107,7 +108,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
     ? socialDraftGuidance(Boolean(socialDraftInvitation))
     : "";
-  const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds);
+  const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds,!evidenceTrial);
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
     name==="remember_object"?{name,objectIds:menu.noteObjectIds}:
@@ -156,21 +157,24 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
   const criticalNeedsContext=needMenu ? "\nThe need is critical. Take an offered step toward it." : criticalNeed
     ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
-  const ordinaryRecall=selectRelevantMemories(longTermMemories,{
+  const needs=modelEmotions.fullness<0.65?["fullness","hunger"]:[];
+  const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
     urgentNeed,
-    needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
+    needs,
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
-  let facts:string[]=[];
-  if(env.ACTION_OUTCOME_MEMORY==="true"&&!pendingMessage&&ordinaryRecall.length){
-    try{facts=await actionOutcomeFacts(env.DB,{menu,garden,fullness:modelEmotions.fullness});}
-    catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
+  let actionHistory:string[]=[];
+  if(env.ACTION_OUTCOME_MEMORY==="true"&&!pendingMessage){
+    try{
+      actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
+        menu,garden,needs,goal:state.currentGoal,vending,
+      }));
+    }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
-  const {memories:recalledMemories,facts:actionHistory}=replaceRecallSlots(ordinaryRecall,facts);
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
   const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
   const retrieved=lastCognitiveEvent?.action==="RETRIEVAL_OK" ? lastCognitiveEvent.content : undefined;

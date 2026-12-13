@@ -9,3 +9,5 @@ export { selectRelevantMemories } from "./personal-memory-recall";
 export { isCriticalFullness, readNeedEvidence, type NeedEffect, type UrgentNeed } from "./need-evidence";
 export { eligibleEvent } from "./validate-memory-proposals";
 export { describeMeal } from "./measured-outcome";
+export { rememberActionOutcome } from "./action-evidence";
+export { actionOutcomeFacts, actionEvidenceQuery } from "./action-outcome-recall";
