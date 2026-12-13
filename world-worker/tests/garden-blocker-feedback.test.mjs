@@ -112,3 +112,27 @@ test("taking the can explains a full bag at the well and cannot duplicate the ca
  assert.equal(f.tool(2),undefined);
  assert.equal(count(f.sqlite,"garden_inventory"),1);
 });
+
+test("ready harvest shows a current full-bag blocker before attempting, not from memory",async t=>{
+ const f=fixture(t,"harvest_crop",{plotId:"plot_001"},`
+   UPDATE world_position SET x=9,y=10;
+   UPDATE garden_plots SET planted_at=1,watered_at=2 WHERE id='plot_001';
+   INSERT INTO world_food_inventory(fruit) VALUES('amber');
+   INSERT INTO garden_inventory(kind) VALUES('watering_can');
+   ${flowers(7)}`);
+ const context=i=>JSON.parse(f.requests[i].input.split("\n\n")[1]);
+ assert.match((await f.run()).toolOutcome,/Bag already full/);
+ assert.deepEqual(context(0).currentBlockers,{harvest_crop:"Bag full. Free one slot to harvest."});
+ assert.equal(context(0).recentExperiences.some(e=>e.content.includes("Bag already full")),false);
+ assert.ok(f.tool(0));
+ f.sqlite.exec(removeFlower);
+ assert.match((await f.run()).toolOutcome,/HARVEST_CROP OK/);
+ assert.equal(context(1).currentBlockers,undefined);
+ assert.ok(f.saw(1,"Bag already full"));
+ assert.deepEqual(f.tool(0),f.tool(1));
+ // Harvest filled the bag again, but there is no ready plot to block now.
+ await f.run();
+ assert.equal(context(2).garden.inventoryUsed,9);
+ assert.equal(context(2).currentBlockers,undefined);
+ assert.equal(f.tool(2),undefined);
+});
