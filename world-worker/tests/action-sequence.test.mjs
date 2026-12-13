@@ -293,35 +293,67 @@ test("changed fruit stops an integrated plan even when an older matching fruit i
   assert.equal(mock.mock.callCount(),1);
 });
 
-test("unsupported continuations, stale first targets, and bypassing the wrapper do not mutate the world",async t=>{
+test("stale first targets, invalid first arguments, and bypassing the wrapper still fail closed",async t=>{
   const {env,tick,sqlite}=await fixture();
   const settings=integratedSettings(env);
   const responses=[
     integratedCall("travel_to_object",{objectId:"unknown"},plan.slice(1)),
-    integratedCall("travel_to_object",{objectId:"tree_004"},[step("confirm_sale","1")]),
-    integratedCall("travel_to_object",{objectId:"tree_004"},[step("sell_item","turnip"),step("eat_fruit","amber")]),
+    integratedCall("travel_to_object",{},[null]),
     call("travel_to_object",{objectId:"tree_004",goal:null,intentDisposition:"keep"}),
   ];
   t.mock.method(globalThis,"fetch",async()=>responses.shift());
-  for(let i=0;i<4;i++)assert.equal((await tick(settings,true)).status,"model_error");
+  for(let i=0;i<3;i++)assert.equal((await tick(settings,true)).status,"model_error");
   assert.equal(world(sqlite).actionSequence,undefined);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TRAVEL_OK'").get().n,0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM action_trace WHERE kind='decide' AND status='failed'").get().n,3);
+  sqlite.close();
 });
 
-test("creative actions stay single-step and still use the actual drawing validator",async t=>{
+for(const [label,next,reason] of [
+  ["non-array",null,"plan_length_invalid"],
+  ["too many steps",plan,"plan_length_invalid"],
+  ["invalid step after a valid step",[plan[1],step("confirm_sale","untrusted-tail")],"plan_step_invalid"],
+  ["terminal action before another step",[step("sell_item","turnip"),plan[2]],"plan_step_invalid"],
+]){
+  test(`a ${label} follow-up drops the entire tail but still executes the valid first action`,async t=>{
+    const {env,tick,sqlite}=await fixture();
+    const settings=integratedSettings(env);
+    const mock=t.mock.method(globalThis,"fetch",async()=>mock.mock.callCount()===0
+      ? integratedCall("travel_to_object",{objectId:"tree_004"},next)
+      : call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]}));
+    assert.match((await tick(settings,true)).toolOutcome,/beside tree_004/);
+    assert.equal(models(sqlite),1);
+    assert.equal(world(sqlite).actionSequence,undefined);
+    const trace=sqlite.prepare("SELECT status,metadata FROM action_trace WHERE kind='decide'").get();
+    assert.equal(trace.status,"completed");
+    assert.equal(JSON.parse(trace.metadata).sequenceTailDropped,reason);
+    assert.equal(JSON.parse(trace.metadata).sequenceLength,undefined);
+    assert.doesNotMatch(trace.metadata,/untrusted-tail/);
+    assert.equal((await tick(settings,true)).action,"REMEMBER");
+    assert.equal(mock.mock.callCount(),2);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM world_food_inventory").get().n,0);
+    sqlite.close();
+  });
+}
+
+test("creative actions drop follow-ups and still use the actual drawing validator",async t=>{
   const {env,tick,sqlite}=await fixture();
   sqlite.exec(`INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
     INSERT INTO nimo_sketches(title,intention) VALUES('Page','Draw a curve');`);
   const marks={sketchId:1,strokes:[{media:"pencil",width:3,color:"#aa88cc",
     geometry:{shape:"curve",start:[10,30],control:[50,5],end:[95,38]}}]};
   const settings=integratedSettings(env);
-  const responses=[integratedCall("draw_strokes",marks,[plan[0]]),integratedCall("draw_strokes",marks)];
+  const responses=[integratedCall("draw_strokes",{...marks,strokes:[]},[plan[0]]),
+    integratedCall("draw_strokes",marks,[plan[0]])];
   t.mock.method(globalThis,"fetch",async()=>responses.shift());
   assert.equal((await tick(settings,true)).status,"model_error");
   assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches").get().n,0);
   assert.match((await tick(settings,true)).toolOutcome,/Added 1 pencil/);
   assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches").get().n,1);
   assert.equal(world(sqlite).actionSequence,undefined);
+  const selected=sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide' AND status='completed'").get();
+  assert.equal(JSON.parse(selected.metadata).sequenceTailDropped,"plan_step_invalid");
+  sqlite.close();
 });
 
 test("the same offline meal uses three calls with today's single choices and one with the integrated queue",async t=>{

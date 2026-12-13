@@ -32,8 +32,6 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
   const selected=choices.find(choice=>choice.name===now?.action);
   if(!selected||!now||typeof now!=="object"||Array.isArray(now))
     throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first action");
-  if(!Array.isArray(parsed?.next)||parsed.next.length>2)
-    throw new DecisionFailure("plan_length_invalid","Queue needs one immediate action and up to two follow-ups");
   const {action,...args}=now;
   const {properties,required}=selected.parameters;
   if(required.some(key=>!Object.hasOwn(args,key))||Object.keys(args).some(key=>!Object.hasOwn(properties,key)))
@@ -43,13 +41,28 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
     if(values&&!values.includes(args[key]))
       throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first-action target");
   }
-  return {call:{name:action as string,arguments:JSON.stringify(args)},next:parsed.next as unknown[]};
+  return {call:{name:action as string,arguments:JSON.stringify(args)},next:parsed?.next};
 }
 
-export function integratedQueueTail(decision:Decision,next:unknown[]):DecisionTool[]{
-  if(!next.length)return [];
-  const plan=[decision.toolCall,...next.map(step=>decodeSequenceStep(step,decision.goal,integratedActions))];
-  if(plan.slice(0,-1).some(tool=>!tool||!chainActions.has(tool.name)))
-    throw new DecisionFailure("plan_step_invalid","An action that needs a fresh decision must end the queue");
-  return plan.slice(1) as DecisionTool[];
+export type QueueTailSelection={
+  sequenceTail?:DecisionTool[];
+  sequenceTailDropped?:"plan_length_invalid"|"plan_step_invalid";
+};
+
+/** A malformed optional continuation must not discard an already validated
+ * immediate choice. Never run a partial tail, and never expose its raw text. */
+export function integratedQueueTail(decision:Decision,next:unknown):QueueTailSelection{
+  if(!Array.isArray(next)||next.length>2)return {sequenceTailDropped:"plan_length_invalid"};
+  if(!next.length)return {};
+  try{
+    const tail=next.map(step=>decodeSequenceStep(step,decision.goal,integratedActions));
+    const plan=[decision.toolCall,...tail];
+    if(plan.slice(0,-1).some(tool=>!tool||!chainActions.has(tool.name)))
+      return {sequenceTailDropped:"plan_step_invalid"};
+    return {sequenceTail:tail};
+  }catch(error){
+    if(error instanceof DecisionFailure&&error.code==="plan_step_invalid")
+      return {sequenceTailDropped:error.code};
+    throw error;
+  }
 }
