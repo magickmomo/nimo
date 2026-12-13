@@ -1,0 +1,39 @@
+name: Nimo isolated interest study
+on:
+  push:
+    branches: [experiment/interest-dec13]
+    paths: ['.github/workflows/interest-dec13.yml', 'research/interest-dec13/launch.json']
+permissions:
+  contents: read
+concurrency:
+  group: interest-dec13
+  cancel-in-progress: false
+jobs:
+  study:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2
+      - name: Verify experiment credential exists
+        env:
+          HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: test "$HAS_KEY" = true
+      - if: hashFiles('research/interest-dec13/launch.json') != ''
+        run: node world-worker/scripts/interest-dec13.mjs
+      - if: hashFiles('research/interest-dec13/launch.json') != ''
+        run: node world-worker/scripts/interest-dec13.mjs run
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('study-output/*') != ''
+        with:
+          name: interest-results
+          path: study-output
