@@ -22,7 +22,6 @@ jobs:
       DECISIONS: '20'
       STRUCTURED_THINKING: 'true'
       INTENTION_PROGRESS: 'true'
-      SNAPSHOT_TOLERATE_REJECTIONS: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,12 +64,14 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'false'
+          SNAPSHOT_TOLERATE_REJECTIONS: 'true'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-baseline-results.json"
       - name: Arm B treatment, 20 attempts (summary on, same snapshot)
         if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'true'
+          SNAPSHOT_TOLERATE_REJECTIONS: 'true'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-treatment-results.json"
       - name: Compare arms
         if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment'))
