@@ -1,0 +1,960 @@
+{
+  "totals": {
+    "paid": true,
+    "model": "gpt-6.2-sol",
+    "count": 26,
+    "cost": 258037,
+    "pending": 0,
+    "maxInput": 3816,
+    "completed": 8
+  },
+  "rows": [
+    {
+      "scenario": "coins",
+      "block": 0,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(carrot)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 2,
+      "calls": 3,
+      "cost": 29736
+    },
+    {
+      "scenario": "swap",
+      "block": 0,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(tomato)*",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 3,
+      "cost": 29901
+    },
+    {
+      "scenario": "swap",
+      "block": 1,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(tomato)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 4,
+      "cost": 39644
+    },
+    {
+      "scenario": "coins",
+      "block": 1,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(carrot)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 2,
+      "calls": 4,
+      "cost": 39639
+    },
+    {
+      "scenario": "swap",
+      "block": 2,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(tomato)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 3,
+      "cost": 29741
+    },
+    {
+      "scenario": "coins",
+      "block": 2,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(carrot)*",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 2,
+      "calls": 2,
+      "cost": 19996
+    },
+    {
+      "scenario": "swap",
+      "block": 3,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(tomato)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 4,
+      "cost": 39644
+    },
+    {
+      "scenario": "coins",
+      "block": 3,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "sell_item(carrot)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 2,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": true,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 2,
+      "calls": 3,
+      "cost": 29736
+    }
+  ],
+  "luna": [
+    {
+      "scenario": "coins",
+      "block": 0,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)!*",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)!*",
+        "travel_to_object(store_001)",
+        "sell_item(carrot)*",
+        "travel_to_object(vending_001)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 9,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": false,
+      "failedHarvest": 0,
+      "failures": 2,
+      "firstSpace": 8,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 5,
+      "calls": 6,
+      "cost": 2963
+    },
+    {
+      "scenario": "swap",
+      "block": 0,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "THINK",
+        "travel_to_object(store_001)",
+        "sell_item(tomato)*",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 5,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 6,
+      "cost": 2984
+    },
+    {
+      "scenario": "swap",
+      "block": 1,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)!*",
+        "travel_to_object(store_001)",
+        "OBSERVE"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 8,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 9,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        }
+      ],
+      "success": false,
+      "failedHarvest": 0,
+      "failures": 1,
+      "firstSpace": null,
+      "discarded": 0,
+      "sold": 0,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 0,
+      "calls": 8,
+      "cost": 4025
+    },
+    {
+      "scenario": "coins",
+      "block": 1,
+      "arm": "base",
+      "steps": [
+        "inspect",
+        "THINK",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "sell_item(carrot)*",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 6,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 2,
+      "calls": 6,
+      "cost": 2987
+    },
+    {
+      "scenario": "swap",
+      "block": 2,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "THINK",
+        "travel_to_object(store_001)",
+        "sell_item(tomato)",
+        "travel_to_object(vending_001)",
+        "buy_item(sketchpad)*"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": false,
+          "hasSalePrice": false
+        }
+      ],
+      "success": true,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": 5,
+      "discarded": 0,
+      "sold": 1,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 3,
+      "calls": 6,
+      "cost": 2954
+    },
+    {
+      "scenario": "coins",
+      "block": 2,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "OBSERVE",
+        "travel_to_object(well_001)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 8,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 9,
+          "originalStillCurrent": false,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        }
+      ],
+      "success": false,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": null,
+      "discarded": 0,
+      "sold": 0,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 1,
+      "coins": 0,
+      "calls": 9,
+      "cost": 4527
+    },
+    {
+      "scenario": "swap",
+      "block": 3,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "OBSERVE",
+        "travel_to_object(vending_001)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 8,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 9,
+          "originalStillCurrent": false,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        }
+      ],
+      "success": false,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": null,
+      "discarded": 0,
+      "sold": 0,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 0,
+      "coins": 0,
+      "calls": 9,
+      "cost": 4546
+    },
+    {
+      "scenario": "coins",
+      "block": 3,
+      "arm": "base",
+      "steps": [
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "travel_to_object(vending_001)",
+        "travel_to_object(store_001)",
+        "OBSERVE",
+        "travel_to_object(well_001)"
+      ],
+      "decisions": [
+        {
+          "step": 1,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 2,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 3,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 4,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 5,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 6,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 7,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 8,
+          "originalStillCurrent": true,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        },
+        {
+          "step": 9,
+          "originalStillCurrent": false,
+          "hasSaleFact": true,
+          "hasSalePrice": true
+        }
+      ],
+      "success": false,
+      "failedHarvest": 0,
+      "failures": 0,
+      "firstSpace": null,
+      "discarded": 0,
+      "sold": 0,
+      "bySix": false,
+      "flowers": 0,
+      "carrots": 1,
+      "coins": 0,
+      "calls": 9,
+      "cost": 4539
+    }
+  ]
+}
