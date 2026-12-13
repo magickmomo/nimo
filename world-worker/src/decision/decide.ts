@@ -1,4 +1,3 @@
-import {currentInteractionBlockers} from "./current-blockers";
 import {TERMINAL_ACTION} from "../action-menu";
 import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
@@ -185,7 +184,6 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const verifiedIntentionIds=new Set(offeredIntentionIds.size
     ? history.filter(e=>offeredIntentionIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
     : []);
-  const currentBlockers=currentInteractionBlockers(menu,garden,vending.coins);
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
@@ -229,7 +227,6 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
-    ...(Object.keys(currentBlockers).length?{currentBlockers}:{}),
     availableActions:compact?menu.tools:offeredActions,
     capabilityCatalogue:capabilityCatalogue.filter(c=>
       (!c.availableNow||c.action==="sell_item")&&
