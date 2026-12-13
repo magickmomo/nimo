@@ -153,16 +153,24 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
           ??variants.find(v=>v.properties.action.enum.includes("reply"))
           ??variants[0];
         const action=variant.properties.action.enum[0];
-        const fill=(key,prop)=>{
-          if(key==="action")return action;
-          if(action==="think"&&key in thinkArgs)return thinkArgs[key];
-          if(prop.enum)return prop.enum.includes("keep")?"keep":prop.enum[0];
+        const fillValue=prop=>{
+          if(prop.enum)return prop.enum.includes("keep")?"keep"
+            :prop.enum.includes("none")?"none":prop.enum[0];
+          if(prop.anyOf)return fillValue(prop.anyOf[0]);
           const types=[].concat(prop.type??[]);
           if(types.includes("null"))return null;
           if(types.includes("array"))return [];
+          if(types.includes("object")||prop.properties)
+            return Object.fromEntries(Object.entries(prop.properties??{})
+              .map(([k,v])=>[k,fillValue(v)]));
           if(types.includes("number")||types.includes("integer"))return 0;
           if(types.includes("boolean"))return false;
           return "Offline smoke test.";
+        };
+        const fill=(key,prop)=>{
+          if(key==="action")return action;
+          if(action==="think"&&key in thinkArgs)return thinkArgs[key];
+          return fillValue(prop);
         };
         const now=Object.fromEntries(Object.entries(variant.properties)
           .map(([key,prop])=>[key,fill(key,prop)]));
