@@ -390,6 +390,7 @@ export async function tick(env: Env, experiment = false) {
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
       : call.name==="confirm_sale" ? menu.saleQuote?.item??call.name
+      : call.name==="discard_fruit" ? call.fruit : call.name==="discard_wildflower" ? call.kind
       : "plotId" in call ? call.plotId : "item" in call ? call.item
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"

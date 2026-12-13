@@ -134,6 +134,8 @@ export async function discardFruit(db:D1Database,fruit:Fruit) {
   const item=await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? ORDER BY id LIMIT 1")
     .bind(fruit).first<{id:number}>();
   if(!item)throw Error("Fruit not in inventory");
-  await db.prepare("DELETE FROM world_food_inventory WHERE id=?").bind(item.id).run();
+  const deleted=await db.prepare("DELETE FROM world_food_inventory WHERE id=? AND fruit=? RETURNING id")
+    .bind(item.id,fruit).first<{id:number}>();
+  if(deleted?.id!==item.id)throw Error("Fruit is no longer in inventory");
   return {fruit};
 }

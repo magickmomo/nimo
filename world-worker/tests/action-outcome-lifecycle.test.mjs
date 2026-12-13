@@ -252,3 +252,52 @@ test("recording can be paused independently while keeping both foods available a
  assert.match(next.result.toolOutcome,/Ate amber/);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,1);
 });
+
+test("discard outcomes come from committed deletions and survive a restart",async t=>{
+ const {sqlite,DB,step,restart}=fixture(t,"Harvest the carrots");
+ sqlite.exec(`INSERT INTO world_food_inventory(fruit) VALUES('blue'),('blue');
+  INSERT INTO wildflower_inventory(kind) VALUES('wildflower'),('wildflower'),('flower_seed'),('flower_seed');`);
+ for(const [name,args,target,event] of [
+   ["discard_fruit",{fruit:"blue"},"blue","DISCARD_OK"],
+   ["discard_wildflower",{kind:"wildflower"},"wildflower","FLOWER_DISCARDED"],
+   ["discard_wildflower",{kind:"flower_seed"},"flower_seed","FLOWER_DISCARDED"]
+ ]){
+  await step(DB,name,args);
+  const evidence=checkedEvidence(sqlite,[name,target,""],event);
+  assert.deepEqual(evidence.changes,[{metric:"items",delta:-1},{metric:"bagSlotsFree",delta:1}]);
+ }
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM world_food_inventory").get().n,1);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,2);
+ for(let i=0;i<6;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+ const [focus,meals]=await restart();
+ const full=await step(focus,"discard_wildflower",{kind:"wildflower"},false,
+   {ACTION_OUTCOME_MEMORY:"resources",ACTION_OUTCOME_RECORDING:"true"});
+ const normal=await step(meals,"think",{},false,rollout);
+ assert.deepEqual(full.payload.tools,normal.payload.tools);
+ assert.deepEqual(full.context.currentResource,{bagSlotsFree:0});
+ assert.equal(full.context.observedActionHistory.length,3);
+ assert.ok(full.context.observedActionHistory.every(x=>x.includes("bagSlotsFree +1")&&!x.includes("items -1")));
+ assert.equal(normal.context.observedActionHistory,undefined);
+ assert.equal(normal.context.currentResource,undefined);
+ const after=await step(focus,"think",{},false,{ACTION_OUTCOME_MEMORY:"resources"});
+ assert.equal(after.context.garden.inventoryUsed,8);
+ assert.equal(after.context.currentResource,undefined);
+});
+
+test("a missing inventory row cannot create a false discard observation",async t=>{
+ const {sqlite,DB,step}=fixture(t,"Free space");
+ sqlite.exec("INSERT INTO world_food_inventory(fruit) VALUES('red')");
+ let stale=false;
+ const raced={...DB,prepare(sql){
+  if(!stale&&sql.startsWith("DELETE FROM world_food_inventory")){
+    stale=true;
+    sqlite.exec("DELETE FROM world_food_inventory");
+  }
+  return DB.prepare(sql);
+ }};
+ const turn=await step(raced,"discard_fruit",{fruit:"red"});
+ assert.ok(stale);
+ assert.match(turn.result.toolOutcome,/no longer in inventory/);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,0);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM action_effects").get().n,0);
+});

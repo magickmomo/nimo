@@ -95,7 +95,7 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   // Matched arms share the unrestricted menu, including previously harmful foods.
   // An explicit production scope takes precedence over the legacy experiment flag.
   const evidenceTrial=env.ACTION_OUTCOME_RECALL===undefined&&
-    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control");
+    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control"||env.ACTION_OUTCOME_MEMORY==="resources");
   const mealsOnly=env.ACTION_OUTCOME_RECALL==="meals";
   const needMenu=!mealsOnly&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
@@ -173,11 +173,15 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
   let actionHistory:string[]=[];
-  if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
+  let currentResource:Record<string,number>|undefined;
+  if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY!=="control"))){
     try{
-      actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
+      const query=actionEvidenceQuery({
         menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
-      }));
+        resourcesOnly:evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="resources",
+      });
+      actionHistory=await actionOutcomeFacts(env.DB,query);
+      if(query.focus&&actionHistory.length)currentResource={[query.focus.metric]:query.focus.value};
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
@@ -218,6 +222,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     // Shorten the compact Luna history after recall and evidence selection.
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
+    ...(currentResource?{currentResource}:{}),
     ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
