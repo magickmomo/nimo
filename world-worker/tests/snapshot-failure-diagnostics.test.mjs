@@ -50,6 +50,8 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
   assert.equal(results.calls.length,1);
   assert.equal(results.calls[0].status,200);
   assert.ok(results.failedDecision.traceId>0);
+  assert.deepEqual(results.decisionFailures.map(({reason,providerStatus})=>[reason,providerStatus]),
+    [["intention_update_invalid_evidence",200]]);
   const privateText=readFileSync(evidence,"utf8");
   const failure=JSON.parse(privateText).find(row=>row.kind==="decision-failure");
   assert.equal(failure.ordinal,1);
@@ -58,4 +60,48 @@ test("HTTP-200 rejected function calls keep the private diagnostic and stop afte
   assert.match(failure.diagnostic,/Intention evidence must cite verified request outcomes/);
   assert.doesNotMatch(privateText,/mock-key|exclude-reasoning-sentinel/);
   assert.doesNotMatch(publicText+run.stdout+run.stderr,/private-sentinel-goal|Intention evidence/);
+
+  const exercise=(source,limit=2)=>spawnSync(process.execPath,["--import",`data:text/javascript,${encodeURIComponent(source)}`,
+    runner,snapshot,output],{
+    env:{...process.env,DECISIONS:String(limit),SNAPSHOT_TOLERATE_REJECTIONS:"true",
+      OPENAI_API_KEY:"mock-key",STRUCTURED_THINKING:"true",INTENTION_PROGRESS:"true",
+      COMPACT_CONTEXT:"false",ACTION_SEQUENCES:"false",INTEGRATED_ACTION_QUEUE:"false",
+      REFLECTION_COMMITMENTS:"false",REFLECTION_FOLLOW_THROUGH:"false",REPETITION_SUMMARY:"false"},
+    encoding:"utf8",
+  });
+
+  const recovered=exercise(mock+`
+    const reject=globalThis.fetch;
+    let first=true;
+    globalThis.fetch=async url=>{
+      if(String(url)!=="https://api.openai.com/v1/responses")throw Error("Unexpected request");
+      if(first){first=false; return reject(url);}
+      return Response.json({status:"completed",output:[{
+        type:"function_call",name:"think",
+        arguments:JSON.stringify({purpose:"reflection",assessment:"Offline test.",nextStep:null,evidenceEventIds:[],intentDisposition:"keep"})
+      }],usage:{input_tokens:100,output_tokens:20}});
+    };
+  `);
+  assert.ifError(recovered.error);
+  assert.equal(recovered.status,0,recovered.stdout+recovered.stderr);
+  const resumed=JSON.parse(readFileSync(output,"utf8"));
+  assert.equal(resumed.finished,true);
+  assert.deepEqual(resumed.attempts,["model_error","ok"]);
+  assert.equal(resumed.calls.length,2,"the rejected reply counts against the cap");
+  assert.equal(resumed.decisions.length,1);
+  assert.match(recovered.stdout,/Decision rejected: intention_update_invalid_evidence \(HTTP 200\)/);
+  assert.doesNotMatch(recovered.stdout,/private-sentinel-goal|Intention evidence/);
+
+  const denied=exercise(`globalThis.fetch=async()=>Response.json({error:{message:"private error text"}},{status:401});`);
+  assert.equal(denied.status,1);
+  assert.match(denied.stdout,/Decision rejected: provider_http_error \(HTTP 401\)/);
+  assert.doesNotMatch(denied.stdout,/private error text/);
+  assert.deepEqual(JSON.parse(readFileSync(output,"utf8")).attempts,["model_error"]);
+
+  const excessive=exercise(mock,6);
+  assert.equal(excessive.status,1);
+  const stopped=JSON.parse(readFileSync(output,"utf8"));
+  assert.equal(stopped.finished,false);
+  assert.equal(stopped.calls.length,4);
+  assert.equal(stopped.decisionFailures.length,4);
 });

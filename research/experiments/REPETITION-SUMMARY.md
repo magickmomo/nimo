@@ -73,9 +73,15 @@ rejection. If promising, repeat from a second snapshot before enabling live.
 - `decide-integration.patch` — wiring: env flag, context field, instruction
   line, snapshot harness `DECISIONS` + flag passthrough
 - `nimo-repetition-summary-20.yml` — drop into `.github/workflows/`;
-  triggers on push to the experiment branch (workflow file path) or manual
-  dispatch; exports the live world once, runs offline smoke, then both arms,
-  uploads redacted results and a comparison summary
+  pushes run smoke checks with a synthetic snapshot, without remote data or
+  model calls. To explicitly start the paid comparison without merging this
+  experiment to main, push a commit on the experiment branch whose entire
+  message is `Run paid Nimo repetition experiment`. If manual dispatch is
+  available, select the experiment branch and check `run_paid`. Both arms use
+  copies of one read-only export.
+  Each arm has 20 primary attempts; rejected replies consume attempts and are
+  reported separately. An arm stops on provider/internal failures or a fourth
+  rejected reply. No behavioural comparison is printed for incomplete arms.
 - `analyse-results.mjs` — drop into `world-worker/scripts/`; compares arms
 
 Nothing here deploys or touches the live world: the export is read-only and

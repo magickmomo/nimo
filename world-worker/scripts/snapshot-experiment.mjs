@@ -5,6 +5,26 @@ import { sha256 } from "./snapshot-envelope.mjs";
 import { setTimeout } from "node:timers/promises";
 import { loadWorldWorker, sqliteAdapter } from "./isolated-world.mjs";
 
+// Keep diagnostics to the Worker’s fixed codes. Never log the response or trace text.
+const rejectedResponseCodes=new Set([
+  "provider_response_invalid","missing_tool_call","multiple_tool_calls","tool_arguments_invalid",
+  "plan_unavailable","plan_first_step_unavailable","plan_length_invalid","plan_step_invalid",
+  "structured_thought_invalid","structured_thought_invalid_fields","structured_thought_invalid_text",
+  "reflection_commitment_invalid","reflection_follow_through_unavailable",
+  "structured_thought_invalid_evidence","structured_thought_unavailable","intention_update_invalid",
+  "intention_update_invalid_fields","intention_update_invalid_goal","intention_update_invalid_evidence",
+  "sketch_input_invalid","observe_unavailable","decision_empty","decision_json_invalid","decision_validation_failed",
+]);
+const knownFailureCodes=new Set([...rejectedResponseCodes,
+  "provider_request_failed","provider_http_error","decision_internal_error"]);
+function traceFailureCode(trace){
+  try {
+    const code=JSON.parse(trace?.metadata??"null")?.reasonCode;
+    if(knownFailureCodes.has(code))return code;
+  }catch{}
+  return "unknown";
+}
+
 export function importSnapshot(sql){
   // A D1 export can insert child rows before parents. Runtime writes use
   // foreign-key enforcement once the dump and the local migration are loaded.
@@ -53,11 +73,13 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
   let firstContext=null;
   const thoughts=[],thoughtExposure=[],intentions=[];
   const getMemory=sqlite.prepare("SELECT id,subject,statement,memory_kind,confidence,status,updated_at FROM consolidated_memories_v2 WHERE subject=?");
-  const getDecisionTrace=sqlite.prepare("SELECT id,status,result FROM action_trace WHERE id>? AND kind='decide' ORDER BY id DESC LIMIT 1");
+  const getDecisionTrace=sqlite.prepare("SELECT id,status,result,metadata FROM action_trace WHERE id>? AND kind='decide' ORDER BY id DESC LIMIT 1");
   const target=offline?1:Number(process.env.DECISIONS||50);
   let primary=0;
   let primaryResponse=null;
   let failedDecision=null;
+  const decisionFailures=[];
+  const tolerateRejections=process.env.SNAPSHOT_TOLERATE_REJECTIONS==="true";
   let finished=false;
   const env={DB,OPENAI_API_KEY:offline?"offline-placeholder":key,OPENAI_MODEL:"gpt-6-luna",
     MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS,
@@ -199,6 +221,7 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
   };
   try {
     while(attempts.length<target){
+      const previousTraceId=getDecisionTrace.get(traceMax)?.id??traceMax;
       const result=await tick(env,true);
       if(result.status==="action_in_progress"){
         await setTimeout(750);
@@ -208,18 +231,21 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
       attempts.push(result.status);
       log(`${attempts.length}/${target} ${result.status}`);
       if(result.status==="model_error"){
-        const trace=getDecisionTrace.get(traceMax);
-        failedDecision={ordinal:primary,traceId:trace?.id??null};
+        const trace=getDecisionTrace.get(previousTraceId);
+        const reason=traceFailureCode(trace);
+        const call=calls.findLast(c=>c.endpoint==="/v1/responses"&&c.model===env.OPENAI_MODEL&&c.decisionOrdinal===primary);
+        const providerStatus=call?.status??null;
+        failedDecision={ordinal:primary,traceId:trace?.id??null,reason,providerStatus};
+        decisionFailures.push(failedDecision);
         if(privateOutput)privateTrace.push({kind:"decision-failure",...failedDecision,
           response:primaryResponse,diagnostic:trace?.status==="failed"?trace.result:null});
-        if(offline)log("Offline model_error diagnostic:",
-          String(trace?.result??"none").slice(0,500));
-        // A transient model timeout should not void a whole arm; count the
-        // failure and continue, but halt if failures pile up.
-        const failures=attempts.filter(a=>a==="model_error").length;
-        const transient=/timeout|timed out|aborted/i.test(String(trace?.result??""));
-        if(offline||!transient||failures>3)throw Error("Model decision failed");
-        log(`Continuing after model_error (${failures} so far)`);
+        log(`Decision rejected: ${reason} (HTTP ${providerStatus??"none"})`);
+        const timeout=reason==="provider_request_failed"&&/timeout|timed out|aborted/i.test(String(trace?.result??""));
+        const invalidReply=tolerateRejections&&providerStatus===200&&rejectedResponseCodes.has(reason);
+        // Count rejected replies against the same fixed model-call budget.
+        // Stop on provider/internal failures or too many unusable attempts.
+        if(offline||(!timeout&&!invalidReply)||decisionFailures.length>3)throw Error("Model decision failed");
+        log(`Continuing after model_error (${decisionFailures.length} so far)`);
       }
     }
     while((await advanceJourney(DB)).status==="travelling")await setTimeout(750);
@@ -234,7 +260,7 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
         const m=content.match(/arrived at \((\d+), (\d+)\) after (\d+) steps/);
         return {eventId:id,arrival:m?{x:Number(m[1]),y:Number(m[2]),steps:Number(m[3])}:null};
       });
-    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,failedDecision,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
+    writeFileSync(output,JSON.stringify({initial,clock,firstContext,finished,failedDecision,decisionFailures,attempts,decisions,recall,reviews,calls,travels,travelOutcomes,thoughts,thoughtExposure,intentions,
       finalPosition:getPosition(),finalNeeds:{fullness:100*(1-final.emotions.hunger),curiosity:final.emotions.curiosity},
       finishedAt:new Date().toISOString()},null,2));
     if(privateOutput)writeFileSync(privateOutput,JSON.stringify(privateTrace),{mode:0o600});

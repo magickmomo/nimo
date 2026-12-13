@@ -1,10 +1,13 @@
-#Triggerrepetition-summaryexperiment run
 name: Nimo repetition-summary 20-decision experiment
 on:
   workflow_dispatch:
+    inputs:
+      run_paid:
+        description: Run both paid 20-attempt arms on a read-only live snapshot
+        type: boolean
+        default: false
   push:
     branches: [experiment/nimo-repetition-summary]
-    paths: ['.github/workflows/nimo-repetition-summary-20.yml']
 concurrency:
   group: nimo-repetition-summary-20
   cancel-in-progress: false
@@ -19,6 +22,7 @@ jobs:
       DECISIONS: '20'
       STRUCTURED_THINKING: 'true'
       INTENTION_PROGRESS: 'true'
+      SNAPSHOT_TOLERATE_REJECTIONS: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +35,19 @@ jobs:
           npm install --prefix world-worker --no-audit --no-fund
           npm run typecheck --prefix world-worker
           npm test --prefix world-worker
+      - name: Build a synthetic snapshot for unpaid runs
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')) }}
+        run: |
+          node --input-type=module -e '
+            import { isolatedWorld } from "./world-worker/scripts/isolated-world.mjs";
+            const {sqlite}=isolatedWorld();
+            sqlite.prepare("VACUUM INTO ?").run(process.argv[1]);
+            sqlite.close();
+          ' "$RUNNER_TEMP/nimo-fixture.sqlite"
+          python3 -c 'import sqlite3,sys; print("\n".join(sqlite3.connect(sys.argv[1]).iterdump()))' \
+            "$RUNNER_TEMP/nimo-fixture.sqlite" > "$RUNNER_TEMP/nimo-snapshot.sql"
       - name: Export the live world read-only (once, shared by both arms)
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
         working-directory: world-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -44,28 +60,35 @@ jobs:
       - name: Verify the snapshot can execute a mocked decision
         run: |
           node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-offline.json" --offline
-      - name: Arm A baseline, 20 decisions (summary off)
+      - name: Arm A baseline, 20 attempts (summary off)
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'false'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-baseline-results.json"
-      - name: Arm B treatment, 20 decisions (summary on, same snapshot)
+      - name: Arm B treatment, 20 attempts (summary on, same snapshot)
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REPETITION_SUMMARY: 'true'
         run: node world-worker/scripts/snapshot-experiment.mjs "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-treatment-results.json"
       - name: Compare arms
-        if: always()
+        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment'))
         run: |
+          set -o pipefail
+          if [[ ! -s "$RUNNER_TEMP/nimo-baseline-results.json" || ! -s "$RUNNER_TEMP/nimo-treatment-results.json" ]]; then
+            echo "Comparison unavailable: at least one arm did not produce results." | tee "$RUNNER_TEMP/nimo-comparison.txt"
+            exit 1
+          fi
           node world-worker/scripts/analyse-results.mjs \
             "$RUNNER_TEMP/nimo-baseline-results.json" \
             "$RUNNER_TEMP/nimo-treatment-results.json" \
             | tee "$RUNNER_TEMP/nimo-comparison.txt"
       - name: Remove the raw snapshot and temporary files
         if: always()
-        run: rm -f "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-export.log" "$RUNNER_TEMP/nimo-offline.json"
+        run: rm -f "$RUNNER_TEMP/nimo-fixture.sqlite" "$RUNNER_TEMP/nimo-snapshot.sql" "$RUNNER_TEMP/nimo-export.log" "$RUNNER_TEMP/nimo-offline.json"
       - name: Upload redacted experiment results
-        if: always()
+        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_paid) || (github.event_name == 'push' && github.event.head_commit.message == 'Run paid Nimo repetition experiment'))
         uses: actions/upload-artifact@v4
         with:
           name: nimo-repetition-summary-results
@@ -74,9 +97,3 @@ jobs:
             ${{ runner.temp }}/nimo-treatment-results.json
             ${{ runner.temp }}/nimo-comparison.txt
           if-no-files-found: ignore
-# Trigger: run 3 (offline mock queue fix)
-# Trigger: run 4 (offline diagnostic)
-# Trigger: run 5 (diagnostic log fix)
-# Trigger: run 6 (mock commitment fix)
-# Trigger: run 7 (tolerate timeouts)
-# Trigger: run 8 (timeout-only tolerance)

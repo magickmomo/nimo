@@ -38,6 +38,9 @@ function metrics(path) {
   );
   return {
     decisions: decisions.length,
+    attempts: data.attempts?.length ?? decisions.length,
+    rejectedReplies: data.attempts?.filter(status => status === "model_error").length ?? 0,
+    rejectionCodes: (data.decisionFailures ?? []).map(failure => failure.reason),
     repeatRate: decisions.length > 1 ? +(repeats / (decisions.length - 1)).toFixed(3) : 0,
     longestStreak: longest,
     distinctActivities: new Set(activities).size,
@@ -61,6 +64,11 @@ if (!baselinePath || !treatmentPath) {
 const baseline = metrics(baselinePath);
 const treatment = metrics(treatmentPath);
 console.log(JSON.stringify({ baseline, treatment }, null, 2));
+if (!baseline.finished || !treatment.finished ||
+    baseline.attempts !== treatment.attempts || !baseline.decisions || !treatment.decisions) {
+  console.error("Incomplete or unmatched trial; no behavioural comparison.");
+  process.exit(1);
+}
 console.log(
   [
     "",
@@ -68,7 +76,8 @@ console.log(
     `- longest streak: ${baseline.longestStreak} -> ${treatment.longestStreak}`,
     `- repeat rate: ${baseline.repeatRate} -> ${treatment.repeatRate}`,
     `- distinct activities: ${baseline.distinctActivities} -> ${treatment.distinctActivities}`,
-    `- failed decisions: ${baseline.failed} -> ${treatment.failed}`,
+    `- rejected model replies: ${baseline.rejectedReplies} -> ${treatment.rejectedReplies}`,
+    `- failed world actions: ${baseline.failed} -> ${treatment.failed}`,
     `- input tokens/decision: ${baseline.inputTokensPerDecision} -> ${treatment.inputTokensPerDecision}`,
   ].join("\n"),
 );
