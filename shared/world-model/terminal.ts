@@ -1,7 +1,8 @@
-import type {Point,WorldObject} from "./map-layout";
+import type {Point} from "./map-layout";
+import {LIVE_GARDEN_LANDMARKS} from "./live-garden-layout";
 
-export const TERMINAL_ID="terminal_001";
-export const TERMINAL={id:TERMINAL_ID,x:7,y:11,kind:"terminal"} as const satisfies WorldObject;
+export const TERMINAL=LIVE_GARDEN_LANDMARKS.PC;
+export const TERMINAL_ID=TERMINAL.id;
 export function isByTerminal(position:Point){
   return Math.abs(position.x-TERMINAL.x)+Math.abs(position.y-TERMINAL.y)===1;
 }
