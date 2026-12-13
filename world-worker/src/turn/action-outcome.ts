@@ -12,8 +12,8 @@ export type ActionOutcome = {
   target: string;
   location?: string;
 } & (
-  | { result: "applied"; changes: OutcomeChange[] }
-  | { result: "blocked"; condition: string }
+  | { result: "applied"; changes: OutcomeChange[]; transitions?: {fact:string;before:string;after:string}[] }
+  | { result: "blocked"; condition: string; missing?:number }
 );
 
 /** Only expected, measured world-state blockers should use this exception. */
@@ -27,4 +27,13 @@ export function mealActionOutcome(fruit: string, before: number, after: number, 
   return {action:"eat_fruit",target:fruit,result:"applied",changes:[
     {metric:"fullness",before,after,delta:Math.round((after-before)*100)/100,censored},
   ]};
+}
+
+
+/** Called only after a purchase transaction has committed. */
+export function purchaseActionOutcome(target:string,coins:number,slots:number):ActionOutcome {
+  return {action:"buy_item",target,result:"applied",changes:[
+    {metric:"coins",delta:-coins},
+    ...(slots>0?[{metric:"items" as const,delta:1},{metric:"bagSlotsFree" as const,delta:-slots}]:[]),
+  ],...(slots===0?{transitions:[{fact:"ownership",before:"not_owned",after:"owned"}]}:{})};
 }
