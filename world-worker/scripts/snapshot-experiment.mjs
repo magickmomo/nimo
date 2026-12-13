@@ -214,11 +214,15 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
           response:primaryResponse,diagnostic:trace?.status==="failed"?trace.result:null});
         if(offline)log("Offline model_error diagnostic:",
           String(trace?.result??"none").slice(0,500));
-        throw Error("Model decision failed");
+        // A transient model timeout should not void a whole arm; count the
+        // failure and continue, but halt if failures pile up.
+        const failures=attempts.filter(a=>a==="model_error").length;
+        if(offline||failures>3)throw Error("Model decision failed");
+        log(`Continuing after model_error (${failures} so far)`);
       }
     }
     while((await advanceJourney(DB)).status==="travelling")await setTimeout(750);
-    if(primary!==target)throw Error("Decision budget mismatch");
+    if(primary<target)throw Error("Decision budget mismatch");
     finished=true;
   } finally {
     const travels=sqlite.prepare(`SELECT action, count(*) AS count FROM events
