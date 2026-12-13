@@ -157,6 +157,9 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
     const mainDecision=pathname==="/v1/responses"&&request.model===env.OPENAI_MODEL;
     if(mainDecision && ++primary>target)throw Error("Decision budget exceeded");
     if(mainDecision){
+      if(stallScreen&&(!Array.isArray(request.tools)||request.tools.some(t=>["decide_turn","plan_actions"].includes(t.name)))){
+        throw Error("The 50-attempt stall screen requires single-action tools");
+      }
       primaryResponse=null;
       const context=JSON.parse(request.input.split("\n\n",3)[1]);
       if(context.latestThinking?.purpose)thoughtExposure.push({ordinal:primary,eventId:context.latestThinking.id});
@@ -167,7 +170,7 @@ async function run({snapshot,output,offline,preflight,capturedAt,privateOutput})
            (expected?(context.repetition?.activityCounts?.writing!==12):("repetition" in context))){
           throw Error("Unexpected stalled fixture or arm context");
         }
-        firstContext.historyCheck={rawEvents:1,summaryEnabled:expected,recentWriting:expected?12:null};
+        firstContext.historyCheck={rawEvents:1,queueEnabled:false,summaryEnabled:expected,recentWriting:expected?12:null};
       }
       if(primary===1 && initial.journey==="idle" && initial.storedFullness!==null && Math.abs(initial.storedFullness-context.needsPercent.fullness)>1){
         throw Error("First decision did not preserve stored fullness");
