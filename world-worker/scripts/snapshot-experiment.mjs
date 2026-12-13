@@ -54,13 +54,21 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
   const thoughts=[],thoughtExposure=[],intentions=[];
   const getMemory=sqlite.prepare("SELECT id,subject,statement,memory_kind,confidence,status,updated_at FROM consolidated_memories_v2 WHERE subject=?");
   const getDecisionTrace=sqlite.prepare("SELECT id,status,result FROM action_trace WHERE id>? AND kind='decide' ORDER BY id DESC LIMIT 1");
-  const target=offline?1:50;
+  const target=offline?1:Number(process.env.DECISIONS||50);
   let primary=0;
   let primaryResponse=null;
   let failedDecision=null;
   let finished=false;
   const env={DB,OPENAI_API_KEY:offline?"offline-placeholder":key,OPENAI_MODEL:"gpt-6-luna",
-    MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS};
+    MEMORY_CONSOLIDATION_ENABLED:"true",STRUCTURED_THINKING:process.env.STRUCTURED_THINKING,INTENTION_PROGRESS:process.env.INTENTION_PROGRESS,
+    // Match the live flag set in wrangler.toml; arms differ only in
+    // REPETITION_SUMMARY.
+    COMPACT_CONTEXT:process.env.COMPACT_CONTEXT||"true",
+    ACTION_SEQUENCES:process.env.ACTION_SEQUENCES||"true",
+    INTEGRATED_ACTION_QUEUE:process.env.INTEGRATED_ACTION_QUEUE||"true",
+    REFLECTION_COMMITMENTS:process.env.REFLECTION_COMMITMENTS||"true",
+    REFLECTION_FOLLOW_THROUGH:process.env.REFLECTION_FOLLOW_THROUGH||"true",
+    REPETITION_SUMMARY:process.env.REPETITION_SUMMARY};
   const mute=()=>{};
   console.error=mute;
   console.warn=mute;
