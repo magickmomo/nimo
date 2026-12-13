@@ -1,3 +1,4 @@
+import {actionOutcomeFacts,replaceRecallSlots} from "../memory/action-outcome-recall";
 import {TERMINAL_ACTION} from "../action-menu";
 import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
@@ -43,6 +44,7 @@ type DecisionEnv = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  ACTION_OUTCOME_MEMORY?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -154,7 +156,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
   const criticalNeedsContext=needMenu ? "\nThe need is critical. Take an offered step toward it." : criticalNeed
     ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
-  const recalledMemories=selectRelevantMemories(longTermMemories,{
+  const ordinaryRecall=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
@@ -163,6 +165,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
+  let facts:string[]=[];
+  if(env.ACTION_OUTCOME_MEMORY==="true"&&!pendingMessage&&ordinaryRecall.length){
+    try{facts=await actionOutcomeFacts(env.DB,{menu,garden,fullness:modelEmotions.fullness});}
+    catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
+  }
+  const {memories:recalledMemories,facts:actionHistory}=replaceRecallSlots(ordinaryRecall,facts);
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
   const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
   const retrieved=lastCognitiveEvent?.action==="RETRIEVAL_OK" ? lastCognitiveEvent.content : undefined;
@@ -201,6 +209,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     // Shorten the compact Luna history after recall and evidence selection.
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
+    ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
