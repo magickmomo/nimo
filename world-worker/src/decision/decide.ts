@@ -1,4 +1,5 @@
 import {TERMINAL_ACTION} from "../action-menu";
+import {repetitionSummary,REPETITION_GUIDANCE} from "./repetition-summary";
 import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
 import {DecisionFailure,decisionStage} from "./decision-failure";
@@ -43,6 +44,7 @@ type DecisionEnv = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  REPETITION_SUMMARY?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -188,6 +190,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
+    // Aggregate behaviour statistics only; never raw event text, which the
+    // model pattern-completes into further repetition. History is already
+    // loaded for the tick, so this adds no database reads.
+    ...(env.REPETITION_SUMMARY==="true"&&!pendingMessage
+      ? {repetition:repetitionSummary(history,menu.tools)}
+      : {}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
     ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>{
       if(compact&&a.eventId!==null&&offeredExperienceIds.has(a.eventId))return {...a,outcome:null};
@@ -238,7 +246,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; cite only IDs offered by that tool."
     : "";
   const messages = [
-    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(env.REPETITION_SUMMARY==="true"&&!pendingMessage?REPETITION_GUIDANCE:"")+(structuredThinking&&!pendingMessage&&!followThrough ? "\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use []." : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
