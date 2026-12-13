@@ -44,6 +44,7 @@ type DecisionEnv = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  EXPERIMENT_HIDE_CURRENT_BLOCKERS?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 type DecisionContext = {
@@ -185,7 +186,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const verifiedIntentionIds=new Set(offeredIntentionIds.size
     ? history.filter(e=>offeredIntentionIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
     : []);
-  const currentBlockers=currentInteractionBlockers(menu,garden,vending.coins);
+  const currentBlockers=env.EXPERIMENT_HIDE_CURRENT_BLOCKERS==="true"?{}:currentInteractionBlockers(menu,garden,vending.coins);
   const workingContext={
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),

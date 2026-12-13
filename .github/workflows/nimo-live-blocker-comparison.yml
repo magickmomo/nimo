@@ -1,0 +1,40 @@
+name: Nimo live blocker 5p comparison
+on:
+  push:
+    branches: [experiment/nimo-live-blocker-5p]
+concurrency:
+  group: nimo-live-blocker-5p
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and verify Worker
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/pilot-tokenizer" js-tiktoken@1.0.21 --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+      - name: Offline matched rehearsal
+        run: PILOT_TOKENIZER_PATH="$RUNNER_TEMP/pilot-tokenizer/node_modules/js-tiktoken" node world-worker/scripts/live-blocker-comparison.mjs
+      - name: Approved Luna replay
+        if: github.run_attempt == 1 && github.event.head_commit.message == 'Run approved live blocker 5p comparison'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: PILOT_RESULT="$RUNNER_TEMP/nimo-live-blockers-result.json" PILOT_TOKENIZER_PATH="$RUNNER_TEMP/pilot-tokenizer/node_modules/js-tiktoken" node world-worker/scripts/live-blocker-comparison.mjs --paid
+      - name: Upload redacted result
+        if: always() && github.run_attempt == 1 && github.event.head_commit.message == 'Run approved live blocker 5p comparison'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimo-live-blocker-comparison
+          path: ${{ runner.temp }}/nimo-live-blockers-result.json
+          if-no-files-found: ignore
