@@ -76,3 +76,4 @@ jobs:
           if-no-files-found: ignore
 # Trigger: run 3 (offline mock queue fix)
 # Trigger: run 4 (offline diagnostic)
+# Trigger: run 5 (diagnostic log fix)
