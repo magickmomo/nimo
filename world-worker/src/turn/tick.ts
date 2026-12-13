@@ -1,4 +1,3 @@
-import {rememberActionOutcome} from "../memory/action-outcome-recall";
 import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
@@ -9,7 +8,7 @@ import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
-import { consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
+import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import { BudgetBlocked } from "../api-budget";
 import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
 import { progressAt, recordProgress } from "../intention-progress";
