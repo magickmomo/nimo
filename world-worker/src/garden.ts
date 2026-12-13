@@ -1,3 +1,4 @@
+import {ActionBlocked,type ActionOutcome} from "./turn/action-outcome";
 import {ALLOTMENT_CROPS,allotmentCropForSeed,allotmentGrowthMs,allotmentLabel,type AllotmentCrop,type AllotmentProduce,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
 import { isBesideObject, type Point } from "../../shared/world-model/world-map";
 import {itemDefinition,isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
@@ -98,12 +99,14 @@ export async function waterPlot(db:D1Database,pos:Point,plotId:string,key:string
  const crop=plot.crop??"turnip";
  return "Watered "+plotId+"; "+allotmentLabel(crop)+" ready in "+ALLOTMENT_CROPS[crop].minutes+" minutes";
 }
-export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:string){
+export async function harvestCropResult(db:D1Database,pos:Point,plotId:string,key:string){
  const plot=await db.prepare("SELECT id,x,y,planted_at,watered_at,crop FROM garden_plots WHERE id=?").bind(plotId).first<GardenPlot>();
  if(!plot||!adjacent(pos,plot))throw Error("Stand adjacent to plot");
  const crop=plot.crop??"turnip", now=Date.now();
  if(!started(plot,now))throw Error("Crop is not yet ready");
- const s=await gardenSnapshot(db);if(s.inventoryUsed>=INVENTORY_CAPACITY)throw Error("Bag already full. Free a slot to harvest.");
+ const s=await gardenSnapshot(db);
+ if(s.inventoryUsed>=INVENTORY_CAPACITY)throw new ActionBlocked("Bag already full. Free a slot to harvest.",
+  {action:"harvest_crop",target:crop,location:plotId,result:"blocked",condition:"bag_full"});
  await db.batch([
   guard(db,key,"harvest_crop",plotId,
    "EXISTS(SELECT 1 FROM garden_plots WHERE id=? AND planted_at=? AND watered_at=? AND crop=? AND watered_at<=?) AND "+inventoryRoom,
@@ -111,12 +114,17 @@ export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:stri
   db.prepare("UPDATE garden_plots SET planted_at=NULL,watered_at=NULL,crop='turnip' WHERE id=? AND planted_at=? AND watered_at=?").bind(plotId,plot.planted_at,plot.watered_at),
   db.prepare("INSERT INTO garden_inventory(kind) VALUES(?)").bind(ALLOTMENT_CROPS[crop].produce)
  ]);
- return "Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId;
+ const outcome:ActionOutcome={action:"harvest_crop",target:crop,location:plotId,result:"applied",
+  changes:[{metric:"items",delta:1},{metric:"bagSlotsFree",delta:-1}]};
+ return {message:"Harvested one "+allotmentLabel(crop).toLowerCase()+" from "+plotId,outcome};
+}
+export async function harvestCrop(db:D1Database,pos:Point,plotId:string,key:string){
+ return (await harvestCropResult(db,pos,plotId,key)).message;
 }
 export type SaleItem=SaleableItem;
 export type SaleQuote = { item:SaleItem; max:number; price:number };
 export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,quantity?:number):
- Promise<{sold:string}|{quote:SaleQuote}> {
+ Promise<{sold:string;outcome:ActionOutcome}|{quote:SaleQuote}> {
  if(!nearObject(pos,"store_001"))throw Error("Stand next to the general store");
  if(!isSaleableItem(item))throw Error("Item is not saleable");
  const definition=itemDefinition(item);
@@ -142,7 +150,9 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,
   db.prepare("DELETE FROM "+source+" WHERE "+where).bind(item,...ids),
   db.prepare("UPDATE vending_state SET coins=coins+? WHERE id=1").bind(price*count)
  ]);
- return {sold:`Sold ${count} × ${definition.label.toLowerCase()} for ${price*count} coin(s); freed ${count} bag slot(s).`};
+ return {sold:`Sold ${count} × ${definition.label.toLowerCase()} for ${price*count} coin(s); freed ${count} bag slot(s).`,
+  outcome:{action:"sell_item",target:item,location:"store_001",result:"applied",changes:[
+   {metric:"items",delta:-count},{metric:"coins",delta:price*count},{metric:"bagSlotsFree",delta:count}]}};
 }
 export async function buySeeds(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
  const packet=requestedPacket??"seed_packet";
