@@ -204,6 +204,8 @@ async function run({snapshot,output,offline,capturedAt,privateOutput}){
         failedDecision={ordinal:primary,traceId:trace?.id??null};
         if(privateOutput)privateTrace.push({kind:"decision-failure",...failedDecision,
           response:primaryResponse,diagnostic:trace?.status==="failed"?trace.result:null});
+        if(offline)console.log("Offline model_error diagnostic:",
+          String(trace?.result??"none").slice(0,500));
         throw Error("Model decision failed");
       }
     }
