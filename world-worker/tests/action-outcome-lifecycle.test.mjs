@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {backup,DatabaseSync} from "node:sqlite";
+import {test} from "node:test";
+import {isolatedWorld,loadWorldWorker,sqliteAdapter} from "../scripts/isolated-world.mjs";
+
+const {tick,advanceJourney}=await loadWorldWorker();
+
+function fixture(t,goal){
+ const {sqlite,DB}=isolatedWorld();
+ let next,payload;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.equal(String(url),"https://api.openai.com/v1/responses");
+  assert.equal(payload,null,"Only one decision request per step");
+  payload=JSON.parse(init.body);
+  return Response.json({output:[{type:"function_call",name:next.name,arguments:JSON.stringify(next.name==="think"
+    ?{text:"Offline validation",intentDisposition:"keep"}
+    :{...next.args,goal,intentDisposition:"keep"})}]});
+ });
+ sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?)").run(goal);
+ sqlite.prepare(`INSERT INTO consolidated_memories_v2(subject,statement,category,confidence,status,memory_kind)
+   VALUES(?,?,'experience',0.9,'established','semantic')`).run(goal,
+   "On earlier walks the garden beds and the path toward the shop looked different in the changing light. Those walks were useful for noticing the arrangement. That observation does not say how much food, money or inventory space is currently available.");
+ const step=async(db,name,args={},recall=true)=>{
+  payload=null;next={name,args};
+  const result=await tick({DB:db,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",
+    ...(recall?{ACTION_OUTCOME_MEMORY:"true"}:{})},true);
+  assert.ok(payload,"Model payload must be captured");
+  return {result,context:JSON.parse(payload.input.split("\n\n",3)[1]),payload};
+ };
+ const restart=async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"nimo-outcome-lifecycle-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  // Clone the actual DB after the actions, without copying any in-memory cache.
+  const pair=[];
+  for(const name of ["recall","control"]){
+   const target=join(dir,name+".sqlite");
+   await backup(sqlite,target);
+   const reopened=new DatabaseSync(target);
+   t.after(()=>reopened.close());
+   pair.push(sqliteAdapter(reopened));
+  }
+  return pair;
+ };
+ t.after(()=>sqlite.close());
+ return {sqlite,DB,step,restart};
+}
+
+function checkedEvidence(db,key,expectedAction){
+ const record=db.prepare(`SELECT a.event_id,a.observations,ep.outcome_json
+  FROM action_outcomes a JOIN episodic_memory ep ON ep.event_id=a.event_id
+  JOIN events e ON e.id=a.event_id WHERE a.lookup_key=? AND e.action=?`).get(JSON.stringify(key),expectedAction);
+ assert.ok(record,"Projection must link to a real journal outcome and episode");
+ assert.equal(record.observations,1);
+ return JSON.parse(record.outcome_json).actionOutcome;
+}
+
+function compareRecall(treatment,control,expected){
+ assert.deepEqual(treatment.context.observedActionHistory,expected);
+ assert.equal(control.context.observedActionHistory,undefined);
+ assert.equal(treatment.context.currentBlockers,undefined);
+ assert.equal(control.context.currentBlockers,undefined);
+ assert.deepEqual(treatment.payload.tools,control.payload.tools);
+ assert.deepEqual(treatment.context.availableActions,control.context.availableActions);
+ assert.ok(treatment.payload.input.length<control.payload.input.length);
+}
+
+test("actual meals survive intervening actions and reopened storage without seeded outcome rows",async t=>{
+ const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
+ sqlite.exec(`UPDATE world SET state=json_set(state,'$.emotions.hunger',0.78);
+  INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red'),('amber'),('amber');`);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM action_outcomes").get().n,0);
+ const red=await step(DB,"eat_fruit",{fruit:"red"});
+ assert.equal(red.context.observedActionHistory,undefined);
+ assert.match(red.result.toolOutcome,/-18 percentage points/);
+ const amber=await step(DB,"eat_fruit",{fruit:"amber"});
+ assert.match(amber.result.toolOutcome,/\+35 percentage points/);
+ assert.equal(checkedEvidence(sqlite,["eat_fruit","red",""],"EAT_OK").changes[0].delta,-18);
+ assert.equal(checkedEvidence(sqlite,["eat_fruit","amber",""],"EAT_OK").changes[0].delta,35);
+ for(const path of ["first.txt","second.txt"]){
+  const turn=await step(DB,"write_document",{path,content:"Unrelated notes about the garden path."});
+  assert.match(turn.result.toolOutcome,/WRITE OK/);
+ }
+ const [withRecall,withoutRecall]=await restart();
+ const treatment=await step(withRecall,"think"),control=await step(withoutRecall,"think",{},false);
+ assert.ok(treatment.context.recentExperiences.length);
+ assert.ok(treatment.context.recentExperiences.every(e=>e.action!=="EAT_OK"));
+ compareRecall(treatment,control,["Eating amber: +35 fullness points.","Eating red: -18 fullness points."]);
+});
+
+test("a real blocked harvest and settled sale return as evidence at another ripe plot",async t=>{
+ const {sqlite,DB,step,restart}=fixture(t,"Harvest the carrots");
+ sqlite.exec(`UPDATE world_position SET x=9,y=10;
+  UPDATE garden_plots SET planted_at=1,watered_at=2,crop='carrot' WHERE id IN ('plot_001','plot_003');
+  INSERT INTO wildflower_inventory(kind) VALUES ('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower'),('wildflower');`);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM action_outcomes").get().n,0);
+ const failed=await step(DB,"harvest_crop",{plotId:"plot_001"});
+ assert.match(failed.result.toolOutcome,/Bag already full/);
+ assert.deepEqual(checkedEvidence(sqlite,["harvest_crop","carrot","bag_full"],"WRITE_ERROR"),
+  {action:"harvest_crop",target:"carrot",location:"plot_001",result:"blocked",condition:"bag_full",missing:1});
+ assert.match((await step(DB,"travel_to_object",{objectId:"store_001"})).result.toolOutcome,/beside store_001/);
+ assert.match((await step(DB,"sell_item",{item:"wildflower"})).result.toolOutcome,/nothing sold yet/i);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM action_outcomes").get().n,1);
+ assert.match((await step(DB,"confirm_sale",{quantity:1})).result.toolOutcome,/freed 1 bag slot/);
+ assert.equal(checkedEvidence(sqlite,["sell_item","wildflower",""],"SELL_ITEM_OK").changes.find(x=>x.metric==="bagSlotsFree").delta,1);
+ async function walk(x,y){
+  await step(DB,"travel_to",{x,y});
+  const a=await advanceJourney(DB,new Date(Date.now()+120000),true);
+  assert.ok(a.status==="completed"||a.status==="idle");
+ }
+ await walk(10,11);
+ const succeeds=await step(DB,"harvest_crop",{plotId:"plot_001"});
+ assert.match(succeeds.result.toolOutcome,/HARVEST_CROP OK/);
+ assert.equal(succeeds.context.observedActionHistory,undefined,"Old blocker does not apply while the bag has space");
+ await walk(10,12);
+ const [withRecall,withoutRecall]=await restart();
+ const treatment=await step(withRecall,"think"),control=await step(withoutRecall,"think",{},false);
+ assert.equal(treatment.context.garden.inventoryUsed,9);
+ assert.ok(treatment.context.recentExperiences.every(e=>!["WRITE_ERROR","SELL_ITEM_OK"].includes(e.action)));
+ compareRecall(treatment,control,["Harvesting carrot with a full bag yielded nothing.","Selling picked wildflower at the shop freed bag space."]);
+});

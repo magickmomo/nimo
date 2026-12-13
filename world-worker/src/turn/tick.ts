@@ -1,3 +1,4 @@
+import {rememberActionOutcome} from "../memory/action-outcome-recall";
 import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
@@ -397,6 +398,10 @@ export async function tick(env: Env, experiment = false) {
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
       .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(actionOutcome?{...outcome,actionOutcome}:outcome)).run();
+    if(env.ACTION_OUTCOME_MEMORY==="true"&&actionOutcome){
+      try{await rememberActionOutcome(env.DB,outcomeEventId,actionOutcome);}
+      catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
+    }
   }
   console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
