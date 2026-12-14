@@ -1,12 +1,12 @@
-name: Luna shopping: grouping vs shortening
+name: "Luna shopping: grouping vs shortening"
 on:
   push:
-    branches: [experiment/luna-shopping-order-267]
-    paths: ['.github/workflows/luna-shopping-order-267.yml']
+    branches: [experiment/luna-shopping-order-v2-267]
+    paths: ['.github/workflows/luna-shopping-order-v2-267.yml']
 permissions:
   contents: read
 concurrency:
-  group: luna-shopping-order-267
+  group: luna-shopping-order-v2-267
   cancel-in-progress: false
 jobs:
   replay:

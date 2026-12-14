@@ -17,7 +17,7 @@ let cost = 0,
   pending = 0;
 const tokenizer = getEncoding("o200k_base");
 const model = "gpt-6-luna";
-const branch = "refs/heads/experiment/luna-shopping-order-267";
+const branch = "refs/heads/experiment/luna-shopping-order-v2-267";
 const [inputPrice, outputPrice] = [0.1, 0.5];
 const chargeFor = (i, o) => Math.ceil((i * inputPrice + o * outputPrice) * 1.25);
 const dir = mkdtempSync(join(tmpdir(), "action-evidence-"));
