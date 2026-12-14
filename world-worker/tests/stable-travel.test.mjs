@@ -162,7 +162,7 @@ test("generic meal uses the same canonical event and consumes the same item",asy
     env.ACTION_OUTCOME_RECALL="meals";
     assert.equal((await tick(env,true)).status,"ok");
     const used=sqlite.prepare("SELECT fruit FROM world_food_inventory ORDER BY id").all();
-    assert.deepEqual(used,[{fruit:"amber"}]);
+    assert.deepEqual(used.map(row=>row.fruit),["amber"]);
     const effects=sqlite.prepare("SELECT action,content FROM events WHERE action LIKE 'EAT%' ORDER BY id").all();
     assert.ok(effects.length);
     if(generic){
@@ -170,7 +170,7 @@ test("generic meal uses the same canonical event and consumes the same item",asy
       assert.doesNotMatch(raw,/"(?:eat_fruit|eat_item|discard_fruit|discard_wildflower)"/);
       assert.deepEqual(new Set(requestContext(requests[0]).availability.inventory.eat),new Set(["fruit:red","fruit:amber"]));
     }
-    return effects;
+    return effects.map(row=>[row.action,row.content]);
   }
   let control;
   await t.test("control",async st=>{control=await run(st,false)});
@@ -193,21 +193,23 @@ test("generic unavailable item never mutates inventory",async t=>{
   assert.equal(sqlite.prepare("SELECT count(*) n FROM world_food_inventory").get().n,2);
 });
 
-test("generic catalogue stays stable while available item IDs change",async t=>{
-  const {env,sqlite,requests}=setup(t,null,"",true,true);
+for(const generic of [false,true])test("catalogue stability and token profile, generic="+generic,async t=>{
+  const {env,sqlite,requests}=setup(t,null,"",true,generic);
   for(const sql of ["",fuller+";"+carried]){
     sqlite.exec(sql);
     assert.equal((await tick(env,true)).status,"ok");
   }
   assert.deepEqual(requests[0].tools,requests[1].tools);
-  assert.deepEqual(requestContext(requests[0]).availability.inventory.eat,[]);
-  assert.ok(requestContext(requests[1]).availability.inventory.eat.includes("fruit:red"));
+  if(generic){
+    assert.deepEqual(requestContext(requests[0]).availability.inventory.eat,[]);
+    assert.ok(requestContext(requests[1]).availability.inventory.eat.includes("fruit:red"));
+  }
   if(process.env.NIMO_PROFILE_TOOLS){
     const {getEncoding}=await import("js-tiktoken");
     const enc=getEncoding("o200k_base");
     for(const req of requests){
       const tokens=enc.encode(JSON.stringify(req)).length;
-      console.log("PROFILE generic",tokens,Buffer.byteLength(JSON.stringify(req)));
+      console.log("PROFILE matched",generic,tokens,Buffer.byteLength(JSON.stringify(req)));
       assert.ok(tokens<=6000);
     }
   }
