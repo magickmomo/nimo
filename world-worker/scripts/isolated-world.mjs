@@ -55,6 +55,7 @@ export async function loadWorldWorker(){
     plugins:[{name:"experiment-exports",setup(ctx){
       ctx.onLoad({filter:/\/src\/index\.ts$/},({path})=>({
         contents:readFileSync(path,"utf8")+
+          '\nexport { LIVE_GARDEN_RULES } from "./world/live-garden-rules";' +
           '\nexport { searchHistoricalMemory, consolidatePersonalExperiences } from "./memory";' +
           '\nexport { beginJourney, advanceJourney, pauseJourney, resumeJourney } from "./journeys";' +
           '\nexport { travelDestination } from "./navigation";' +

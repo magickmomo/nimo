@@ -35,7 +35,7 @@ export function readNeedEvidence(raw?:string|null):NeedEvidence[]{
     }
     // Old saves already have raw meter readings; adapt their shape, not their wording.
     const meal=action==="EAT_OK"?readMealObservation(JSON.stringify(outcome)):undefined;
-    return meal?[{eventId,subjectId:"fruit:"+meal.fruit,metric:"fullness",
+    return meal?[{eventId,subjectId:meal.item?"food:"+meal.item:"fruit:"+meal.fruit,metric:"fullness",
       before:meal.beforeFullness,after:meal.afterFullness,censored:meal.censored}]:[];
   });
 }

@@ -2,6 +2,7 @@
  * Hidden effects never appear in the agent's observations until learned by eating.
  * Real seconds are used in the original world; lab 008 uses simulated seconds.
  */
+import {isItemKind,itemDefinition,type ItemKind} from "../../shared/world-model/item-registry";
 import { clamp } from "../../shared/world-model/world";
 import { WORLD_OBJECTS, type Point } from "../../shared/world-model/world-map";
 
@@ -92,22 +93,48 @@ export async function pickFruit(db:D1Database,treeId:string,pos:Point) {
   ]);
   return {fruit:row.fruit,treeId,inventoryId:inserted.meta.last_row_id??null};
 }
+// Food properties stay in the engine. The menu exposes only the available IDs.
+export type AdditionalFood=Exclude<ItemKind,Fruit>;
+export function isConsumable(item:unknown):item is AdditionalFood {
+  if(typeof item!=="string"||!isItemKind(item))return false;
+  const {source}=itemDefinition(item);
+  return (source==="garden_inventory"||source==="wildflower_inventory")&&
+    Object.hasOwn(LIVE_GARDEN_RULES.consumables,item)&&
+    Number.isFinite(LIVE_GARDEN_RULES.consumables[item as AdditionalFood]);
+}
+
+function measuredMeal(hunger:number,delta:number,rate:number){
+  const before=round(clamp(hunger)*100),after=round(Math.max(0,Math.min(100,before+delta)));
+  return {before,after,rate,effectObserved:round(after-before),hunger:after/100,censored:after===0||after===100};
+}
+
+export async function eatItem(db:D1Database,item:AdditionalFood,hunger:number,rate:number){
+  if(!isConsumable(item))throw Error("Item is not edible");
+  const delta=LIVE_GARDEN_RULES.consumables[item]!;
+  // Only registry-owned table names enter SQL. The item is always a bound value.
+  const table=itemDefinition(item).source;
+  const eaten=await db.prepare(`DELETE FROM ${table} WHERE kind=? AND id=(
+    SELECT id FROM ${table} WHERE kind=? ORDER BY id LIMIT 1) RETURNING id`)
+    .bind(item,item).first<{id:number}>();
+  if(!eaten)throw Error("Food not in inventory");
+  return measuredMeal(hunger,delta,rate);
+}
+
 export async function eatFruit(db:D1Database,fruit:Fruit,hunger:number,rate:number,inventoryId?:number) {
   const item=inventoryId===undefined
     ? await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? ORDER BY id LIMIT 1").bind(fruit).first<{id:number}>()
     : await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? AND id=?").bind(fruit,inventoryId).first<{id:number}>();
   if(!item)throw Error("Fruit not in inventory");
-  const before=round(clamp(hunger)*100),after=round(Math.max(0,Math.min(100,before+EFFECTS[fruit])));
-  const observed=round(after-before),censored=after===0||after===100;
   // D1 meta.changes can include revision-history trigger writes. Verify the deleted row itself.
   const consumed=await db.prepare("DELETE FROM world_food_inventory WHERE id=? AND fruit=? RETURNING id").bind(item.id,fruit).first<{id:number}>();
   if(consumed?.id!==item.id)throw Error("Fruit is no longer in inventory");
-  return {fruit,before,after,rate,effectObserved:observed,hunger:after/100,censored};
+  return {fruit,...measuredMeal(hunger,EFFECTS[fruit],rate)};
 }
 export async function discardFruit(db:D1Database,fruit:Fruit) {
   const item=await db.prepare("SELECT id FROM world_food_inventory WHERE fruit=? ORDER BY id LIMIT 1")
     .bind(fruit).first<{id:number}>();
   if(!item)throw Error("Fruit not in inventory");
-  await db.prepare("DELETE FROM world_food_inventory WHERE id=?").bind(item.id).run();
+  const removed=await db.prepare("DELETE FROM world_food_inventory WHERE id=? AND fruit=?").bind(item.id,fruit).run();
+  if(removed.meta.changes!==1)throw Error("Fruit not in inventory");
   return {fruit};
 }

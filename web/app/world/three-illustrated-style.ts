@@ -1,3 +1,4 @@
+import {MAP_HOVER_BLUE} from "./map-hover-color";
 import {
   BackSide, Box3, DataTexture, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial,
   MeshToonMaterial, NearestFilter, RedFormat, UnsignedByteType, Vector3,
@@ -47,14 +48,18 @@ function matte(material:ShadedMaterial,gradientMap:DataTexture){
 /** Back faces form the silhouette. Keep its width in world units at any model scale. */
 function makeInk(){
   const ink=new MeshBasicMaterial({color:0x34352a,side:BackSide,transparent:true,opacity:.62,depthWrite:false});
+  const width={value:.026};
+  ink.userData.gardenInkWidth=width;
   ink.onBeforeCompile=shader=>{
+    shader.uniforms.gardenInkWidth=width;
+    shader.vertexShader="uniform float gardenInkWidth;\n"+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       vec3 modelScale = vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));
-      transformed += normal * 0.026 / max(modelScale,vec3(0.001));
+      transformed += normal * gardenInkWidth / max(modelScale,vec3(0.001));
     `);
   };
-  ink.customProgramCacheKey=()=>"garden-ink-hull-v1";
+  ink.customProgramCacheKey=()=>"garden-ink-hull-v2";
   return ink;
 }
 
@@ -94,4 +99,20 @@ export function illustrateGardenProp(root:Group,ramp:DataTexture){
   // Textures remain referenced by the new materials; disposing the old surface
   // releases its program without mutating or disposing those textures.
   replacements.forEach((_replacement,old)=>old.dispose());
+}
+
+
+/** Reuse the art's existing silhouette hulls. No scene pass or new geometry. */
+export function setGardenPropHovered(root:Object3D,hovered:boolean){
+  const inks=new Set<MeshBasicMaterial>();
+  root.traverse(node=>{
+    if(node instanceof Mesh&&node.userData.gardenOutline&&node.material instanceof MeshBasicMaterial)inks.add(node.material);
+  });
+  for(const ink of inks){
+    ink.color.set(hovered?MAP_HOVER_BLUE:0x34352a);
+    ink.opacity=hovered?1:.62;
+    const width=ink.userData.gardenInkWidth as {value:number}|undefined;
+    if(width)width.value=hovered ? .06 : .026;
+  }
+  return inks.size>0;
 }

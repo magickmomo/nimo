@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import ts from "typescript";
-const source=readFileSync(new URL("../src/sketchbook.ts",import.meta.url),"utf8");
-const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {validateStrokes,beginSketch,drawStrokes,closeSketch}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+import {importTypeScript} from "./import-typescript.mjs";
+const {validateStrokes,beginSketch,drawStrokes,closeSketch}=await importTypeScript(new URL("../src/sketchbook.ts",import.meta.url));
 const valid={points:[[0,0],[120,90],[240,180]],color:"#aBcDeF",width:3};
 test("accepts bounded hand-specified vectors and canonicalises colours",()=>{
  assert.deepEqual(validateStrokes([valid]),[{...valid,color:"#abcdef"}]);
@@ -20,7 +18,7 @@ const index=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url
 test("drawing is gated by purchase and stored in D1",()=>{
  assert.match(migration,/nimo_sketchbook/);
  assert.match(migration,/nimo_sketches/);
- assert.match(index,/buySketchbook\(env.DB,decisionKey\)/);
+ assert.match(index,/buySketchbookResult\(env.DB,decisionKey\)/);
  assert.match(index,/drawStrokes\(env.DB,call.sketchId,call.strokes\)/);
  assert.match(routerSource,/path === "\/artworks"/);
 });

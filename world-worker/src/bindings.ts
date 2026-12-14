@@ -23,6 +23,9 @@ export type Env = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  ACTION_OUTCOME_MEMORY?: string;
+  ACTION_OUTCOME_RECORDING?: string;
+  ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
   FAST_ACTION_QUEUE?: string;
   DISCOVERY_MARKER_ENABLED?: string;

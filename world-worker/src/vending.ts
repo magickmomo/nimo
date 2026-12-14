@@ -1,18 +1,21 @@
+import {purchaseResourceBlocker} from "../../shared/world-model/interaction-resources";
+import {purchaseActionOutcome,type ActionOutcome} from "./turn/action-outcome";
 import type {Point} from "../../shared/world-model/world-map";
+import {LIVE_GARDEN_LANDMARKS} from "../../shared/world-model/live-garden-layout";
 import {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
 import {transactionGuardSql} from "./garden";
 import {itemDefinition} from "../../shared/world-model/item-registry";
 export {VENDING_ITEMS} from "../../shared/world-model/vending-catalogue";
 
 /** Physical vending state, not a suggested quest or prompt reward. */
-export const VENDING_MACHINE_ID="vending_001";
+export const VENDING_MACHINE_ID=LIVE_GARDEN_LANDMARKS.VM.id;
 export type VendingItemId=typeof VENDING_ITEMS[number]["id"];
 // A permanent purchase receipt doubles as the equipment unlock. The join
 // hits the ledger's primary key and adds no extra snapshot request.
 const HELMET_RECEIPT="equipment:mining_helmet";
-const MACHINE_POSITION:Point={x:7,y:3};
 export function isAdjacentToVending(position:Point) {
-  return Math.abs(position.x-MACHINE_POSITION.x)+Math.abs(position.y-MACHINE_POSITION.y)===1;
+  const machine=LIVE_GARDEN_LANDMARKS.VM;
+  return Math.abs(position.x-machine.x)+Math.abs(position.y-machine.y)===1;
 }
 export function vendingItem(id:string){return VENDING_ITEMS.find(item=>item.id===id);}
 export async function vendingSnapshot(db:D1Database) {
@@ -38,7 +41,9 @@ export async function buyMiningHelmet(db:D1Database,position:Point){
   const state=await vendingSnapshot(db);
   if(!state.inspected)throw Error("Inspect the vending machine before buying anything");
   if(state.miningHelmetEquipped)return {item,coins:state.coins,success:false,firstAttempt:false,message:"Already wearing the mining helmet. No coins deducted."};
-  if(state.coins<item.price)return {item,coins:state.coins,success:false,firstAttempt:false,
+  const b=purchaseResourceBlocker(item.id,state.coins);
+  if(b)return {item,coins:state.coins,success:false,firstAttempt:false,
+    outcome:{action:"buy_item",target:item.id,result:"blocked",condition:b.reason,missing:b.missing} satisfies ActionOutcome,
     message:`PURCHASE FAILED: Mining helmet costs ${item.price} coins. Balance: ${state.coins}; save ${item.price-state.coins} more.`};
   const funded="EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND inspected_at IS NOT NULL AND coins>=?)";
   // Same atomic D1 batch: the unique receipt prevents a second debit, and
@@ -48,6 +53,7 @@ export async function buyMiningHelmet(db:D1Database,position:Point){
     db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1").bind(item.price),
   ]);
   return {item,coins:state.coins-item.price,success:true,firstAttempt:true,
+    outcome:purchaseActionOutcome(item.id,item.price,0),
     message:`Bought and put on the mining helmet for ${item.price} coins.`};
 }
 

@@ -12,7 +12,7 @@ import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} fro
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
-import {buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
+import {actionEvidenceQuery,actionOutcomeFacts,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {reflectionFields, reflectionIntention, resolveReflection, type ReflectionCommitment} from "../reflection-commitment";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
@@ -43,6 +43,8 @@ type DecisionEnv = BudgetEnv & {
   INTENTION_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  ACTION_OUTCOME_MEMORY?: string;
+  ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
@@ -91,7 +93,12 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const model = env.OPENAI_MODEL || "gpt-6-luna";
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
-  const needMenu=followThrough&&urgentNeed?.metric==="fullness"
+  // Matched arms share the unrestricted menu, including previously harmful foods.
+  // An explicit production scope takes precedence over the legacy experiment flag.
+  const evidenceTrial=env.ACTION_OUTCOME_RECALL===undefined&&
+    (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control");
+  const mealsOnly=env.ACTION_OUTCOME_RECALL==="meals";
+  const needMenu=!mealsOnly&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
   const menu=needMenu??fullMenu;
   const compact=env.COMPACT_CONTEXT==='true';
@@ -106,7 +113,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
     ? socialDraftGuidance(Boolean(socialDraftInvitation))
     : "";
-  const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds);
+  const capabilityCatalogue = buildCapabilityCatalogue(menu,garden,food,vending,knownObjectIds,!evidenceTrial);
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
     name==="remember_object"?{name,objectIds:menu.noteObjectIds}:
@@ -114,6 +121,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
     name==="plant_wildflower_seed"?{name,directions:menu.flowerPlantDirections}:
     name==="discard_wildflower"?{name,kinds:menu.heldFlowerKinds}:
+    name==="eat_item"?{name,items:menu.edibleItems}:
     name==="eat_fruit"||name==="discard_fruit"?{name,fruits:name==="discard_fruit"?(menu.discardFruitChoices??menu.heldFruit):menu.heldFruit}:
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
@@ -155,15 +163,24 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const criticalNeed = pendingMessage ? undefined : urgentNeed?.metric;
   const criticalNeedsContext=needMenu ? "\nThe need is critical. Take an offered step toward it." : criticalNeed
     ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
+  const needs=modelEmotions.fullness<0.65?["fullness","hunger"]:[];
   const recalledMemories=selectRelevantMemories(longTermMemories,{
     goal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
     urgentNeed,
-    needs:modelEmotions.fullness < 0.65 ? ["fullness", "hunger"] : [],
+    needs,
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
+  let actionHistory:string[]=[];
+  if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
+    try{
+      actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
+        menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
+      }));
+    }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
+  }
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
   const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
   const retrieved=lastCognitiveEvent?.action==="RETRIEVAL_OK" ? lastCognitiveEvent.content : undefined;
@@ -210,6 +227,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     // Shorten the compact Luna history after recall and evidence selection.
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
+    ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
@@ -233,7 +251,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     workspace:workspace.slice(0,12).map(d=>({path:d.path,revision:d.revision})),
     food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
-    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
+    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:compact?menu.tools:offeredActions,
