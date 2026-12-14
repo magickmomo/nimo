@@ -9,7 +9,8 @@ import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequen
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
-import { BudgetBlocked } from "../api-budget";
+import {travelOptions} from "../decision/travel-options";
+import { BudgetBlocked, nextPilotSlot } from "../api-budget";
 import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
 import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
@@ -88,6 +89,8 @@ export async function tick(env: Env, experiment = false) {
   if (Date.parse(world.next_tick) > now.getTime() && paused && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
+  const pilot=env.STABLE_TRAVEL_PILOT==="true"&&(env.OPENAI_MODEL??"gpt-6-luna")==="gpt-6-luna";
+  const pilotPacing=pilot&&!experiment&&env.API_BUDGET_ENABLED==="true";
   const fastQueue=env.FAST_ACTION_QUEUE==="true"&&env.ACTION_SEQUENCES==="true";
   if (!experiment && !(fastQueue&&world.state.actionSequence) && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
     return { status: "not_due" };
@@ -100,7 +103,8 @@ export async function tick(env: Env, experiment = false) {
   ).bind(leaseUntil, world.next_tick).run();
   if (claimed.meta.changes !== 1) return { status: "already_claimed" };
   let invitedDay:string|undefined;
-  const releaseDecisionSlot = async (runAt=Date.now() + DECISION_INTERVAL_MS) => {
+  let nextPaidAt=pilotPacing?nextPilotSlot(now):0;
+  const releaseDecisionSlot = async (runAt=Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)) => {
     // Minimum 30s after finishing, not simply 30s after starting the LLM call.
     const eligibleAt = new Date(runAt).toISOString();
     if(invitedDay){
@@ -204,7 +208,7 @@ export async function tick(env: Env, experiment = false) {
       ?freeOracleRemaining(env.DB)
       :Math.max(0,ORACLE_FREE_DAILY-(experiment&&env.EXPERIMENT_ACCESS==="true"?oracleHistory.length:
         oracleHistory.filter(q=>q.asked_at.slice(0,10)===day(now)&&q.status!=="failed").length)),
-    !managedOracle||(oracleWithinReach&&oracleBudgetAvailable(env,now)),
+    !managedOracle||((oracleWithinReach||pilot)&&oracleBudgetAvailable(env,now)),
   ]);
   const experimentOracle=experiment&&env.EXPERIMENT_ACCESS==="true";
   const freeOracle=managedOracle?oracleRemainingToday>0:experimentOracle;
@@ -238,8 +242,22 @@ export async function tick(env: Env, experiment = false) {
   const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
   const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
-  const menu=withTerminalAction(socialMenu,position,env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
-    !pendingMessage&&!urgentNeed&&state.lastTerminalAttemptDay!==day(now));
+  const terminalAvailable=env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
+    !pendingMessage&&!urgentNeed&&state.lastTerminalAttemptDay!==day(now);
+  const menu=withTerminalAction(socialMenu,position,terminalAvailable);
+  const allowTravel=pilot&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
+    env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
+    env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
+  const stockedTrees=new Set<string>();
+  if(allowTravel&&food.trees.some(t=>(t.last_seen_stock??0)>0)){
+    const rows=await env.DB.prepare("SELECT id FROM world_food_trees WHERE stock>0 AND last_seen_stock>0 LIMIT 32").all<{id:string}>();
+    for(const row of rows.results)stockedTrees.add(row.id);
+  }
+  const travel=allowTravel?travelOptions({menu,perception,garden,vending,food,sketchbook,terminalAvailable,stockedTrees,
+    oracleBlocker:oracleIsBusy?"busy or unavailable":!managedOracle&&oracleRemainingToday===0?"daily limit reached":
+      !freeOracle&&vending.coins<ORACLE_COST?"coins short "+(ORACLE_COST-vending.coins):null,
+  }):undefined;
+  let insertedDestination:string|undefined;
   let d: ModelDecision;
   let usage:Record<string,number>|null=null;
   let modelTrace:number|undefined;
@@ -255,8 +273,11 @@ export async function tick(env: Env, experiment = false) {
     delete state.actionSequence;
   }
   if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
-    canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))){
+    canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
+    (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
+    if(queued.travelIntent)d.intentDisposition=queued.travelIntent;
+    if(pilotPacing&&queued.modelNotBefore)nextPaidAt=queued.modelNotBefore;
     pickedFruitToEat=queued.nextPickedFruitId;
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
@@ -303,7 +324,7 @@ export async function tick(env: Env, experiment = false) {
     };
     try {
       d=await decide(env,{
-        state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
+        travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
       },{
@@ -334,6 +355,7 @@ export async function tick(env: Env, experiment = false) {
         : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
         : error instanceof Error ? error.message : String(error));
       const reasonCode=failureReason(error);
+      if(pilot)console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode}));
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
@@ -359,7 +381,14 @@ export async function tick(env: Env, experiment = false) {
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
-    if(d.sequenceTail?.length)carrySequence={
+    insertedDestination=d.toolCall&&travel?travel.destination(d.toolCall):undefined;
+    if(insertedDestination&&d.toolCall){
+      carrySequence={...beginActionSequence([d.toolCall],now.getTime(),false),integrated:true,
+        travelIntent:d.intentDisposition==="complete"?"complete":"keep"};
+      const abandon=d.intentDisposition==="abandon";
+      d=actionDecision({name:"travel_to_object",objectId:insertedDestination},d.goal);
+      if(abandon)d.intentDisposition="abandon";
+    }else if(d.sequenceTail?.length)carrySequence={
       ...beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed)),
       ...(env.INTEGRATED_ACTION_QUEUE==="true"?{integrated:true}:{}),
     };
@@ -386,6 +415,10 @@ export async function tick(env: Env, experiment = false) {
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+  if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
+    const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
+    await log(env.DB,"tool",`Travelled to ${insertedDestination} to ${purpose}.`,"TRAVEL_FOR_ACTION");
+  }
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
@@ -486,7 +519,7 @@ export async function tick(env: Env, experiment = false) {
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
   if(!toolFailed&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
-    next.actionSequence={...next.actionSequence,modelNotBefore:Date.now()+DECISION_INTERVAL_MS};
+    next.actionSequence={...next.actionSequence,modelNotBefore:Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)};
   }
   // Persist aggregate evidence with the normal state save, without extra writes.
   if(queued&&modelTrace===undefined&&d.toolCall&&!toolFailed&&outcomeEventId!==null){
@@ -542,6 +575,11 @@ export async function tick(env: Env, experiment = false) {
   if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
+  if(pilot)console.log("NIMO_PILOT_STEP",JSON.stringify({
+    at:now.toISOString(),action:d.toolCall?.name??d.action,accepted:!toolFailed,
+    queued:modelTrace===undefined,insertedTravel:!!insertedDestination,
+    catalogue:!!travel&&modelTrace!==undefined,
+  }));
   const queuedNext=fastQueue&&!!next.actionSequence;
   if(queuedNext)await releaseDecisionSlot(Date.now()+QUEUED_STEP_INTERVAL_MS);
   else await releaseDecisionSlot();

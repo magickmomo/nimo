@@ -13,15 +13,15 @@ const option = (properties:Record<string,unknown>) => ({
   type:"object",properties,required:Object.keys(properties),additionalProperties:false,
 });
 
-export function reflectionFields(projects:readonly Project[]) {
+export function reflectionFields(projects:readonly Project[],catalogue=false) {
   const available = open(projects);
   const goal = {type:"string",minLength:1,maxLength:180};
   return {description:"Optional commitment. Use none to reflect without changing your work.",
     anyOf:[
       option({kind:literal("none")}),
       option({kind:literal("aim"),goal}),
-      ...(available.length<3 ? [option({kind:literal("save"),goal,title:{type:"string",minLength:1,maxLength:100}})] : []),
-      ...(available.length ? [option({kind:literal("resume"),id:{type:"integer",enum:available.map(p=>p.id)}})] : []),
+      ...(catalogue||available.length<3 ? [option({kind:literal("save"),goal,title:{type:"string",minLength:1,maxLength:100}})] : []),
+      ...(catalogue||available.length ? [option({kind:literal("resume"),id:catalogue?{type:"integer"}:{type:"integer",enum:available.map(p=>p.id)}})] : []),
     ],
   };
 }

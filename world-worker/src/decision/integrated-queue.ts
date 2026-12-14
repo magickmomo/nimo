@@ -5,7 +5,7 @@ import {DecisionFailure,decisionStage} from "./decision-failure";
 export const queueDecisionName="decide_turn";
 export const queueDecisionGuidance="\nChoose now and optionally 0–2 follow-ups that need no new information. Stop after a meal, purchase, sale or any single-step action. Later targets are known IDs (fruit or flower kind, direction for wildflower seed, well_001 for can); use seed only for plant_seed. Failure stops the queue.";
 
-type NativeAction={
+export type NativeAction={
   name:string;
   description?:string;
   parameters:{properties:Record<string,unknown>;required:string[]};
