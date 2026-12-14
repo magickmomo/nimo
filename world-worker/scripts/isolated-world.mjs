@@ -60,7 +60,15 @@ export async function loadWorldWorker(){
           '\nexport { searchHistoricalMemory, consolidatePersonalExperiences } from "./memory";' +
           '\nexport { beginJourney, advanceJourney, pauseJourney, resumeJourney } from "./journeys";' +
           '\nexport { travelDestination } from "./navigation";' +
-          '\nexport { researchOracleQuestion } from "./oracle";',
+          '\nexport { researchOracleQuestion, adjacentToOracle, ORACLE_FREE_DAILY } from "./oracle";' +
+          '\nexport { objectTravelDestination } from "./navigation";' +
+          '\nexport { gardenSnapshot, adjacent } from "./garden";' +
+          '\nexport { vendingSnapshot, isAdjacentToVending } from "./vending";' +
+          '\nexport { sketchbookSnapshot } from "./sketchbook";' +
+          '\nexport { validateDecision } from "./decision-schema";' +
+          '\nexport { modelPerception, shortestPath, isWalkable, WORLD_SIZE } from "../../shared/world-model/world-map";' +
+          '\nexport { isByTerminal } from "../../shared/world-model/terminal";' +
+          '\nexport { harvestResourceBlocker, purchaseResourceBlocker, describeResourceBlocker } from "../../shared/world-model/interaction-resources";',
         loader:"ts",
       }));
     }}],

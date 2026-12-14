@@ -66,7 +66,14 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-export async function tick(env: Env, experiment = false) {
+type ExperimentTravel = {
+  prepare: (allowed: (tool: NonNullable<ModelDecision["toolCall"]>) => boolean) => void;
+  followUp: () => {tool: NonNullable<ModelDecision["toolCall"]>; destination: string; complete: boolean} | undefined;
+  canContinue: (tool: NonNullable<ModelDecision["toolCall"]>) => boolean;
+};
+
+export async function tick(env: Env, experiment = false, travel?: ExperimentTravel) {
+  const travelExperiment=experiment?travel:undefined;
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
   // Sleep stops decisions *before* any model call or usage quota reservation.
@@ -246,6 +253,7 @@ export async function tick(env: Env, experiment = false) {
   let carrySequence:ActionSequence|undefined;
   let pickedFruitToEat:number|undefined;
   const queued=state.actionSequence;
+  let insertedTravel: ReturnType<ExperimentTravel["followUp"]>;
   // Claim a saved step at most once. A crash drops the plan rather than replaying
   // an action whose side effects may already have committed.
   if(queued){
@@ -255,8 +263,10 @@ export async function tick(env: Env, experiment = false) {
     delete state.actionSequence;
   }
   if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+    (!queued.insertedTravel||travelExperiment?.canContinue(queued.remaining[0]))&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
+    if(queued.insertedTravel==="complete")d.intentDisposition="complete";
     pickedFruitToEat=queued.nextPickedFruitId;
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
@@ -302,6 +312,8 @@ export async function tick(env: Env, experiment = false) {
       }
     };
     try {
+      travelExperiment?.prepare(tool=>!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
+        env.INTEGRATED_ACTION_QUEUE==="true"&&!priorityBlockReason(priority,tool,null));
       d=await decide(env,{
         state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
@@ -359,7 +371,14 @@ export async function tick(env: Env, experiment = false) {
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
-    if(d.sequenceTail?.length)carrySequence={
+    if(!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&env.INTEGRATED_ACTION_QUEUE==="true"&&
+      (d.toolCall?.name==="travel_to_object"||d.toolCall?.name==="travel_to"))
+      insertedTravel=travelExperiment?.followUp();
+    if(insertedTravel)carrySequence={
+      ...beginActionSequence([insertedTravel.tool],now.getTime(),false),
+      integrated:true,insertedTravel:insertedTravel.complete?"complete":"keep",
+    };
+    else if(d.sequenceTail?.length)carrySequence={
       ...beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed)),
       ...(env.INTEGRATED_ACTION_QUEUE==="true"?{integrated:true}:{}),
     };
@@ -386,6 +405,8 @@ export async function tick(env: Env, experiment = false) {
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+  if(insertedTravel&&!toolFailed&&outcomeEventId!==null)
+    await log(env.DB,"tool",`Travelled to ${insertedTravel.destination} to ${insertedTravel.tool.name.replaceAll("_"," ")}.`,"TRAVEL_FOR_ACTION");
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject

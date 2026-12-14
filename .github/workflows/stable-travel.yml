@@ -1,0 +1,41 @@
+name: Stable tools with travel insertion
+
+on:
+  push:
+    branches: [experiment/stable-travel-269]
+    paths:
+      - .github/workflows/stable-travel.yml
+      - world-worker/scripts/stable*.mjs
+      - world-worker/scripts/isolated-world.mjs
+      - world-worker/src/turn/tick.ts
+      - world-worker/src/decision/action-sequence.ts
+      - research/experiments/stable-travel-approved-pence.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-travel-269
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/experiment/stable-travel-269'
+    environment: world-004
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2 js-tiktoken@1.0.21
+      - run: node world-worker/scripts/stable.mjs offline --travel
+      - name: Four matched Luna arms
+        if: github.event.created && hashFiles('research/experiments/stable-travel-approved-pence.txt') != '' && github.run_attempt == 1
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          export TRAVEL_TEST_CAP_PENCE="$(cat research/experiments/stable-travel-approved-pence.txt)"
+          node world-worker/scripts/stable.mjs paid --travel

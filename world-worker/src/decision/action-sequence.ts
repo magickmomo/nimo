@@ -56,7 +56,7 @@ export function sequenceTool(menu:ActionMenu){
 }
 export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
 
-export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number;integrated?:boolean;nextPickedFruitId?:number};
+export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number;integrated?:boolean;nextPickedFruitId?:number;insertedTravel?:"keep"|"complete"};
 export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
   return {action:"ACT",toolCall:tool,goal,monologue:tool.name,activity:tool.name,replyIntent:null,intentDisposition:"keep"};
 }
@@ -108,7 +108,8 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
 }
 export function canContinueSequence(queue:ActionSequence,menu:ActionMenu,now:number,critical:boolean){
   return now<=queue.expiresAt&&(!critical||queue.criticalAtStart)&&
-    queue.remaining.length>0&&queue.remaining.length<STRICT_MAX&&canRunStep(queue.remaining[0],menu);
+    queue.remaining.length>0&&queue.remaining.length<STRICT_MAX&&(queue.insertedTravel&&["ask_oracle","write_code_draft"].includes(queue.remaining[0].name)
+      ?menu.tools.includes(queue.remaining[0].name):canRunStep(queue.remaining[0],menu));
 }
 export function beginActionSequence(tail:DecisionTool[],now:number,critical:boolean):ActionSequence {
   return {remaining:tail,length:tail.length+1,expiresAt:now+5*60_000,criticalAtStart:critical};
