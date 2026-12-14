@@ -205,17 +205,21 @@ test("Oracle continuity pilot supplies only bounded prior Q&A and observed garde
  for(const enabled of [false,true]){
    const {DB,sqlite}=isolatedWorld();
    t.after(()=>sqlite.close());
-   sqlite.exec(`UPDATE world_position SET x=3,y=12; UPDATE vending_state SET coins=17;
+   sqlite.exec(`UPDATE world_position SET x=3,y=12; UPDATE vending_state SET coins=200;
      INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red');
      INSERT INTO wildflower_inventory(kind) VALUES ('wildflower');
      INSERT INTO nimo_projects(title,objective,next_step) VALUES ('Map','Map the garden','Visit well');
      INSERT INTO nimo_sketches(title,intention) VALUES('Leaves','Draw leaves');
      INSERT INTO events(kind,content,action) VALUES ('visitor','private visitor text','MESSAGE'),('tool','unshared event body','PICK_OK');
-     INSERT INTO oracle_queries(question,status,answer) VALUES ('Older','answered','An old answer'),
-       ('Second','answered','A second answer'),('Third','unsourced','A tentative answer'),
-       ('Latest','answered','The last answer'),('Failed','failed',NULL);
+     INSERT INTO oracle_queries(question,status,answer,asked_at) VALUES
+       ('Older','answered','An old answer','2026-01-01T12:00:00Z'),
+       ('Second','answered','A second answer','2026-01-01T13:00:00Z'),
+       ('Third','unsourced','A tentative answer','2026-01-02T12:00:00Z'),
+       ('Latest','answered','The last answer','2026-01-02T13:00:00Z'),
+       ('Failed','failed',NULL,'2026-01-02T14:00:00Z');
      INSERT INTO oracle_queries(question,status,answer) VALUES ('What could I do here?','pending',NULL),
-       ('Future','answered','Do not provide this answer');`);
+       ('Future','answered','Do not provide this answer');
+     UPDATE vending_state SET coins=17;`);
    const result=await researchOracleQuestion({DB,OPENAI_API_KEY:"stub",KNOWLEDGEABLE_ORACLE:"true",
      ORACLE_CONTEXT_PILOT:String(enabled)});
    assert.equal(result.status,"researching");
