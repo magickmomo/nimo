@@ -1,4 +1,4 @@
-import {ActionBlocked,mealActionOutcome,type ActionOutcome} from "./action-outcome";
+import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
@@ -197,6 +197,7 @@ export async function executeAction(env: Env, {
         if(!menu.heldFlowerKinds.includes(call.kind))throw Error("Flower item not carried");
         toolOutcome=await discardWildflower(env.DB,call.kind,decisionKey);
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
+        actionOutcome=discardActionOutcome(call.name,call.kind);
       } else if (call.name === "pick_fruit") {
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
@@ -227,6 +228,7 @@ export async function executeAction(env: Env, {
         await discardFruit(env.DB,call.fruit);
         toolOutcome=`DISCARD OK: ${call.fruit} fruit.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
+        actionOutcome=discardActionOutcome(call.name,call.fruit);
       } else if (call.name === "cancel_sale") {
         if(!menu.saleQuote||!menu.tools.includes(call.name)||!nearObject(position,"store_001"))
           throw Error("No pending shop sale to cancel");

@@ -1,3 +1,5 @@
+import {itemDefinition,type ItemKind} from "../../../shared/world-model/item-registry";
+
 /** Engine observations, never model predictions, preferences, or error-text parsing. */
 export type OutcomeChange = {
   metric: "fullness" | "bagSlotsFree" | "coins" | "items";
@@ -36,4 +38,12 @@ export function purchaseActionOutcome(target:string,coins:number,slots:number):A
     {metric:"coins",delta:-coins},
     ...(slots>0?[{metric:"items" as const,delta:1},{metric:"bagSlotsFree" as const,delta:-slots}]:[]),
   ],...(slots===0?{transitions:[{fact:"ownership",before:"not_owned",after:"owned"}]}:{})};
+}
+
+/** Discards remove one verified inventory unit. */
+export function discardActionOutcome(action:"discard_fruit"|"discard_wildflower",target:ItemKind): ActionOutcome {
+  return {action,target,result:"applied",changes:[
+    {metric:"items",delta:-1},
+    {metric:"bagSlotsFree",delta:itemDefinition(target).slotCost},
+  ]};
 }
