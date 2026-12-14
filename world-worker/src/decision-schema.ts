@@ -211,7 +211,7 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "take_can" || tool.name === "fill_can") {
       toolCall={name:tool.name};
     } else if (tool.name === "plant_seed" || tool.name === "water_plot" || tool.name === "harvest_crop") {
-      if(!string(tool.plotId,20)||!/^plot_00[1-3]$/.test(tool.plotId))fail("Unknown garden plot");
+      if(!string(tool.plotId,20)||objectById(tool.plotId)?.kind!=="plot")fail("Unknown garden plot");
       if(tool.name==="plant_seed"&&tool.seed!==undefined){
         if(typeof tool.seed!=="string"||!isAllotmentSeed(tool.seed))fail("Unknown allotment seed");
         toolCall={name:"plant_seed",plotId:tool.plotId,seed:tool.seed};

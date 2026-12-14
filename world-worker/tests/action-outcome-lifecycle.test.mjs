@@ -252,3 +252,24 @@ test("recording can be paused independently while keeping both foods available a
  assert.match(next.result.toolOutcome,/Ate amber/);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,1);
 });
+
+test("production records successful discards and shows the current free slots",async t=>{
+ const {sqlite,DB,step}=fixture(t,"Free room in my bag");
+ sqlite.exec("INSERT INTO world_food_inventory(fruit) VALUES('blue'); INSERT INTO wildflower_inventory(kind) VALUES('flower_seed');");
+ const settings={ACTION_OUTCOME_RECORDING:"true",ACTION_OUTCOME_RECALL:"meals"};
+ const first=await step(DB,"discard_fruit",{fruit:"blue"},true,settings);
+ assert.match(first.result.toolOutcome,/DISCARD OK/);
+ assert.equal(first.context.garden.bagSlotsFree,7);
+ const second=await step(DB,"discard_wildflower",{kind:"flower_seed"},true,settings);
+ assert.match(second.result.toolOutcome,/Discarded one flower seed/);
+ assert.equal(second.context.garden.bagSlotsFree,8);
+ assert.equal(second.context.observedActionHistory,undefined);
+ const outcomes=sqlite.prepare("SELECT outcome_json FROM action_outcomes ORDER BY event_id").all()
+  .map(row=>JSON.parse(row.outcome_json));
+ assert.deepEqual(outcomes.map(outcome=>[outcome.action,outcome.target]),[
+  ["discard_fruit","blue"],["discard_wildflower","flower_seed"],
+ ]);
+ for(const outcome of outcomes)assert.deepEqual(outcome.changes,[
+  {metric:"items",delta:-1},{metric:"bagSlotsFree",delta:1},
+ ]);
+});

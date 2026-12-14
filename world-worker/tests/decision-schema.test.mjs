@@ -104,3 +104,12 @@ test("remember_object rejects plausible-looking IDs absent from the world regist
  assert.throws(()=>validateDecision(base("ACT",{name:"remember_object",objectId:"garden_nook_999",
    label:"Invented",note:"Does not exist."}),false),/remember_object/);
 });
+
+test("garden actions accept the fourth live plot and reject non-plots",()=>{
+  for(const name of ["plant_seed","water_plot","harvest_crop"]){
+    const toolCall={name,plotId:"plot_004"};
+    assert.deepEqual(validateDecision(base("ACT",toolCall),false).toolCall,toolCall);
+    for(const plotId of ["plot_005","tree_001"])
+      assert.throws(()=>validateDecision(base("ACT",{name,plotId}),false),/Unknown garden plot/);
+  }
+});
