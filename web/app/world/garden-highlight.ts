@@ -14,6 +14,7 @@ function eventHighlight(event:HighlightEvent) {
     }
     case "SKETCH_FINISHED":
       return (event.content==="finished"||/^Finished drawing #\d+$/.test(event.content))?"Nimo finished a drawing.":null;
+    case "GALLERY_ARTWORK_HUNG":return "Nimo hung a drawing in the gallery.";
     case "FLOWER_SEED_PLANTED":return "Nimo planted a wildflower seed.";
     case "PLANT_SEED_OK":return "Nimo planted a new crop.";
     default:return null;

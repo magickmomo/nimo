@@ -24,9 +24,17 @@ test("retain a verified milestone after routine actions with a single partial-in
   assert.deepEqual({...await readGardenMilestone(observed,now)},{
     kind:"tool",action:"HARVEST_CROP_OK",created_at:"2026-12-08T10:00:00.000Z",content:"turnip",
   });
-  assert.match(plan.map(p=>p.detail).join(" "),/SEARCH events USING INDEX events_garden_highlight/);
+  assert.match(plan.map(p=>p.detail).join(" "),/SEARCH events USING INDEX events_garden_highlight_gallery/);
   assert.doesNotMatch(plan.map(p=>p.detail).join(" "),/SCAN|TEMP B-TREE/);
   add.run("2026-12-08T11:30:00.000Z","tool","SKETCH_FINISHED","Finished drawing #10");
   assert.equal((await readGardenMilestone(DB,now)).content,"finished");
+  add.run("2026-12-08T11:40:00.000Z","tool","GALLERY_ARTWORK_HUNG","Hung finished drawing #10 on the gallery wall.");
+  add.run("2026-12-08T11:45:00.000Z","tool","GALLERY_ARTWORK_HUNG","Hung finished drawing #9 on the gallery wall.");
+  add.run("2026-12-08T11:46:00.000Z","tool","WRITE_ERROR","Gallery action failed");
+  add.run("2026-12-08T11:47:00.000Z","tool","CODE_DRAFT_CREATED","private draft");
+  add.run("2026-12-08T11:48:00.000Z","request","GALLERY_ARTWORK_HUNG","private request");
+  assert.deepEqual({...await readGardenMilestone(DB,now)},{
+    kind:"tool", action:"GALLERY_ARTWORK_HUNG", created_at:"2026-12-08T11:45:00.000Z", content:"",
+  });
   assert.equal(await readGardenMilestone(DB,now+8*86400000),null);
 });
