@@ -1,0 +1,31 @@
+name: "Luna harvest requirement placement"
+on:
+  push:
+    branches: [experiment/luna-harvest-placement-267]
+    paths: ['.github/workflows/luna-harvest-placement-267.yml']
+permissions:
+  contents: read
+concurrency:
+  group: luna-harvest-placement-267
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2 js-tiktoken@1.0.21
+      - run: npm run typecheck --prefix world-worker && node --test world-worker/tests/action-outcome-*.test.mjs
+      - run: node world-worker/scripts/luna-harvest-placement.mjs offline
+      - name: Isolated Luna garden comparison with a 20p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PILOT_MICRO_GBP: '200000'
+        run: node world-worker/scripts/luna-harvest-placement.mjs paid

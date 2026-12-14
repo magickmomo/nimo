@@ -58,6 +58,7 @@ export async function loadWorldWorker(){
           '\nexport { LIVE_GARDEN_RULES } from "./world/live-garden-rules";' +
           '\nexport { searchHistoricalMemory, consolidatePersonalExperiences } from "./memory";' +
           '\nexport { beginJourney, advanceJourney, pauseJourney, resumeJourney } from "./journeys";' +
+          '\nexport { harvestSlots } from "../../shared/world-model/interaction-resources";' +
           '\nexport { travelDestination } from "./navigation";' +
           '\nexport { researchOracleQuestion } from "./oracle";',
         loader:"ts",
