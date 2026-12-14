@@ -1,4 +1,5 @@
 import {oracleBudgetAvailable,oracleLimit,reserveOracleSubmission,ORACLE_RESERVATION,settleOracleSubmission,type OracleBudgetEnv} from "./oracle-budget";
+import {oracleResearchContext,oracleContextGuidance} from "./oracle-context";
 import {GARDEN_GROW_MS} from "./garden";
 import {MAX_INVENTORY,FOOD_TREES} from "./food";
 import {ITEM_REGISTRY} from "../../shared/world-model/item-registry";
@@ -117,7 +118,7 @@ async function markOracle(db:D1Database,id:number,status:"failed"|"answered"|"un
   .bind(status,new Date().toISOString(),error,answer,JSON.stringify(sources),id,responseId).run();
 }
 // Long research executes on the Responses API. Cron only starts and polls jobs.
-export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:string;ORACLE_MODEL?:string;KNOWLEDGEABLE_ORACLE?:string;API_BUDGET_ENABLED?:string;ORACLE_DAILY_LIMIT_MICROPOUNDS?:string}) {
+export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:string;ORACLE_MODEL?:string;KNOWLEDGEABLE_ORACLE?:string;ORACLE_CONTEXT_PILOT?:string;API_BUDGET_ENABLED?:string;ORACLE_DAILY_LIMIT_MICROPOUNDS?:string}) {
  const now=new Date();
  const cutoff=new Date(now.getTime()-LOST_SUBMISSION_MS).toISOString();
  const row=await env.DB.prepare("SELECT id,question,status,started_at,response_id,attempts FROM oracle_queries WHERE status IN ('pending','researching') ORDER BY id ASC LIMIT 1").first<OracleRow>();
@@ -207,13 +208,19 @@ export async function researchOracleQuestion(env:{DB:D1Database;OPENAI_API_KEY:s
    return {status:"busy" as const,id:row.id};
  }
  try{
+   const grounded=managed||env.KNOWLEDGEABLE_ORACLE==="true";
+   const context=grounded&&env.ORACLE_CONTEXT_PILOT==="true"
+     ? await oracleResearchContext(env.DB,row.id,now) : null;
+   const system=(grounded?groundedOraclePrompt(managed):oraclePrompt)+(context?oracleContextGuidance:"");
    const response=await fetch(API,{
      method:"POST",headers:requestHeaders(env.OPENAI_API_KEY),
      body:JSON.stringify({
        model:managed?"gpt-6-luna":env.ORACLE_MODEL||"gpt-6-luna",background:true,store:true,
        reasoning:{effort:"low"},tools:[{type:"web_search",search_context_size:"low"}],
        ...(managed?{max_tool_calls:1}:{}),
-       input:[{role:"system",content:managed||env.KNOWLEDGEABLE_ORACLE==="true"?groundedOraclePrompt(managed):oraclePrompt},{role:"user",content:row.question}],
+       input:[{role:"system",content:system},
+         ...(context?[{role:"user",content:JSON.stringify({oracleContext:context})}]:[]),
+         {role:"user",content:row.question}],
        max_output_tokens:1300
      }),signal:AbortSignal.timeout(20_000)
    });

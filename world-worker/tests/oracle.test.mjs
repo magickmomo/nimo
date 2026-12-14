@@ -192,3 +192,54 @@ test("Oracle presence dialogue coexists with voluntary visitor follow-through",(
  assert.match(world,/oracleNearbyLastDecision\?: boolean/);
  assert.match(world,/pendingIntent\?: PendingIntent \| null/);
 });
+
+test("Oracle continuity pilot supplies only bounded prior Q&A and observed garden data",async t=>{
+ const {isolatedWorld}=await import("../scripts/isolated-world.mjs");
+ const bundle=await build({entryPoints:[fileURLToPath(new URL("../src/oracle.ts",import.meta.url))],bundle:true,platform:"node",format:"esm",write:false});
+ const {researchOracleQuestion}=await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].text).toString("base64"));
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   requests.push(JSON.parse(init.body));
+   return Response.json({id:"resp_test"});
+ });
+ for(const enabled of [false,true]){
+   const {DB,sqlite}=isolatedWorld();
+   t.after(()=>sqlite.close());
+   sqlite.exec(`UPDATE world_position SET x=3,y=12; UPDATE vending_state SET coins=200;
+     INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red');
+     INSERT INTO wildflower_inventory(kind) VALUES ('wildflower');
+     INSERT INTO nimo_projects(title,objective,next_step) VALUES ('Map','Map the garden','Visit well');
+     INSERT INTO nimo_sketches(title,intention) VALUES('Leaves','Draw leaves');
+     INSERT INTO events(kind,content,action) VALUES ('visitor','private visitor text','MESSAGE'),('tool','unshared event body','PICK_OK');
+     INSERT INTO oracle_queries(question,status,answer,asked_at) VALUES
+       ('Older','answered','An old answer','2026-01-01T12:00:00Z'),
+       ('Second','answered','A second answer','2026-01-01T13:00:00Z'),
+       ('Third','unsourced','A tentative answer','2026-01-02T12:00:00Z'),
+       ('Latest','answered','The last answer','2026-01-02T13:00:00Z'),
+       ('Failed','failed',NULL,'2026-01-02T14:00:00Z');
+     INSERT INTO oracle_queries(question,status,answer) VALUES ('What could I do here?','pending',NULL),
+       ('Future','answered','Do not provide this answer');
+     UPDATE vending_state SET coins=17;`);
+   const result=await researchOracleQuestion({DB,OPENAI_API_KEY:"stub",KNOWLEDGEABLE_ORACLE:"true",
+     ORACLE_CONTEXT_PILOT:String(enabled)});
+   assert.equal(result.status,"researching");
+ }
+ assert.equal(requests.length,2);
+ const [control,pilot]=requests;
+ assert.deepEqual({...pilot,input:[]},{...control,input:[]});
+ assert.equal(control.input.length,2);
+ assert.equal(pilot.input.length,3);
+ assert.equal(pilot.input[2].content,control.input[1].content);
+ assert.ok(pilot.input[0].content.startsWith(control.input[0].content));
+ assert.match(pilot.input[0].content,/Answer only the question asked/);
+ assert.match(pilot.input[0].content,/Food effects are intentionally learned by eating/);
+ const {oracleContext:c}=JSON.parse(pilot.input[1].content);
+ assert.deepEqual(c.recentQuestions.map(q=>[q.question,q.status]),[["Latest","answered"],["Third","unsourced"],["Second","answered"]]);
+ assert.deepEqual(c.situation.position,{x:4,y:13});
+ assert.equal(c.situation.coins,17);
+ assert.deepEqual(c.situation.bag,[{kind:"red",quantity:2},{kind:"wildflower",quantity:1}]);
+ assert.deepEqual(c.situation.activeProjects,["Map"]);
+ assert.deepEqual(c.situation.activeSketch,{title:"Leaves",strokes:0});
+ assert.deepEqual(c.situation.recentActions,["PICK_OK"]);
+ assert.doesNotMatch(JSON.stringify(c),/private visitor text|unshared event body|Do not provide|hungerDelta/);
+});
