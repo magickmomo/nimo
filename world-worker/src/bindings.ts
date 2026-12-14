@@ -10,6 +10,7 @@ export type Env = BudgetEnv & {
   AFFECT_SHADOW_ENABLED?: string;
   ORACLE_MODEL?: string;
   KNOWLEDGEABLE_ORACLE?: string;
+  ORACLE_CONTEXT_PILOT?: string;
   ORACLE_DAILY_LIMIT_MICROPOUNDS?: string;
   EXPERIMENT_ACCESS?: string;
   COMPACT_CONTEXT?: string;
