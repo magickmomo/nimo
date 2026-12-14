@@ -79,27 +79,24 @@ body:has(.shop-corner-preview) main {
   .whole-garden-preview .shop-corner-actions button {padding: 6px 8px;}
 }
 
-/* Keep the full study's square centered independently of its caption. */
+/* The study fills exactly the middle half of the screen, flush to the top. */
 .whole-garden-preview {
-  --study-size: min(50vw, 58svh);
   width: 100%;
   min-height: 100svh;
-  padding: 12px;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-  justify-items: center;
+  padding: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .whole-garden-preview .shop-corner-frame {
-  grid-row: 2;
-  width: var(--study-size);
+  width: 50vw;
   height: auto;
   min-height: 0;
   aspect-ratio: 1;
+  flex: none;
 }
 .whole-garden-preview .shop-corner-caption {
-  grid-row: 3;
-  align-self: start;
   box-sizing: border-box;
-  width: min(100%, max(var(--study-size), 300px));
+  width: min(100%, max(50vw, 300px));
   flex-wrap: wrap;
 }
