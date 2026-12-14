@@ -8,14 +8,14 @@ export type StructuredThought = {
   evidenceEventIds:number[];
 };
 
-export const thoughtFields = (eligibleIds:ReadonlySet<number>) => ({
+export const thoughtFields = (eligibleIds:ReadonlySet<number>, idsInContext=false) => ({
   purpose:{type:"string",enum:purposes},
   assessment:{type:"string",description:"Brief assessment of what is known, uncertain, or changed (1–500 characters)."},
   nextStep:{type:["string","null"],description:"Optional suggestion (1–200 characters), with no commitment."},
   evidenceEventIds:{
-    type:"array",maxItems:Math.min(4,eligibleIds.size),
-    items:{type:"integer",...(eligibleIds.size?{enum:[...eligibleIds]}:{})},
-    description:"Use distinct IDs, or [].",
+    type:"array",maxItems:idsInContext?4:Math.min(4,eligibleIds.size),
+    items:{type:"integer",...(!idsInContext&&eligibleIds.size?{enum:[...eligibleIds]}:{})},
+    description:idsInContext?"Use only IDs in citableEvidence.think, or [].":"Use distinct IDs, or [].",
   },
 });
 
