@@ -67,3 +67,11 @@ test("session gates only tile diagnostics; map controls and coins stay public",(
   assert.match(map,/three.active&&three.status!=="ready"&&<div className="nimo-renderer-choice">/);
   assert.match(stage,/world-map-hud[\s\S]+?world-floating-meters[\s\S]+?<\/section>\s*<div className="nimo-coin-counter"/);
 });
+
+test("only a live decision uses the intention as a considering caption",()=>{
+  const view={events:[],now,lastTick,considering:true,goal:"Draw the garden"};
+  assert.equal(worldActivityLabel(view),"Considering · Draw the garden");
+  assert.equal(worldActivityLabel({...view,goal:null}),"Nimo is considering his next move");
+  assert.equal(worldActivityLabel({...view,offline:true}),"Live activity unavailable");
+  assert.equal(worldActivityLabel({...view,asleep:true}),"Nimo is sleeping");
+});

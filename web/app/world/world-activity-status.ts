@@ -21,13 +21,15 @@ const tools = new Map([
 
 // Keep the latest recognised action even after it stops being current.
 const RECENT_ACTIVITY_MS = 90_000;
-export function worldActivityLabel({events,now,lastTick,offline,asleep,paused,budgetBenchRest}:{
+export function worldActivityLabel({considering,goal,events,now,lastTick,offline,asleep,paused,budgetBenchRest}:{
+  considering?:boolean;goal?:string|null;
   events:readonly ActivityEvent[];now:number;lastTick:string|null;
   offline?:boolean;asleep?:boolean;paused?:boolean;budgetBenchRest?:boolean;
 }):string {
   if(!offline&&asleep)return "Nimo is sleeping";
   if(!offline&&paused)return "Nimo is paused";
   if(!offline&&budgetBenchRest)return "Nimo is resting on the bench";
+  if(!offline&&considering)return goal?.trim()?"Considering · "+goal.trim():"Nimo is considering his next move";
   const turnStarted=lastTick?Date.parse(lastTick):-Infinity;
   for(const event of events){
     const at=Date.parse(event.created_at);

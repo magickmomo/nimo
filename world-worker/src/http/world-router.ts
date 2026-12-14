@@ -13,7 +13,7 @@ import { wildflowerSnapshot } from "../wildflowers";
 import { requestInbox, changeRequestStatus, respondToCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot, sketchbookPage, type SketchFilter } from "../sketchbook";
-import { recentTrace } from "../action-trace";
+import { decisionPending, recentTrace } from "../action-trace";
 import {listSocialDrafts} from "../social-drafts";
 import { decisionAuditExport } from "../decision-input-audit";
 import { advanceJourney, journeySnapshot, pauseJourney, resumeJourney } from "../journeys";
@@ -168,15 +168,15 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
     }
     if (path === "/snapshot/live" && request.method === "GET") {
       try {
-        const [world,position,journey,enabled] = await Promise.all([
-          getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
+        const [world,position,journey,enabled,pending] = await Promise.all([
+          getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),decisionPending(env.DB),
         ]);
         world.state = { ...world.state, tools: [...AVAILABLE_TOOLS] };
         delete world.state.saleQuote;
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
-        return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        return json({world,position,journey,decisionPending:pending,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
@@ -237,10 +237,11 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const cached=age>=0&&age<11*60_000&&recent?.snapshot.environmentMemory?recent.snapshot:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER);
+        let publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER);
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
+        publicSnapshot={...publicSnapshot,decisionPending:await decisionPending(env.DB)};
         if(!owner)return json({...publicSnapshot,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
         return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});

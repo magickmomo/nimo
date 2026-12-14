@@ -21,8 +21,10 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
   const flowerItems=data?.wildflowers?.inventory??[];
   const inventoryCapacity=data?.garden?.capacity??data?.food?.capacity??9;
   const coins=data?.garden?.coins??data?.vending?.coins;
+  const live=activityLive&&!data.offline&&data.autonomousEnabled===true&&!data.scheduledAsleep&&!budgetBenchRest;
+  const considering=live&&data.decisionPending===true;
   const activityLabel=worldActivityLabel({
-    events:data.events??[],now:clock,lastTick:state.lastTick,offline:data.offline,
+    considering,goal:state.currentGoal,events:data.events??[],now:clock,lastTick:state.lastTick,offline:data.offline,
     asleep:data.scheduledAsleep,paused:data.autonomousEnabled===false,budgetBenchRest,
   });
   const meters = state ? [
@@ -59,7 +61,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
           </div>
         </div>}
       <div className="nimo-game-stage">
-        <IsometricWorld thinking={activityLabel==="Nimo is thinking"} wearsMiningHelmet={data?.vending?.miningHelmetEquipped===true} inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} fruitTrees={data?.food?.trees} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={state?.lastRestedAt} budgetBenchRest={budgetBenchRest} sleeping={data.scheduledAsleep===true||(!budgetBenchRest&&data.autonomousEnabled===false)}
+        <IsometricWorld ambientTick={live?state.tickCount:undefined} considering={considering} thinking={considering||activityLabel==="Nimo is thinking"} wearsMiningHelmet={data?.vending?.miningHelmetEquipped===true} inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} fruitTrees={data?.food?.trees} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={state?.lastRestedAt} budgetBenchRest={budgetBenchRest} sleeping={data.scheduledAsleep===true||(!budgetBenchRest&&data.autonomousEnabled===false)}
           galleryWall={data.galleryWall} onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
             activityLive={activityLive} now={clock} events={data.events} journalEvents={journalEvents}
             savedMilestone={data.gardenMilestone} markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":id===GALLERY_WALL_ID?"exhibition":"card"})}
