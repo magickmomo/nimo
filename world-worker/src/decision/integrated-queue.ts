@@ -12,14 +12,14 @@ export type NativeAction={
 };
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 
-export function integratedQueueTool(choices:readonly NativeAction[]){
+export function integratedQueueTool(choices:readonly NativeAction[],modelActionName?:(name:string)=>string){
   return {type:"function",name:queueDecisionName,strict:true,parameters:obj({
     now:{anyOf:choices.map(({name,description,parameters})=>({
       ...obj({action:{type:"string",enum:[name]},...parameters.properties}),
       ...(name==="write_code_draft"&&description?{description}:{}),
     }))},
     next:{type:"array",maxItems:2,items:obj({
-      action:{type:"string",enum:integratedActions},target:{type:"string"},seed:{type:["string","null"]},
+      action:{type:"string",enum:modelActionName?[...new Set(integratedActions.map(modelActionName))]:integratedActions},target:{type:"string"},seed:{type:["string","null"]},
     })},
   })};
 }

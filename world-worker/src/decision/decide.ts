@@ -1,4 +1,5 @@
 import {TERMINAL_ACTION} from "../action-menu";
+import {inventoryOptions,itemVerbName} from "./inventory-verbs";
 import {stableQueueTool,unpackStableChoice} from "./stable-catalogue";
 import type {TravelOptions} from "./travel-options";
 import {terminalToolDescription} from "../terminal";
@@ -48,6 +49,7 @@ type DecisionEnv = BudgetEnv & {
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
+  STABLE_INVENTORY_VERBS_EXPERIMENT?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 export type DecisionContext = {
@@ -216,8 +218,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(intentionProgress?{intention:[...verifiedIntentionIds]}:{}),
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
+  const inventoryVerbs=Boolean(pilot&&env.STABLE_INVENTORY_VERBS_EXPERIMENT==="true");
   const workingContext={
-    ...(pilot?{availability:pilot.availability}:{}),
+    ...(pilot?{availability:inventoryVerbs?{...pilot.availability,
+      availableHere:[...new Set(pilot.availability.availableHere.map(itemVerbName))],
+      inventory:inventoryOptions(menu),
+    }:pilot.availability}:{}),
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
@@ -274,7 +280,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? "\nintentionProgress records recent attempts. Judge relevance yourself. familiarExplorationAttempts counts repeat visits, no movement and unchanged inspections, not failure. If reviewSuggested, consider keeping, revising or ending your aim. You can keep acting or use update_intention; "+(idsInContext?"cite only citableEvidence.intention.":"cite only IDs offered by that tool.")
     : "";
   const messages = [
-    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? (idsInContext?"\nFor THINK, assess briefly. Cite only citableEvidence.think, or use [].":"\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use [].") : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")},
+    {role:"system",content:(compact&&reasoningModel&&intentionProgress ? compactSystem : system)+draftGuidance+markerGuidance+criticalNeedsContext+(structuredThinking&&!pendingMessage&&!followThrough ? (idsInContext?"\nFor THINK, assess briefly. Cite only citableEvidence.think, or use [].":"\nFor THINK, assess briefly. Cite only IDs offered by THINK, or use [].") : "")+intentionInstructions+(integrated?queueDecisionGuidance:planTool?sequenceGuidance:"")+(inventoryVerbs?"\nEat/discard itemId comes from availability.inventory. For a queued eat/discard, target uses that format; only fruit meals can be queued.":"")},
     {role:"user",content:JSON.stringify(workingContext)},
     ...(pendingMessage?[{role:"user",content:visitorInstructions}]:[])
   ];
@@ -301,7 +307,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    tools=[stableQueueTool(menu,stableMental)];
+    tools=[stableQueueTool(menu,stableMental,inventoryVerbs)];
 
   }
   const payload = reasoningModel
@@ -366,7 +372,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(integrated&&calls[0].name!==queueDecisionName)
     throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
-  const integratedSelection=integrated?unpackQueueDecision(pilot?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices):null;
+  const integratedSelection=integrated?unpackQueueDecision(pilot?unpackStableChoice(calls[0].arguments,inventoryVerbs):calls[0].arguments,nativeChoices):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;

@@ -13,7 +13,7 @@ const inspected="UPDATE vending_state SET inspected_at=CURRENT_TIMESTAMP";
 const known="UPDATE world_food_trees SET last_seen_stock=1,stock=1 WHERE id='tree_001'";
 const full="INSERT INTO world_food_inventory(fruit) VALUES "+Array(9).fill("('red')").join(",");
 const state=db=>JSON.parse(db.prepare("SELECT state FROM world").get().state);
-function setup(t,choice,sql="",enabled=true){
+function setup(t,choice,sql="",enabled=true,inventoryVerbs=false,next=[]){
   const {DB,sqlite}=isolatedWorld();
   t.after(()=>sqlite.close());
   sqlite.exec("UPDATE world_position SET x=4,y=4; UPDATE vending_state SET coins=20; UPDATE world_settings SET hunger_rate=0; "+sql);
@@ -21,6 +21,7 @@ function setup(t,choice,sql="",enabled=true){
     ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",FAST_ACTION_QUEUE:"true",
     INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",
     REFLECTION_COMMITMENTS:"true",REFLECTION_FOLLOW_THROUGH:"true",COMPACT_CONTEXT:"true",
+    STABLE_INVENTORY_VERBS_EXPERIMENT:String(inventoryVerbs),
     TERMINAL_ENABLED:"true",WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,init)=>{
@@ -29,7 +30,7 @@ function setup(t,choice,sql="",enabled=true){
     const visitor=req.tools[0].name==="reply";
     const now=choice&&requests.length===1?{choice,goal:null,intentDisposition:"keep"}
       :{action:"remember",text:"A garden",intentDisposition:"keep"};
-    const args=visitor?{text:"Hi",replyIntent:null,intentDisposition:"keep"}:{now,next:[]};
+    const args=visitor?{text:"Hi",replyIntent:null,intentDisposition:"keep"}:{now,next:requests.length===1?next:[]};
     return Response.json({output:[{type:"function_call",name:visitor?"reply":"decide_turn",arguments:JSON.stringify(args)}],
       usage:{input_tokens:3900,output_tokens:60,input_tokens_details:{cached_tokens:1200}}});
   });
@@ -146,4 +147,70 @@ test("settled costs include paid rejections and distinguish inserted steps",asyn
   assert.equal(result.cacheHitFraction,0.5);
   events.push(["NIMO_PILOT_RESERVATION",{id:"3"}]);
   assert.equal(summarizePilot(events).pencePerAcceptedStep,null);
+});
+
+const carried="INSERT INTO world_food_inventory(fruit) VALUES ('red'),('amber');";
+function requestContext(req){
+  const start=req.input.lastIndexOf("\n\n{");
+  assert.ok(start>=0);
+  return JSON.parse(req.input.slice(start+2));
+}
+test("generic meal uses the same canonical event and consumes the same item",async t=>{
+  async function run(caseTest,generic){
+    const {env,sqlite,requests}=setup(caseTest,generic?{action:"eat",itemId:"fruit:red"}:{action:"eat_fruit",fruit:"red"},
+      carried+"UPDATE world SET state=json_set(state,'$.emotions.hunger',0.5)",true,generic);
+    env.ACTION_OUTCOME_RECALL="meals";
+    assert.equal((await tick(env,true)).status,"ok");
+    const used=sqlite.prepare("SELECT fruit FROM world_food_inventory ORDER BY id").all();
+    assert.deepEqual(used.map(row=>row.fruit),["amber"]);
+    const effects=sqlite.prepare("SELECT action,content FROM events WHERE action LIKE 'EAT%' ORDER BY id").all();
+    assert.ok(effects.length);
+    if(generic){
+      const raw=JSON.stringify(requests[0].tools);
+      assert.doesNotMatch(raw,/"(?:eat_fruit|eat_item|discard_fruit|discard_wildflower)"/);
+      assert.deepEqual(new Set(requestContext(requests[0]).availability.inventory.eat),new Set(["fruit:red","fruit:amber"]));
+    }
+    return effects.map(row=>[row.action,row.content]);
+  }
+  let control;
+  await t.test("control",async st=>{control=await run(st,false)});
+  await t.test("generic",async st=>{assert.deepEqual(await run(st,true),control)});
+});
+
+test("generic discard stays canonical in the validated persisted queue",async t=>{
+  const {env,sqlite,requests}=setup(t,{action:"discard",itemId:"fruit:red"},carried,true,true,
+    [{action:"eat",target:"fruit:amber",seed:null}]);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(state(sqlite).actionSequence.remaining,[{name:"eat_fruit",fruit:"amber"}]);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM world_food_inventory").get().n,0);
+  assert.equal(requests.length,1);
+});
+
+test("generic unavailable item never mutates inventory",async t=>{
+  const {env,sqlite}=setup(t,{action:"discard",itemId:"fruit:blue"},carried,true,true);
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM world_food_inventory").get().n,2);
+});
+
+for(const generic of [false,true])test("catalogue stability and token profile, generic="+generic,async t=>{
+  const {env,sqlite,requests}=setup(t,null,"",true,generic);
+  for(const sql of ["",fuller+";"+carried]){
+    sqlite.exec(sql);
+    assert.equal((await tick(env,true)).status,"ok");
+  }
+  assert.deepEqual(requests[0].tools,requests[1].tools);
+  if(generic){
+    assert.deepEqual(requestContext(requests[0]).availability.inventory.eat,[]);
+    assert.ok(requestContext(requests[1]).availability.inventory.eat.includes("fruit:red"));
+  }
+  if(process.env.NIMO_PROFILE_TOOLS){
+    const {getEncoding}=await import("js-tiktoken");
+    const enc=getEncoding("o200k_base");
+    for(const req of requests){
+      const tokens=enc.encode(JSON.stringify(req)).length;
+      console.log("PROFILE matched",generic,tokens,Buffer.byteLength(JSON.stringify(req)));
+      assert.ok(tokens<=6000);
+    }
+  }
 });
