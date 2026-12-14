@@ -127,3 +127,24 @@ test("standing on either side is separate from sitting via Rest",()=>{
   assert.equal(movementFrame({position,now:t+100,lastRestedAt:start}).seated,true);
  }
 });
+
+test("a fresh completed object journey can pause before a bounded replay",()=>{
+ const path=Array.from({length:9},(_,x)=>({x,y:3}));
+ const position=path.at(-1);
+ const journey={...trip,status:"idle",path,stepIndex:path.length-1};
+ const observed=t+8000;
+ assert.equal(eligibleJourneyReplay(journey,observed),true);
+ assert.equal(eligibleJourneyReplay({...journey,stepIndex:2},observed),false);
+ assert.equal(eligibleJourneyReplay(journey,t+13000),false);
+ const replay={journeyStart:start,playbackStartedAt:observed,anticipationMs:240};
+ const glance=movementFrame({position,journey,now:observed+120,replay});
+ assert.deepEqual(glance.position,path[0]);
+ assert.equal(glance.anticipating,true);
+ assert.equal(glance.walking,false);
+ const walking=movementFrame({position,journey,now:observed+550,replay});
+ assert.equal(walking.walking,true);
+ const end=movementFrame({position,journey,now:observed+4740,replay});
+ assert.deepEqual(end.position,position);
+ assert.equal(end.replaying,false);
+ assert.equal(movementFrame({position,journey,now:observed+120,replay,sleeping:true}).replaying,false);
+});

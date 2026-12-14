@@ -6,6 +6,7 @@ import {makeNimoSleep} from "./three-nimo-sleep";
 import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
+import {nimoWeightShift} from "./nimo-animation";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
 const ASSET="/models/world-005/nimo.glb?v=felt-capsule-preview";
@@ -29,7 +30,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const legs=[{node:frontLeft,direction:1,seat:NIMO_SEATED_LEGS.front},{node:frontRight,direction:-1,seat:NIMO_SEATED_LEGS.front},
     {node:hindLeft,direction:-1,seat:NIMO_SEATED_LEGS.hind},{node:hindRight,direction:1,seat:NIMO_SEATED_LEGS.hind}]
     .map(leg=>({...leg,restY:leg.node.position.y}));
-  const shellRestY=shell.position.y;
+  const shellRestY=shell.position.y,shellRestRoll=shell.rotation.z;
   // Cosmetic gear should never change the base character's ground pivot.
   helmet.removeFromParent();
   const {pivot}=groundImportedModel(scene);
@@ -76,12 +77,13 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     }).catch(()=>{/* The built-in helmet stays visible if the download fails. */});
   };
 
-  let stride=0,bob=0,lastHeading=FRONT;
+  let stride=0,bob=0,lastHeading=FRONT,reflecting=false;
 
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
     const swing=still||sleeping?0:stride;
     const crouch=sleeping ? .70 : 1;
+    shell.rotation.z=shellRestRoll+nimoWeightShift(time,!still&&!walking&&!sleeping&&!seated&&!reflecting);
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
     shell.position.y=shellRestY-(seated ? .26 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
     for(const {node,restY,direction,seat} of legs){
@@ -102,6 +104,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     object,pose,
     place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false){
       walking=mode==="walk";
+      reflecting=thinking;
       seated=mode==="bench-rest"||mode==="bench-sleep";
       sleeping=mode==="sleep"||mode==="bench-sleep";
       sleep.setMode(sleeping);
