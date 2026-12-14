@@ -146,71 +146,71 @@ const drawingStrokesSchema = {
 
 /** Constrained response schema: an unavailable tool or target cannot be selected
  * through the model's structured output interface. Runtime checks still apply. */
-export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false) {
+export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,catalogue=false,remoteHarvestIds?:readonly string[]) {
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
-    if(menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},
+    if(catalogue||menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},
       slug:string(40),indexHtml:string(7000),readme:string(2000),stylesheet:nullableString(2000),script:nullableString(4000)}));
-    if(menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
-    if(menu.tools.includes(INSPECT_MARKER))variants.push(obj({name:{type:"string",enum:[INSPECT_MARKER]}}));
-    if(menu.tools.includes("read_document"))variants.push(obj({name:{type:"string",enum:["read_document"]},path:string(44)}));
-    if(menu.tools.includes("search_memory"))variants.push(obj({name:{type:"string",enum:["search_memory"]},query:string(200)}));
+    if(catalogue||menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
+    if(catalogue||menu.tools.includes(INSPECT_MARKER))variants.push(obj({name:{type:"string",enum:[INSPECT_MARKER]}}));
+    if(catalogue||menu.tools.includes("read_document"))variants.push(obj({name:{type:"string",enum:["read_document"]},path:string(44)}));
+    if(catalogue||menu.tools.includes("search_memory"))variants.push(obj({name:{type:"string",enum:["search_memory"]},query:string(200)}));
     if(menu.restAtNook)variants.push(obj({name:{type:"string",enum:["rest"]}}));
-    if(menu.tools.includes("ask_oracle"))variants.push(obj({name:{type:"string",enum:["ask_oracle"]},question:string(500)}));
-    if(menu.tools.includes("expand_world"))variants.push(obj({name:{type:"string",enum:["expand_world"]},changeType:{type:"string",enum:["add","modify"]},title:string(100),target:string(120),description:string(700),reason:string(400)}));
-    if(menu.tools.includes("write_document"))variants.push(obj({
+    if(catalogue||menu.tools.includes("ask_oracle"))variants.push(obj({name:{type:"string",enum:["ask_oracle"]},question:string(500)}));
+    if(catalogue||menu.tools.includes("expand_world"))variants.push(obj({name:{type:"string",enum:["expand_world"]},changeType:{type:"string",enum:["add","modify"]},title:string(100),target:string(120),description:string(700),reason:string(400)}));
+    if(catalogue||menu.tools.includes("write_document"))variants.push(obj({
       name:{type:"string",enum:["write_document"]},
       path:string(44),content:string(2000),
     }));
-    if(menu.tools.includes("travel_to_object")&&menu.travelObjectIds?.length)variants.push(obj({name:{type:"string",enum:["travel_to_object"]},objectId:{type:"string",enum:menu.travelObjectIds}}));
-    if(menu.tools.includes("travel_to"))variants.push(obj({
+    if(catalogue||menu.tools.includes("travel_to_object")&&menu.travelObjectIds?.length)variants.push(obj({name:{type:"string",enum:["travel_to_object"]},objectId:{type:"string",enum:menu.travelObjectIds}}));
+    if(catalogue||menu.tools.includes("travel_to"))variants.push(obj({
       name:{type:"string",enum:["travel_to"]},
       x:{type:"integer"},y:{type:"integer"},
     }));
-    if(menu.inspectDirections.length)variants.push(obj({
+    if(catalogue||menu.inspectDirections.length)variants.push(obj({
       name:{type:"string",enum:["inspect"]},
       direction:{type:"string",enum:menu.inspectDirections},
     }));
-    if(menu.pickTreeIds.length)variants.push(obj({name:{type:"string",enum:["pick_fruit"]},treeId:{type:"string",enum:menu.pickTreeIds}}));
-    if(menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
-    if(menu.tools.includes("plant_wildflower_seed"))variants.push(obj({name:{type:"string",enum:["plant_wildflower_seed"]},direction:{type:"string",enum:menu.flowerPlantDirections}}));
-    if(menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
-    if(menu.tools.includes("eat_item")&&menu.edibleItems?.length)
+    if(catalogue||menu.pickTreeIds.length)variants.push(obj({name:{type:"string",enum:["pick_fruit"]},treeId:{type:"string",enum:menu.pickTreeIds}}));
+    if(catalogue||menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
+    if(catalogue||menu.tools.includes("plant_wildflower_seed"))variants.push(obj({name:{type:"string",enum:["plant_wildflower_seed"]},direction:{type:"string",enum:menu.flowerPlantDirections}}));
+    if(catalogue||menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
+    if(catalogue||menu.tools.includes("eat_item")&&menu.edibleItems?.length)
       variants.push(obj({name:{type:"string",enum:["eat_item"]},item:{type:"string",enum:menu.edibleItems}}));
-    if(menu.heldFruit.length)variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
-    if((menu.discardFruitChoices??menu.heldFruit).length)variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.discardFruitChoices??menu.heldFruit}}));
-    if(menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
-    if(menu.inspectArtworkIds.length)variants.push(obj({name:{type:"string",enum:["inspect_artwork"]},sketchId:{type:"integer",enum:menu.inspectArtworkIds}}));
-    if(menu.tools.includes(DRAFT_ACTION)){
+    if(catalogue||menu.heldFruit.length)variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
+    if(catalogue||(menu.discardFruitChoices??menu.heldFruit).length)variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.discardFruitChoices??menu.heldFruit}}));
+    if(catalogue||menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
+    if(catalogue||menu.inspectArtworkIds.length)variants.push(obj({name:{type:"string",enum:["inspect_artwork"]},sketchId:{type:"integer",enum:menu.inspectArtworkIds}}));
+    if(catalogue||menu.tools.includes(DRAFT_ACTION)){
       const ids=menu.socialDraftSketchIds??[];
       variants.push(obj({name:{type:"string",enum:[DRAFT_ACTION]},caption:string(300),
-        sketchId:ids.length?{anyOf:[{type:"null"},{type:"integer",enum:ids}]}:{type:"null"}}));
+        sketchId:catalogue?{type:["integer","null"]}:ids.length?{anyOf:[{type:"null"},{type:"integer",enum:ids}]}:{type:"null"}}));
     }
-    if(menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300),paper:nullableString(7)}));
-    if(menu.sketchIds.length){
-      if(menu.tools.includes("draw_strokes"))variants.push(obj({
+    if(catalogue||menu.tools.includes("start_sketch"))variants.push(obj({name:{type:"string",enum:["start_sketch"]},title:string(100),intention:string(300),paper:nullableString(7)}));
+    if(catalogue||menu.sketchIds.length){
+      if(catalogue||menu.tools.includes("draw_strokes"))variants.push(obj({
         name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:drawingStrokesSchema,
       }));
       for(const name of ["set_sketch_paper","review_sketch","undo_sketch_stroke"]){
-        if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
+        if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
           ...(name==="set_sketch_paper"?{paper:string(7)}:{})}));
       }
       variants.push(obj({name:{type:"string",enum:["finish_sketch"]},sketchId:{type:"integer",enum:menu.sketchIds},status:{type:"string",enum:["finished","abandoned"]}}));
     }
-    if(menu.tools.includes("hang_artwork")&&menu.galleryChoices?.length)variants.push(obj({
-      name:{type:"string",enum:["hang_artwork"]},sketchId:{type:"integer",enum:menu.galleryChoices.map(work=>work.id)},
+    if(catalogue||menu.tools.includes("hang_artwork")&&menu.galleryChoices?.length)variants.push(obj({
+      name:{type:"string",enum:["hang_artwork"]},sketchId:{type:"integer",enum:menu.galleryChoices?.map(work=>work.id)},
     }));
-    if(menu.tools.includes("create_project"))variants.push(obj({name:{type:"string",enum:["create_project"]},title:string(100),objective:string(400),nextStep:string(300)}));
-    if(menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
+    if(catalogue||menu.tools.includes("create_project"))variants.push(obj({name:{type:"string",enum:["create_project"]},title:string(100),objective:string(400),nextStep:string(300)}));
+    if(catalogue||menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
       nextStep:string(300),progressNote:string(500),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
-    for(const name of ["take_can","fill_can"]){if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
-    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:menu.gardenPlotIds},
-      ...(name==="plant_seed"&&menu.gardenSeedIds?.length?{seed:{type:"string",enum:menu.gardenSeedIds}}:{})}));}
-    if(menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
-    if(menu.saleQuote&&menu.tools.includes("confirm_sale"))variants.push(obj({name:{type:"string",enum:["confirm_sale"]},
-      quantity:{type:"integer",enum:Array.from({length:menu.saleQuote.max},(_,i)=>i+1)}}));
-    if(menu.saleQuote&&menu.tools.includes("cancel_sale"))variants.push(obj({name:{type:"string",enum:["cancel_sale"]}}));
-    if(menu.noteObjectIds.length)variants.push(obj({
+    for(const name of ["take_can","fill_can"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
+    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:name==="harvest_crop"?remoteHarvestIds??menu.gardenPlotIds:menu.gardenPlotIds},
+      ...(name==="plant_seed"&&(catalogue||menu.gardenSeedIds?.length)?{seed:{type:"string",enum:menu.gardenSeedIds}}:{})}));}
+    if(catalogue||menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
+    if(catalogue||menu.saleQuote&&menu.tools.includes("confirm_sale"))variants.push(obj({name:{type:"string",enum:["confirm_sale"]},
+      quantity:{type:"integer",enum:Array.from({length:menu.saleQuote?.max??0},(_,i)=>i+1)}}));
+    if(catalogue||menu.saleQuote&&menu.tools.includes("cancel_sale"))variants.push(obj({name:{type:"string",enum:["cancel_sale"]}}));
+    if(catalogue||menu.noteObjectIds.length)variants.push(obj({
       name:{type:"string",enum:["remember_object"]},
       objectId:{type:"string",enum:menu.noteObjectIds},
       label:string(80),note:string(500),

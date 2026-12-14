@@ -4,6 +4,7 @@ import {londonHour} from "./sleep-schedule";
 export type BudgetEnv={
  DB:D1Database;
  API_BUDGET_ENABLED?:string;
+ STABLE_TRAVEL_PILOT?:string;
  MEMORY_DAILY_LIMIT_MICROPOUNDS?:string;
  MEMORY_MONTHLY_LIMIT_MICROPOUNDS?:string;
 };
@@ -21,14 +22,22 @@ export class BudgetBlocked extends Error {
 }
 // Keep the opening allowance, then release the balance evenly until 22:00 UK time.
 // UTC accounting boundaries remain unchanged.
-export function pacedLimit(now:Date){
+const PILOT_INTERVAL=120_000;
+export const nextPilotSlot=(now:Date)=>(Math.floor(now.getTime()/PILOT_INTERVAL)+1)*PILOT_INTERVAL;
+export function pacedLimit(now:Date,pilot=false){
  const minute=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",minute:"2-digit"}).format(now));
  const elapsed=(londonHour(now)-6)*60+minute;
  if(elapsed<0)return 0;
+ if(pilot){
+   // Leave enough for the first full prompt reservation. Release the rest
+   // in 479 increments so the last awake slot can use the full allowance.
+   const opening=8000;
+   return Math.floor(opening+(DAILY_LIMIT-opening)*Math.min(479,Math.floor(elapsed/2))/479);
+ }
  const opening=DAILY_LIMIT/16;
  return Math.floor(opening+(DAILY_LIMIT-opening)*Math.min(elapsed,960)/960);
 }
-export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,stopped:string|null){
+export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,stopped:string|null,pilot=false){
  const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
  if(stopped)return new BudgetBlocked("API safety stop",new Date(now.getTime()+3600000).toISOString(),"stopped");
  if(monthly+reserve>MONTHLY_LIMIT){
@@ -38,7 +47,7 @@ export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,
  if(daily+reserve>DAILY_LIMIT)return new BudgetBlocked("Daily API allowance exhausted",nextDay.toISOString(),"exhausted");
  // Find next minute with sufficient released allowance; do not spin the scheduler.
  let retry=new Date(Math.ceil((now.getTime()+1000)/60000)*60000);
- while(retry<nextDay&&pacedLimit(retry)<daily+reserve)retry=new Date(retry.getTime()+60000);
+ while(retry<nextDay&&pacedLimit(retry,pilot)<daily+reserve)retry=new Date(retry.getTime()+60000);
  return new BudgetBlocked("Waiting for paced API allowance",retry.toISOString(),"paced");
 }
 const micros=(input:number,output:number,price:[number,number])=>Math.ceil((input*price[0]+output*price[1])*1.25);
@@ -79,14 +88,14 @@ async function withBudgetRollup<T>(fast:()=>Promise<T>,legacy:()=>Promise<T>){
  try{return await fast();}
  catch(error){if(!/no such table:\s*api_budget_totals\b/i.test(String(error)))throw error;return legacy();}
 }
-export async function budgetSnapshot(db:D1Database,now=new Date(),purpose:BudgetPurpose="cognition",limits:Limits={daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT}){
+export async function budgetSnapshot(db:D1Database,now=new Date(),purpose:BudgetPurpose="cognition",limits:Limits={daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT},pilot=false){
  const day=now.toISOString().slice(0,10),month=day.slice(0,7);
  const row=await withBudgetRollup(
   ()=>db.prepare("SELECT COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0) AS daily, COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0) AS monthly").bind(day,purpose,month,purpose).first<{daily:number;monthly:number}>(),
   ()=>db.prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN charged ELSE 0 END),0) AS daily, COALESCE(SUM(charged),0) AS monthly FROM api_budget_calls WHERE month=? AND purpose=?").bind(day,month,purpose).first<{daily:number;monthly:number}>()
  );
  const stop=await db.prepare("SELECT reason FROM api_budget_stop WHERE id=1").first<{reason:string}>();
- return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="memory"?limits.daily:pacedLimit(now),stopped:stop?.reason??null};
+ return {day,month,dailyMicropounds:row?.daily??0,monthlyMicropounds:row?.monthly??0,dailyLimit:limits.daily,monthlyLimit:limits.monthly,pacedLimit:purpose==="memory"?limits.daily:pacedLimit(now,pilot),stopped:stop?.reason??null};
 }
 export async function memoryBudgetSnapshot(env:BudgetEnv,now=new Date()){
  const limits=memoryLimits(env);
@@ -108,23 +117,25 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
  if(!limits)throw new BudgetBlocked("Separate memory allowance not configured");
  if(typeof init.body!=="string")throw new BudgetBlocked("Request must have a bounded text body");
  const {model,price,reserve}=quote(init.body,purpose);
+ const pilot=purpose==="cognition"&&model==="gpt-6-luna"&&env.STABLE_TRAVEL_PILOT==="true";
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
  // Single conditional write serializes concurrent claims in D1, within each purpose.
  const reserveClaim=(dailyExpr:string,monthlyExpr:string)=>env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
  SELECT ?,?,?,?,?,?,?,'reserved' WHERE NOT EXISTS(SELECT 1 FROM api_budget_stop)
  AND ${dailyExpr}+?<=?
  AND ${monthlyExpr}+?<=? RETURNING id`)
- .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now),month,purpose,reserve,limits.monthly).first<{id:string}>();
+ .bind(id,day,month,purpose,model,reserve,reserve,day,purpose,reserve,purpose==="memory"?limits.daily:pacedLimit(now,pilot),month,purpose,reserve,limits.monthly).first<{id:string}>();
  const claimed=await withBudgetRollup(
   ()=>reserveClaim("COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)","COALESCE((SELECT charged FROM api_budget_totals WHERE period=? AND purpose=?),0)"),
   ()=>reserveClaim("(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE day=? AND purpose=?)","(SELECT COALESCE(SUM(charged),0) FROM api_budget_calls WHERE month=? AND purpose=?)")
  );
  if(claimed?.id!==id){
-  const snapshot=await budgetSnapshot(env.DB,now,purpose,limits);
+  const snapshot=await budgetSnapshot(env.DB,now,purpose,limits,pilot);
   throw purpose==="memory"
     ?memoryRetry(now,snapshot.monthlyMicropounds,reserve,limits,snapshot.stopped)
-    :budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped);
+    :budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped,pilot);
  }
+ if(pilot)console.log("NIMO_PILOT_RESERVATION",JSON.stringify({id,at:now.toISOString(),reserve}));
  // Unknown charges, transport failures and crashes retain the full reservation.
  const response=await fetch(url,init);
  if(response.ok){
@@ -139,6 +150,10 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
     env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='overrun',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id)
    ]);
    else await env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='settled',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id).run();
+   if(pilot)console.log("NIMO_PILOT_CHARGE",JSON.stringify({
+     id,at:now.toISOString(),chargedMicropounds:actual,input,output,
+     cached:data?.usage?.input_tokens_details?.cached_tokens??0,status:actual>reserve?"overrun":"settled",
+   }));
   }
  }
  return response;

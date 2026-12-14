@@ -155,3 +155,19 @@ test("Luna settles verified cache reads and retains full pricing for invalid cou
  assert.ok(rows.every(row=>row.reserved===quote(request.body,"cognition").reserve));
  assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,950);
 });
+
+test("pilot releases the cognition allowance in 480 UK slots",()=>{
+  for(const start of ["2026-12-14T06:00:00Z","2026-07-14T05:00:00Z"]){
+    const at=minute=>new Date(Date.parse(start)+minute*60000);
+    assert.equal(pacedLimit(at(-1),true),0);
+    assert.equal(pacedLimit(at(0),true),8000);
+    for(let i=0;i<960;i+=2){
+      assert.equal(pacedLimit(at(i),true),pacedLimit(at(i+1),true));
+      assert.ok(pacedLimit(at(i),true)>pacedLimit(at(i-1),true));
+    }
+    assert.equal(pacedLimit(at(958),true),DAILY_LIMIT);
+    assert.equal(budgetRetry(at(0),3000,3000,5200,null,true).retryAt,at(2).toISOString());
+    assert.equal(budgetRetry(at(956),249000,249000,5200,null,true).status,"exhausted");
+    assert.equal(budgetRetry(at(0),0,MONTHLY_LIMIT,5200,null,true).status,"exhausted");
+  }
+});
