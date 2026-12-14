@@ -22,7 +22,7 @@ export default function ShopCornerPreview({full=false}:{full?:boolean}){
   return <section className={full?"shop-corner-preview whole-garden-preview":"shop-corner-preview"}>
     <div className="shop-corner-frame">
       <div className="shop-corner-canvas" ref={host} data-scene={state}
-        role="img" aria-label={full?"A 3D model of Nimo’s Garden with winding paths through the shop, orchard, allotments and other landmarks":"A 3D view of Nimo’s shop tucked under trees beside a soft dirt path"} />
+        role="img" aria-label={full?"A 3D model of Nimo’s Garden with winding paths through the orchard, past the shop, well and bench":"A 3D view of Nimo’s shop tucked under trees beside a soft dirt path"} />
       {state!=="ready"&&<div className="shop-corner-loading" role="status">
         {state==="error"?"The 3D preview couldn’t load. Try refreshing in a WebGL-enabled browser.":"Opening the garden…"}
       </div>}

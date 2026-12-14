@@ -74,8 +74,32 @@ body:has(.shop-corner-preview) main {
 .shop-corner-zoom {display:flex;gap:4px;}
 .shop-corner-zoom button {min-width:36px;font-size:1rem;padding:6px;}
 @media (max-width: 620px) {
-  .whole-garden-preview .shop-corner-frame {height: clamp(274px, 79vw, 420px);min-height: 0;}
   .whole-garden-preview .shop-corner-caption {gap: .5rem;}
   .whole-garden-preview .shop-corner-actions {gap: .35rem;}
   .whole-garden-preview .shop-corner-actions button {padding: 6px 8px;}
+}
+
+/* Keep the full study's square centered independently of its caption. */
+.whole-garden-preview {
+  --study-size: min(50vw, 58svh);
+  width: 100%;
+  min-height: 100svh;
+  padding: 12px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-items: center;
+}
+.whole-garden-preview .shop-corner-frame {
+  grid-row: 2;
+  width: var(--study-size);
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+.whole-garden-preview .shop-corner-caption {
+  grid-row: 3;
+  align-self: start;
+  box-sizing: border-box;
+  width: min(100%, max(var(--study-size), 300px));
+  flex-wrap: wrap;
 }
