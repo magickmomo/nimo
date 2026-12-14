@@ -1,0 +1,26 @@
+name: Stable tools Luna comparison
+on:
+  push:
+    branches: [experiment/stable-tools-269]
+    paths: ['.github/workflows/stable-tools.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.run_attempt == 1 && github.event.created
+    environment: world-004
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2 js-tiktoken@1.0.21
+      - run: node world-worker/scripts/stable.mjs offline
+      - name: Matched Luna trials under 40p
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/stable.mjs paid
