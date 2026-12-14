@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, CanvasTexture, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, PlaneGeometry, SRGBColorSpace, type BufferGeometry, type Scene,
+  BoxGeometry, Group, IcosahedronGeometry, Mesh, MeshLambertMaterial,
+  type BufferGeometry, type Scene,
 } from "three";
 import {zones} from "./garden-composition";
 
