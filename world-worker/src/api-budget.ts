@@ -19,12 +19,14 @@ const prices:Record<string,[number,number]>={"gpt-6-luna":[0.10,0.50],"gpt-4.1-m
 export class BudgetBlocked extends Error {
  constructor(reason:string,public retryAt?:string,public status:"exhausted"|"paced"|"stopped"="stopped"){super(reason);this.name="BudgetBlocked";}
 }
-// Release the daily allowance over the UK waking day, with a one-hour head start.
+// Keep the opening allowance, then release the balance evenly until 22:00 UK time.
 // UTC accounting boundaries remain unchanged.
 export function pacedLimit(now:Date){
  const minute=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",minute:"2-digit"}).format(now));
- const hours=Math.max(0,Math.min(16,londonHour(now)+minute/60-6+1));
- return Math.floor(DAILY_LIMIT*hours/16);
+ const elapsed=(londonHour(now)-6)*60+minute;
+ if(elapsed<0)return 0;
+ const opening=DAILY_LIMIT/16;
+ return Math.floor(opening+(DAILY_LIMIT-opening)*Math.min(elapsed,960)/960);
 }
 export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,stopped:string|null){
  const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
@@ -40,14 +42,35 @@ export function budgetRetry(now:Date,daily:number,monthly:number,reserve:number,
  return new BudgetBlocked("Waiting for paced API allowance",retry.toISOString(),"paced");
 }
 const micros=(input:number,output:number,price:[number,number])=>Math.ceil((input*price[0]+output*price[1])*1.25);
-export function quote(body:string){
+type CacheUsage = {
+ cached_tokens?: number;
+ cache_write_tokens?: number;
+ cache_write_tokens_details?: {ttl_30m_tokens:number;ttl_12h_tokens:number};
+};
+
+// Luna standard rates per million tokens. Cache writes replace ordinary input.
+function lunaCharge(input:number,output:number,details?:CacheUsage){
+ const writes=details?.cache_write_tokens??0;
+ const long=details?.cache_write_tokens_details?.ttl_12h_tokens??0;
+ const short=details?.cache_write_tokens_details?.ttl_30m_tokens??writes;
+ if(![writes,long,short].every(n=>Number.isSafeInteger(n)&&n>=0)||long+short!==writes||writes>input)
+   return micros(input,output,[0.25,0.5]);
+ const cached=details?.cached_tokens??0;
+ const reads=Number.isSafeInteger(cached)&&cached>=0&&cached<=input-writes?cached:0;
+ const ordinary=input-writes-reads;
+ return Math.ceil((ordinary*0.10+reads*0.01+short*0.125+long*0.25+output*0.50)*1.25);
+}
+
+export function quote(body:string,purpose?:BudgetPurpose){
  const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_completion_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
  const price=prices[payload.model], max=payload.max_output_tokens??payload.max_completion_tokens??payload.max_tokens;
  const bytes=new TextEncoder().encode(body).length;
  if(!price||!Number.isSafeInteger(max)||!max||max<1||max>2200||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
   throw new BudgetBlocked("Unsupported model, tool or request size");
  // Text-only requests: UTF-8 byte count plus generous provider framing allowance.
- const reserve=micros(bytes+4096,max,price);
+ const luna=purpose==="cognition"&&payload.model==="gpt-6-luna";
+ const writeRate="prompt_cache_options" in payload ? 0.25 : 0.125;
+ const reserve=micros(bytes+4096,max,luna?[writeRate,price[1]]:price);
  return {model:payload.model,price,reserve};
 }
 // Deploy the Worker before enabling ledger triggers, so every production
@@ -84,7 +107,7 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
  const limits=purpose==="memory"?memoryLimits(env):{daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT};
  if(!limits)throw new BudgetBlocked("Separate memory allowance not configured");
  if(typeof init.body!=="string")throw new BudgetBlocked("Request must have a bounded text body");
- const {model,price,reserve}=quote(init.body);
+ const {model,price,reserve}=quote(init.body,purpose);
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
  // Single conditional write serializes concurrent claims in D1, within each purpose.
  const reserveClaim=(dailyExpr:string,monthlyExpr:string)=>env.DB.prepare(`INSERT INTO api_budget_calls(id,day,month,purpose,model,reserved,charged,status)
@@ -105,10 +128,12 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
  // Unknown charges, transport failures and crashes retain the full reservation.
  const response=await fetch(url,init);
  if(response.ok){
-  const data=await response.clone().json().catch(()=>null) as {usage?:{input_tokens?:number;output_tokens?:number;prompt_tokens?:number;completion_tokens?:number}}|null;
+  const data=await response.clone().json().catch(()=>null) as {usage?:{input_tokens?:number;output_tokens?:number;prompt_tokens?:number;completion_tokens?:number;input_tokens_details?:CacheUsage;prompt_tokens_details?:CacheUsage}}|null;
   const input=data?.usage?.input_tokens??data?.usage?.prompt_tokens,output=data?.usage?.output_tokens??data?.usage?.completion_tokens;
   if(typeof input==="number"&&typeof output==="number"&&Number.isSafeInteger(input)&&Number.isSafeInteger(output)&&input>=0&&output>=0){
-   const actual=micros(input,output,price);
+   const actual=purpose==="cognition"&&model==="gpt-6-luna"
+     ? lunaCharge(input,output,data?.usage?.input_tokens_details??data?.usage?.prompt_tokens_details)
+     : micros(input,output,price);
    if(actual>reserve)await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO api_budget_stop(id,reason) VALUES(1,?)").bind("Provider usage exceeded reservation"),
     env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='overrun',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id)

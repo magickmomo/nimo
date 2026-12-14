@@ -47,7 +47,9 @@ test("daily reservations enforce a full calendar month and retain failures",asyn
 test("paced allowance increases throughout waking day, including BST, and never exceeds hard cap",()=>{
  assert.equal(pacedLimit(new Date("2026-12-04T06:00:00Z")),15625);
  assert.equal(pacedLimit(new Date("2026-07-04T05:00:00Z")),15625);
- assert.equal(pacedLimit(new Date("2026-12-04T14:00:00Z")),140625);
+ assert.equal(pacedLimit(new Date("2026-12-04T14:00:00Z")),132812);
+ assert.equal(pacedLimit(new Date("2026-12-04T21:00:00Z")),235351);
+ assert.equal(pacedLimit(new Date("2026-07-04T20:00:00Z")),235351);
  assert.equal(pacedLimit(new Date("2026-12-04T22:00:00Z")),DAILY_LIMIT);
 });
 test("budget denial distinguishes pacing, hard daily/monthly exhaustion and safety stop",()=>{
@@ -130,4 +132,26 @@ test("Luna memory requests reserve against standard rates and completion cap",()
  assert.deepEqual(q.price,[0.10,0.50]);
  assert.equal(q.reserve,Math.ceil(((new TextEncoder().encode(body).length+4096)*0.10+1800*0.50)*1.25));
  assert.throws(()=>quote(JSON.stringify({model:"gpt-6-luna",max_completion_tokens:2201})));
+});
+
+test("Luna settles verified cache reads and retains full pricing for invalid counts",async t=>{
+ const {DB,sqlite}=isolatedWorld();
+ t.after(()=>sqlite.close());
+ const env={DB,API_BUDGET_ENABLED:"true"};
+ let usage;
+ t.mock.method(globalThis,"fetch",async()=>Response.json({usage}));
+ for(const cached of [800,1001,-1,1.5]){
+  usage={input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:cached}};
+  await budgetFetch(env,"cognition",url,request,when);
+ }
+ usage={prompt_tokens:1000,completion_tokens:100,prompt_tokens_details:{cached_tokens:800}};
+ await budgetFetch(env,"cognition",url,request,when);
+ usage={input_tokens:1000,output_tokens:100,input_tokens_details:{
+  cached_tokens:400,cache_write_tokens:500,cache_write_tokens_details:{ttl_30m_tokens:300,ttl_12h_tokens:200},
+ }};
+ await budgetFetch(env,"cognition",url,request,when);
+ const rows=sqlite.prepare("SELECT charged,reserved FROM api_budget_calls ORDER BY rowid").all();
+ assert.deepEqual(rows.map(row=>row.charged),[98,188,188,188,98,190]);
+ assert.ok(rows.every(row=>row.reserved===quote(request.body,"cognition").reserve));
+ assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,950);
 });
