@@ -1,0 +1,19 @@
+name: Stable tools offline
+on:
+  push:
+    branches: [experiment/stable-offline-269]
+    paths: ['.github/workflows/stable-offline.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --ignore-scripts --no-audit --no-fund --no-save esbuild@0.28.2 js-tiktoken@1.0.21
+      - run: node world-worker/scripts/stable.mjs offline
