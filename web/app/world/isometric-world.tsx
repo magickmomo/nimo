@@ -1,6 +1,6 @@
 "use client";
 
-import {nimoHeading} from "./nimo-animation";
+import {nimoHeading,nimoRouteGlance} from "./nimo-animation";
 
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
 import {TerminalSprite} from "./terminal-sprite";
@@ -9,7 +9,7 @@ import {usesThreeRenderer} from "../../lib/garden-renderer";
 import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
+import {ANTICIPATION_MS,eligibleJourneyReplay,movementFrame,replayStepMs,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
 import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
@@ -247,18 +247,20 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const seenJourneyStarts=useRef<Set<string>>(new Set());
   const journeyStart=journey?.startedAt??null;
   useEffect(()=>{
-    if(!journeyStart||!journey)return;
+    if(!journeyStart||!journey||sleeping)return;
     if(journey.status==="travelling"||journey.status==="paused"){
       seenJourneyStarts.current.add(journeyStart);
       setReplay(null);
     }else if(eligibleJourneyReplay(journey,Date.now())&&!seenJourneyStarts.current.has(journeyStart)){
       seenJourneyStarts.current.add(journeyStart);
-      setReplay({journeyStart,playbackStartedAt:Date.now()});
+      const playbackStartedAt=Date.now();
+      setClock(playbackStartedAt);
+      setReplay({journeyStart,playbackStartedAt,anticipationMs:three.active&&!reducedMotion?ANTICIPATION_MS:0});
     }
-  },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length]);
+  },[journeyStart,journey?.status,journey?.stepIndex,journey?.stepMs,journey?.path?.length,sleeping,three.active,reducedMotion]);
   const replayIsCurrent=!!(replay&&replay.journeyStart===journeyStart);
   const replayDeadline=replayIsCurrent&&journey
-    ? replay.playbackStartedAt+(journey.path.length-1)*journey.stepMs : 0;
+    ? replay.playbackStartedAt+(replay.anticipationMs??0)+(journey.path.length-1)*replayStepMs(journey) : 0;
   useEffect(()=>{
     const startsAt=journey?.startedAt?Date.parse(journey.startedAt):NaN;
     const travelling=journey?.status==="travelling"&&Number.isFinite(startsAt)
@@ -289,7 +291,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const {walking:moving,seated}=frame;
   const current=frame.position;
   const route=journey?.path??[];
-  const heading=nimoHeading(route,frame.progress,moving);
+  const heading=frame.anticipating&&!reducedMotion?nimoRouteGlance(route):nimoHeading(route,frame.progress,moving);
   const oracleActive = withinOracleInteractionArea(current);
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
