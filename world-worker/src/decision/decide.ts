@@ -107,7 +107,7 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const compact=env.COMPACT_CONTEXT==='true';
   // The native tool schemas already carry arguments and allowed values.
   const toolGuidance=travel
-    ? "Use availability.availableHere or travelIncluded. A travelIncluded choice requires next=[] and queues that action after travel if still eligible. Mental tools are also available."
+    ? "Use availability.availableHere or travelIncluded. For travel_to_object, use an offered objectId from the tool. A travelIncluded choice requires next=[] and queues that action after travel if still eligible. Mental tools are also available."
     : "capabilityCatalogue lists prerequisites, not permission.";
   const compactSystem = `You are Nimo. Choose one offered tool; ${toolGuidance} Use verified outcomes, current perception and historical memory; don't invent outcomes.
 16×16, one-based; north −y, east +x. Travel to reachable walkable tiles; inspect adjacent objects. Notes are interpretations. Fullness 100 is full, 0 is starving; curiosity does not trump needs or routines. Energy, happiness and boredom are paused. Learn food effects from outcomes; capacity nine.
