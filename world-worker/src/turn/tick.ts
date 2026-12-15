@@ -3,7 +3,7 @@ import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
-import {failureReason} from "../decision/decision-failure";
+import {failureDiagnostic,failureReason} from "../decision/decision-failure";
 import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -355,11 +355,12 @@ export async function tick(env: Env, experiment = false) {
         : menu.tools.includes(PROPOSE_MARKER) ? "Model decision failed (private marker proposal option was offered)"
         : error instanceof Error ? error.message : String(error));
       const reasonCode=failureReason(error);
-      if(pilot)console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode}));
+      const diagnostic=failureDiagnostic(error);
+      if(pilot)console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }

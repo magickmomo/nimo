@@ -1,4 +1,4 @@
-import {DecisionFailure,decisionStage} from "./decision-failure";
+import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 import type {ActionMenu} from "../action-menu";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 
@@ -63,11 +63,13 @@ export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
 export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null){
   const {first,next}=(input??{}) as {first?:unknown;next?:unknown};
   const initial=typeof first==="string"?firstChoices(menu).get(first):undefined;
-  if(!initial)throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
+  if(!initial)throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available",
+    firstStepDiagnostic("action_unavailable",typeof first==="string"?first.split(":",1)[0]:undefined));
   if(!Array.isArray(next)||next.length>=STRICT_MAX)throw new DecisionFailure("plan_length_invalid","Plan must have 1–3 steps");
   const steps=[initial,...next];
   const plan=steps.map(step=>decodeSequenceStep(step,goal,legacyActions));
-  if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available");
+  if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available",
+    firstStepDiagnostic("action_unavailable",plan[0].name));
   return {...actionDecision(plan[0],goal),sequenceTail:plan.slice(1)};
 }
 

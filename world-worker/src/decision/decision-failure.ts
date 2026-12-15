@@ -1,4 +1,6 @@
-/** Fixed diagnostics only. Never copy tool names, arguments, or reply text into the code. */
+import {AVAILABLE_TOOLS} from "../world/available-tools";
+
+/** Fixed reason codes only. Never copy arguments or reply text into diagnostics. */
 export type DecisionFailureCode =
   | "provider_request_failed" | "provider_http_error" | "provider_response_invalid"
   | "missing_tool_call" | "multiple_tool_calls" | "tool_arguments_invalid"
@@ -11,8 +13,34 @@ export type DecisionFailureCode =
   | "observe_unavailable" | "decision_empty" | "decision_json_invalid" | "decision_validation_failed"
   | "decision_internal_error";
 
+const diagnosticActions=new Set([
+  ...AVAILABLE_TOOLS,"travel_to_object","write_code_draft","draft_social_post",
+  "propose_discovery_marker","inspect_discovery_marker","confirm_sale","cancel_sale",
+  "read_document","search_memory","update_intention","think","remember","request","write_journal","reply",
+]);
+
+type FirstStepProblem="action_unavailable"|"enum_mismatch"|"argument_shape"|"choice_invalid";
+type FirstStepDiagnostic={
+  rejectionStage:"queue_first_step";
+  problem:FirstStepProblem;
+  attemptedAction:string;
+  field?:string;
+  offeredValueCount?:number;
+};
+
 export class DecisionFailure extends Error {
-  constructor(readonly code:DecisionFailureCode, message:string){super(message);}
+  constructor(readonly code:DecisionFailureCode, message:string,readonly diagnostic?:FirstStepDiagnostic){super(message);}
+}
+export function firstStepDiagnostic(problem:FirstStepProblem,action:unknown,field?:{name:string;count:number}):FirstStepDiagnostic {
+  return {
+    rejectionStage:"queue_first_step",problem,
+    attemptedAction:typeof action==="string"&&diagnosticActions.has(action)?action:"unknown",
+    // Only pass field names and counts from the trusted tool schema.
+    ...(field?{field:field.name,offeredValueCount:field.count}:{}),
+  };
+}
+export function failureDiagnostic(error:unknown):FirstStepDiagnostic|undefined {
+  return error instanceof DecisionFailure?error.diagnostic:undefined;
 }
 export function failureReason(error:unknown):DecisionFailureCode {
   return error instanceof DecisionFailure?error.code:"decision_internal_error";
