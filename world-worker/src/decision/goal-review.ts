@@ -2,9 +2,9 @@ import type {IntentionProgress} from "../intention-progress";
 import {DecisionFailure} from "./decision-failure";
 
 export type GoalAssessment={status:"met"|"unmet"|"uncertain";nextEvidence:string|null;evidenceIds:number[]};
-export type CompletionReceipt={action:string;outcome:"verified"|"failed"|"pending";eventId:number|null};
+export type CompletionReceipt={action:string;outcome:"verified"|"failed"|"pending";eventId:number|null;basisEvidenceIds?:number[]};
 export type GoalReviewState={criteria:string|null;reviewedAt:number;lastAssessment:GoalAssessment|null;completionReceipt?:CompletionReceipt};
-export type GoalReviewReply={criteria:string|null;assessment:GoalAssessment|null;deferCompletion?:boolean;dropped?:"invalid_review"|"completion_unconfirmed"|"implicit_goal_change"};
+export type GoalReviewReply={criteria:string|null;assessment:GoalAssessment|null;deferCompletion?:boolean;completionBasisIds?:number[];dropped?:"invalid_review"|"completion_unconfirmed"|"implicit_goal_change"};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 export const goalReviewFields={
@@ -56,11 +56,16 @@ export function resolveGoalReview(args:Record<string,unknown>,before:string|null
       return {goal:before,review:{criteria,assessment:null,dropped:"completion_unconfirmed"} satisfies GoalReviewReply,keepUpdate:false};
     }
     if(met&&toolName){
-      return {goal:before,review:{criteria:null,assessment:null,deferCompletion:true} satisfies GoalReviewReply,keepUpdate:false};
+      return {goal:before,review:{criteria:null,assessment:null,deferCompletion:true,completionBasisIds:review.assessment!.evidenceIds} satisfies GoalReviewReply,keepUpdate:false};
     }
     if(met&&existing?.completionReceipt){
       const receipt=existing.completionReceipt;
-      if(receipt.outcome!=="verified"||receipt.eventId===null||!review.assessment?.evidenceIds.includes(receipt.eventId))
+      const ids=review.assessment!.evidenceIds;
+      // A receipt confirms the proposed final action, not every path to the goal.
+      // Switching to other committed evidence requires an explicit closure and
+      // evidence beyond what was already cited before that action ran.
+      const independent=operation==="complete"&&ids.some(id=>!receipt.basisEvidenceIds?.includes(id));
+      if(receipt.outcome!=="verified"||receipt.eventId===null||(!ids.includes(receipt.eventId)&&!independent))
         return {goal:before,review:{criteria:null,assessment:null,dropped:"completion_unconfirmed"} satisfies GoalReviewReply,keepUpdate:false};
     }
     if(before&&before!==after&&!met&&operation!=="revise"&&operation!=="abandon"){
@@ -76,10 +81,11 @@ export function resolveGoalReview(args:Record<string,unknown>,before:string|null
 
 /** A failed or merely scheduled action never supplies completion evidence. */
 export function completionReceiptAfter(previous:CompletionReceipt|undefined,requested:boolean,action:string|undefined,
-  failed:boolean,verifiedEventId:number|null):CompletionReceipt|undefined {
+  failed:boolean,verifiedEventId:number|null,basisEvidenceIds?:number[]):CompletionReceipt|undefined {
   if(!action||(!requested&&(!previous||previous.outcome==="verified"||previous.action!==action)))return previous;
   return {action,outcome:failed?"failed":verifiedEventId!==null?"verified":"pending",
-    eventId:failed?null:verifiedEventId};
+    eventId:failed?null:verifiedEventId,...((requested?basisEvidenceIds:previous?.basisEvidenceIds)!==undefined?
+      {basisEvidenceIds:requested?basisEvidenceIds:previous?.basisEvidenceIds}:{})};
 }
 
 

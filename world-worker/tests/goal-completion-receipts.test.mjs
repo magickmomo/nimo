@@ -54,8 +54,8 @@ test("a final action cannot close the goal until its committed outcome is cited"
   const pending=resolveGoalReview(args,finalGoal,finalGoal,"new_verified_outcome",state,ids,undefined,"hang_artwork");
   assert.equal(pending.goal,finalGoal);
   assert.equal(pending.review.deferCompletion,true);
-  const failed=completionReceiptAfter(undefined,true,"hang_artwork",true,99);
-  assert.deepEqual(failed,{action:"hang_artwork",outcome:"failed",eventId:null});
+  const failed=completionReceiptAfter(undefined,true,"hang_artwork",true,99,[42]);
+  assert.deepEqual(failed,{action:"hang_artwork",outcome:"failed",eventId:null,basisEvidenceIds:[42]});
   const unchanged=completionReceiptAfter(failed,false,"travel_to",false,43);
   assert.equal(unchanged,failed);
   assert.equal(resolveGoalReview(args,finalGoal,null,"review_committed_action",{...state,completionReceipt:failed},ids,"complete").goal,finalGoal);
@@ -116,4 +116,49 @@ test("live goal review has both an automatic cutoff and a pilot off switch",()=>
   assert.equal(goalReviewPilotActive(true,until,new Date(until)),false);
   assert.equal(goalReviewPilotActive(false,until,new Date("2026-12-15T11:10:00Z")),false);
   assert.equal(goalReviewPilotActive(true,undefined,new Date("2026-12-15T11:10:00Z")),false);
+});
+
+test("an unrelated verified project receipt does not veto an explicit goal close using independent evidence",()=>{
+  const aim="Find a reliable food source";
+  const meal=18431, pause=18432, failed=18409;
+  const ids=new Set([meal,pause,failed]);
+  const success=new Set([meal,pause]);
+  const make=(id)=>({doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[id]}});
+  for(const basis of [undefined,[failed]]){
+    const review={...state,criteria:"Verify that the collected fruit provides nourishment.",
+      completionReceipt:{action:"update_project",outcome:"verified",eventId:pause,basisEvidenceIds:basis}};
+    assert.equal(resolveGoalReview(make(meal),aim,null,"review_committed_action",review,ids,"complete",undefined,success).goal,null);
+    assert.equal(resolveGoalReview(make(meal),aim,aim,"review_committed_action",review,ids,undefined,undefined,success).goal,aim);
+    assert.equal(resolveGoalReview(make(failed),aim,null,"review_committed_action",review,ids,"complete",undefined,success).goal,aim);
+    assert.equal(resolveGoalReview(make(999999),aim,null,"review_committed_action",review,ids,"complete",undefined,success).goal,aim);
+  }
+});
+
+test("tick closes the completed food goal without citing a later project pause",async t=>{
+  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+  const aim="Find a reliable food source to address declining fullness";
+  sqlite.exec("INSERT INTO events(id,kind,action,content) VALUES(18431,'tool','EAT_OK','Ate amber fruit. Fullness 57% → 92% (+35 percentage points).'),(18432,'tool','PROJECT_UPDATED','Updated project #2 to paused');");
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.tickCount',10,'$.intentionProgress',json(?),'$.experimentGoalReview',json(?))")
+    .run(aim,JSON.stringify({since:8,lastTransition:null,attempts:[{tick:9,action:"eat_fruit",status:"observed",eventId:18431,outcome:"Fullness rose by 35",intentionSince:8}]}),
+      JSON.stringify({criteria:"Confirm a collected fruit is nourishing.",reviewedAt:8,lastAssessment:null,
+        completionReceipt:{action:"update_project",outcome:"verified",eventId:18432}}));
+  const env={DB,OPENAI_MODEL:"gpt-6-luna",OPENAI_API_KEY:"offline",EXPERIMENT_GOAL_REVIEW:"true",STABLE_TRAVEL_PILOT:"true",ACTION_SEQUENCES:"true",
+    INTEGRATED_ACTION_QUEUE:"true",FAST_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",COMPACT_CONTEXT:"true"};
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    calls++;
+    const c=JSON.parse(JSON.parse(init.body).input.split("\n\n")[1]);
+    assert.equal(c.goalCompletion.completionReceipt.eventId,18432);
+    assert.ok(c.citableEvidence.intention.includes(18431));
+    return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
+      now:{action:"update_intention",operation:"complete",goal:null,reason:"The meal increased fullness.",evidenceEventIds:[18431]},
+      next:[],doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[18431]},
+    })}]});
+  });
+  const {tick}=await loadWorldWorker();
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(calls,1);
+  const world=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  assert.equal(world.currentGoal,null);
+  assert.deepEqual(world.intentionProgress.lastTransition.evidenceEventIds,[18431]);
 });
