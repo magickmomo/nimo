@@ -123,3 +123,22 @@ test("simulated provider receives the unchanged request and settles within a sha
   assert.ok(sent[0].payload.input.includes("private sentinel"));
   assert.ok(!JSON.stringify(report).includes("private sentinel"));
 });
+
+for(const arm of ["control","optional","required","reflective"])test("goal cycle evidence on "+arm,async()=>{
+  const prompts=[];
+  const r=await replay({sql,capturedAt,arm,decisions:3,respond:req=>{
+    const c=JSON.parse(req.input.split("\n\n")[1]);
+    prompts.push(req);
+    if(prompts.length===1)return {now:{action:"update_intention",operation:"set",goal:"Make a note",reason:"Record a detail",evidenceEventIds:[]},
+      doneWhen:"The file has been written.",goalAssessment:null,next:[]};
+    if(prompts.length===2)return {now:{choice:{action:"write_document",path:"record.txt",content:"Trees"},goal:null,intentDisposition:"keep"},
+      doneWhen:null,goalAssessment:{status:"unmet",dependsOnAction:false,nextEvidence:"Write the note",evidenceIds:[]},next:[]};
+    const evidenceIds=[c.intentionProgress.attempts.at(-1).eventId];
+    return {now:{action:"update_intention",operation:"complete",goal:null,reason:"Saved note",evidenceEventIds:evidenceIds},
+      doneWhen:null,goalAssessment:{status:"met",dependsOnAction:false,nextEvidence:null,evidenceIds},next:[]};
+  }});
+  assert.equal(prompts.length,3);
+  assert.deepEqual(r.requests.map(x=>x.changed),[arm!=="control",false,false]);
+  assert.equal(prompts[0].tools[0].parameters.properties.now.anyOf.length===1,arm==="required");
+  assert.deepEqual(r.cycles,[{start:1,end:3,revision:false,exit:"complete",evidence:["write_document"]}]);
+});

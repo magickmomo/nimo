@@ -1,0 +1,58 @@
+name: Matched goal formation study
+on:
+  push:
+    branches: [experiment/formation-run-281]
+permissions:
+  contents: read
+concurrency: nimo-formation-281
+jobs:
+  study:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: world-004
+    defaults:
+      run:
+        working-directory: world-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node --test tests/production-replay.test.mjs
+      - name: Capture one private read-only snapshot
+        env:
+          D1: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          for token in "$D1" "$CF"; do
+            if [[ -z "$token" ]]; then continue; fi
+            rm -f "$RUNNER_TEMP/world.sql"
+            if CLOUDFLARE_API_TOKEN="$token" ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1; then
+              date -u +%FT%TZ > "$RUNNER_TEMP/at"
+              exit 0
+            fi
+            grep -oE 'code: [0-9]+' "$RUNNER_TEMP/export.log" || true
+          done
+          exit 1
+      - name: Check snapshot with zero paid calls
+        run: node scripts/run-formation.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/at")" control probe
+      - name: Four isolated copies, maximum five pence each
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          pids=()
+          for arm in control optional required reflective; do
+            node scripts/run-formation.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/at")" "$arm" approved &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          exit "$status"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/at" "$RUNNER_TEMP/export.log"

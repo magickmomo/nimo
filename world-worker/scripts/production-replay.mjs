@@ -6,6 +6,7 @@ import {pathToFileURL} from "node:url";
 import {importSnapshot} from "./snapshot-experiment.mjs";
 import {sha256} from "./snapshot-envelope.mjs";
 import {sqliteAdapter,loadWorldWorker} from "./isolated-world.mjs";
+import {formationArms,formationRequest,cycleTracker} from "./goal-formation.mjs";
 import {metrics,transition} from "./replay-metrics.mjs";
 
 function settings(){
@@ -65,7 +66,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off"].includes(arm))throw Error("Invalid replay parameters");
+    ![...formationArms,"recall-off"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -78,6 +79,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[];
+  const tracker=cycleTracker();
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
   const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
@@ -109,7 +111,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         stop="cap";throw Error("Insufficient allowance");
       }
       const context=JSON.parse(payload.input.slice(payload.input.indexOf("\n\n{")+2));
-      request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
+      const changed=formationRequest(payload,context,arm);
+      if(changed)init={...init,body:JSON.stringify(payload)};
+      request={changed,seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       requests.push(request);
@@ -145,6 +149,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(result.status==="budget_wait")waits++;
       if(step){
         const after=state();
+        tracker.observe({before,after,step,outcome,index:requests.length});
         const event=step.action==="update_project"?after.intentionProgress?.attempts?.at(-1)?.eventId:null;
         const kind=event?db.prepare("SELECT action FROM events WHERE id=?").get(event)?.action:null;
         steps.push({seconds:(ms-start)/1000,action:step.action,queued:step.queued,
@@ -158,7 +163,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     }
     const stats=metrics(steps);
     const finished=!stop&&requests.length===decisions;
-    return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
+    return {cycles:tracker.cycles,mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
