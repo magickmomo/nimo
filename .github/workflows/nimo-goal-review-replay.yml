@@ -1,0 +1,43 @@
+name: Nimo goal completion replay
+on:
+  push:
+    branches: [test/goal-completion-replay-v2]
+    paths:
+      - '.github/workflows/nimo-goal-review-replay.yml'
+      - 'world-worker/scripts/fixtures/goal-review-v2-paid-approval'
+permissions:
+  contents: read
+concurrency:
+  group: nimo-goal-completion-replay-v2
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: npm test --prefix world-worker
+      - run: node world-worker/scripts/goal-review-replay.mjs "$RUNNER_TEMP/goal-review-offline.json"
+      - name: Paid matched replay (10p total cap)
+        if: hashFiles('world-worker/scripts/fixtures/goal-review-v2-paid-approval') != ''
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOAL_REVIEW_CAP_MICROPOUNDS: '100000'
+        run: |
+          npm install --prefix world-worker --no-save --no-audit --no-fund js-tiktoken@1.0.21
+          node world-worker/scripts/goal-review-replay.mjs "$RUNNER_TEMP/goal-review-paid.json" --paid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nimo-goal-review-redacted
+          path: |
+            ${{ runner.temp }}/goal-review-offline.json
+            ${{ runner.temp }}/goal-review-paid.json

@@ -1,0 +1,122 @@
+{
+  "at": "2026-12-15T07:18:07.831Z",
+  "goal": "Find a reliable food source to address declining fullness",
+  "fullness": 98,
+  "position": {
+    "x": 2,
+    "y": 3
+  },
+  "food": {
+    "inventory": [],
+    "capacity": 9,
+    "trees": [
+      {
+        "id": "tree_001",
+        "seen_fruit": "amber",
+        "last_seen_stock": 1
+      },
+      {
+        "id": "tree_002",
+        "seen_fruit": "blue",
+        "last_seen_stock": 2
+      },
+      {
+        "id": "tree_003",
+        "seen_fruit": "red",
+        "last_seen_stock": 1
+      },
+      {
+        "id": "tree_004",
+        "seen_fruit": "amber",
+        "last_seen_stock": 2
+      },
+      {
+        "id": "tree_005",
+        "seen_fruit": "blue",
+        "last_seen_stock": 1
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "tick": 10852,
+      "action": "pick_fruit",
+      "status": "observed",
+      "eventId": 18202,
+      "outcome": "PICK OK: amber from tree_004 (inventory capacity 9).",
+      "effect": {
+        "kind": "inventory",
+        "item": "amber",
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "tick": 10853,
+      "action": "eat_fruit",
+      "status": "observed",
+      "eventId": 18203,
+      "outcome": "Amber fruit raised fullness by 35 points.",
+      "effect": {
+        "kind": "fullness",
+        "before": 50.24,
+        "after": 85.24,
+        "boundaryLimited": false
+      }
+    },
+    {
+      "tick": 10854,
+      "action": "travel_to_object",
+      "status": "observed",
+      "eventId": 18205,
+      "outcome": null,
+      "effect": {
+        "kind": "position",
+        "from": {
+          "x": 2,
+          "y": 7
+        },
+        "to": {
+          "x": 2,
+          "y": 3
+        },
+        "destination": "revisit",
+        "target": "tree_001"
+      }
+    },
+    {
+      "tick": 10855,
+      "action": "pick_fruit",
+      "status": "observed",
+      "eventId": 18206,
+      "outcome": null,
+      "effect": {
+        "kind": "inventory",
+        "item": "amber",
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "tick": 10856,
+      "action": "eat_fruit",
+      "status": "observed",
+      "eventId": 18207,
+      "outcome": null,
+      "effect": {
+        "kind": "fullness",
+        "before": 81.25,
+        "after": 100,
+        "boundaryLimited": true
+      }
+    }
+  ],
+  "since": 10819,
+  "lastMeal": {
+    "id": 18207,
+    "when": "2026-12-15T07:16:15.782Z",
+    "kind": "tool",
+    "action": "EAT_OK",
+    "content": "Amber fruit raised fullness by 18.75 points to 100%."
+  }
+}

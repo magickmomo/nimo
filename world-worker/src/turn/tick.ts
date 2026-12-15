@@ -1,3 +1,4 @@
+import type {GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
 import {withTerminalAction} from "../terminal";
@@ -89,6 +90,7 @@ export async function tick(env: Env, experiment = false) {
   if (Date.parse(world.next_tick) > now.getTime() && paused && env.API_BUDGET_ENABLED==="true") return {status:"budget_wait"};
   if (!experiment && Date.parse(world.next_tick) > now.getTime()) return { status: "not_due" };
   const lastDecision = world.state.lastTick ? Date.parse(world.state.lastTick) : NaN;
+  const experimentalGoalReview=experiment&&(env as Env&{EXPERIMENT_GOAL_REVIEW?:string}).EXPERIMENT_GOAL_REVIEW==="true";
   const pilot=env.STABLE_TRAVEL_PILOT==="true"&&(env.OPENAI_MODEL??"gpt-6-luna")==="gpt-6-luna";
   const pilotPacing=pilot&&!experiment&&env.API_BUDGET_ENABLED==="true";
   const fastQueue=env.FAST_ACTION_QUEUE==="true"&&env.ACTION_SEQUENCES==="true";
@@ -323,7 +325,7 @@ export async function tick(env: Env, experiment = false) {
       }
     };
     try {
-      d=await decide(env,{
+      d=await decide(env,{experimentalGoalReview,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
@@ -373,7 +375,9 @@ export async function tick(env: Env, experiment = false) {
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
     const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
     invitedDay=invitation;
-    const queueDiagnostic=d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{};
+    const queueDiagnostic={...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),
+      ...(d.goalReview?.dropped?{goalReviewDropped:d.goalReview.dropped}:{}),
+      ...(d.goalReview?.assessment?{goalAssessment:d.goalReview.assessment.status,goalAssessmentCitations:d.goalReview.assessment.evidenceIds.length}:{})};
     const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
@@ -491,6 +495,14 @@ export async function tick(env: Env, experiment = false) {
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  if(experimentalGoalReview&&d.goalReview){
+    const prior=(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;
+    Object.assign(next,{experimentGoalReview:next.currentGoal?{
+      criteria:d.goalReview.criteria??(state.currentGoal===next.currentGoal?prior?.criteria??null:null),
+      reviewedAt:d.goalReview.assessment||state.currentGoal!==next.currentGoal ? state.tickCount : prior?.reviewedAt??state.tickCount,
+      lastAssessment:state.currentGoal===next.currentGoal?d.goalReview.assessment??prior?.lastAssessment??null:null,
+    }:null});
+  }
   if(env.INTENTION_PROGRESS==="true"){
     const prior=progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history);
     const outcomeStatus=toolFailed?"failed"
