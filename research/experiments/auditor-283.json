@@ -1,0 +1,538 @@
+[
+  {
+    "verifiedCycles": 0,
+    "auditCalls": 0,
+    "auditCost": 0,
+    "verdicts": {},
+    "mode": "model",
+    "arm": "control",
+    "snapshot": "c2a1c0eac7a77da8ca53e42fc2f92a05038890266e9d296c9d18e21124f7c7da",
+    "capturedAt": "2026-12-15T16:50:48Z",
+    "settings": "48c9611bd174c0fcbceaaf78e17f47d0fec78ba99192f4770d4df7f9b771409d",
+    "model": "gpt-6-luna",
+    "requested": 50,
+    "initialGoal": false,
+    "initialQueue": false,
+    "stop": "unsettled",
+    "waits": 44,
+    "simulatedSeconds": 5712,
+    "decisions": 27,
+    "rejected": 2,
+    "accepted": 28,
+    "counts": {
+      "pick_fruit": 6,
+      "eat_fruit": 5,
+      "travel_to_object": 13,
+      "inspect": 2,
+      "remember_object": 1,
+      "search_memory": 1
+    },
+    "distinctActions": 6,
+    "repeated": 7,
+    "longestRun": 6,
+    "goals": {
+      "started": 0,
+      "revised": 0,
+      "completed": 0,
+      "abandoned": 0
+    },
+    "meals": 5,
+    "highFullnessMeals": 3,
+    "unchangedProjects": 0,
+    "noteEdits": 0,
+    "milestones": {
+      "oracleQueued": 0,
+      "codeSaved": 0,
+      "sketchFinished": 0,
+      "documentWritten": 0
+    },
+    "outputs": 0,
+    "errors": {
+      "http_503": 2,
+      "unsettled": 2
+    },
+    "microGBP": 29209,
+    "microGBPPerOutput": null,
+    "maxInput": 5634,
+    "meanInput": 4814,
+    "steps": [
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "inspect",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "inspect",
+      "pick_fruit",
+      "remember_object",
+      "search_memory",
+      "eat_fruit",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit"
+    ],
+    "cycles": []
+  },
+  {
+    "verifiedCycles": 13,
+    "auditCalls": 0,
+    "auditCost": 0,
+    "verdicts": {},
+    "mode": "model",
+    "arm": "embedded",
+    "snapshot": "c2a1c0eac7a77da8ca53e42fc2f92a05038890266e9d296c9d18e21124f7c7da",
+    "capturedAt": "2026-12-15T16:50:48Z",
+    "settings": "48c9611bd174c0fcbceaaf78e17f47d0fec78ba99192f4770d4df7f9b771409d",
+    "model": "gpt-6-luna",
+    "requested": 50,
+    "initialGoal": false,
+    "initialQueue": false,
+    "stop": "complete",
+    "waits": 36,
+    "simulatedSeconds": 8172,
+    "decisions": 50,
+    "rejected": 2,
+    "accepted": 58,
+    "counts": {
+      "travel_to_object": 21,
+      "pick_fruit": 17,
+      "eat_fruit": 17,
+      "remember_object": 1,
+      "travel_to": 1,
+      "write_document": 1
+    },
+    "distinctActions": 6,
+    "repeated": 7,
+    "longestRun": 4,
+    "goals": {
+      "started": 14,
+      "revised": 0,
+      "completed": 13,
+      "abandoned": 0
+    },
+    "meals": 17,
+    "highFullnessMeals": 9,
+    "unchangedProjects": 0,
+    "noteEdits": 0,
+    "milestones": {
+      "oracleQueued": 0,
+      "codeSaved": 0,
+      "sketchFinished": 0,
+      "documentWritten": 1
+    },
+    "outputs": 1,
+    "errors": {},
+    "microGBP": 33998,
+    "microGBPPerOutput": 33998,
+    "maxInput": 5042,
+    "meanInput": 4915,
+    "steps": [
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "!travel_to",
+      "travel_to_object",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "remember_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "pick_fruit",
+      "eat_fruit",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "write_document",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit"
+    ],
+    "cycles": [
+      {
+        "start": 1,
+        "end": 3,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 4,
+        "end": 5,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 6,
+        "end": 13,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 14,
+        "end": 19,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 20,
+        "end": 21,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 22,
+        "end": 24,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 25,
+        "end": 29,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 30,
+        "end": 31,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 32,
+        "end": 33,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 34,
+        "end": 35,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 36,
+        "end": 37,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 38,
+        "end": 42,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 43,
+        "end": 44,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 45,
+        "end": null,
+        "evidence": [],
+        "revision": false
+      }
+    ]
+  },
+  {
+    "verifiedCycles": 4,
+    "auditCalls": 11,
+    "auditCost": 776,
+    "verdicts": {
+      "progress": 7,
+      "completed": 4,
+      "blocked": 1
+    },
+    "mode": "model",
+    "arm": "auditor",
+    "snapshot": "c2a1c0eac7a77da8ca53e42fc2f92a05038890266e9d296c9d18e21124f7c7da",
+    "capturedAt": "2026-12-15T16:50:48Z",
+    "settings": "48c9611bd174c0fcbceaaf78e17f47d0fec78ba99192f4770d4df7f9b771409d",
+    "model": "gpt-6-luna",
+    "requested": 50,
+    "initialGoal": false,
+    "initialQueue": false,
+    "stop": "complete",
+    "waits": 73,
+    "simulatedSeconds": 8052,
+    "decisions": 50,
+    "rejected": 41,
+    "accepted": 11,
+    "counts": {
+      "travel_to_object": 4,
+      "pick_fruit": 3,
+      "eat_fruit": 2,
+      "remember_object": 2
+    },
+    "distinctActions": 4,
+    "repeated": 0,
+    "longestRun": 1,
+    "goals": {
+      "started": 5,
+      "revised": 0,
+      "completed": 4,
+      "abandoned": 0
+    },
+    "meals": 2,
+    "highFullnessMeals": 1,
+    "unchangedProjects": 0,
+    "noteEdits": 0,
+    "milestones": {
+      "oracleQueued": 0,
+      "codeSaved": 0,
+      "sketchFinished": 0,
+      "documentWritten": 0
+    },
+    "outputs": 0,
+    "errors": {
+      "http_503": 1,
+      "unsettled": 1
+    },
+    "microGBP": 18851,
+    "microGBPPerOutput": null,
+    "maxInput": 4893,
+    "meanInput": 4666,
+    "steps": [
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "remember_object",
+      "travel_to_object",
+      "eat_fruit",
+      "travel_to_object",
+      "pick_fruit",
+      "remember_object",
+      "!pick_fruit"
+    ],
+    "cycles": [
+      {
+        "start": 1,
+        "end": 1,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 2,
+        "end": 2,
+        "evidence": [
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 3,
+        "end": 4,
+        "evidence": [
+          "pick_fruit",
+          "remember_object"
+        ],
+        "revision": false
+      },
+      {
+        "start": 5,
+        "end": 9,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 10,
+        "end": null,
+        "evidence": [],
+        "revision": false
+      }
+    ]
+  },
+  {
+    "verifiedCycles": 2,
+    "auditCalls": 11,
+    "auditCost": 911,
+    "verdicts": {
+      "progress": 4,
+      "completed": 2,
+      "uncertain": 5,
+      "unchanged": 8
+    },
+    "mode": "model",
+    "arm": "feedback",
+    "snapshot": "c2a1c0eac7a77da8ca53e42fc2f92a05038890266e9d296c9d18e21124f7c7da",
+    "capturedAt": "2026-12-15T16:50:48Z",
+    "settings": "48c9611bd174c0fcbceaaf78e17f47d0fec78ba99192f4770d4df7f9b771409d",
+    "model": "gpt-6-luna",
+    "requested": 50,
+    "initialGoal": false,
+    "initialQueue": false,
+    "stop": "unsettled",
+    "waits": 33,
+    "simulatedSeconds": 4272,
+    "decisions": 20,
+    "rejected": 1,
+    "accepted": 19,
+    "counts": {
+      "travel_to_object": 1,
+      "pick_fruit": 2,
+      "eat_fruit": 1,
+      "write_document": 6,
+      "read_document": 9
+    },
+    "distinctActions": 5,
+    "repeated": 5,
+    "longestRun": 3,
+    "goals": {
+      "started": 3,
+      "revised": 0,
+      "completed": 2,
+      "abandoned": 0
+    },
+    "meals": 1,
+    "highFullnessMeals": 0,
+    "unchangedProjects": 0,
+    "noteEdits": 0,
+    "milestones": {
+      "oracleQueued": 0,
+      "codeSaved": 0,
+      "sketchFinished": 0,
+      "documentWritten": 6
+    },
+    "outputs": 6,
+    "errors": {
+      "http_503": 2,
+      "unsettled": 2
+    },
+    "microGBP": 24399,
+    "microGBPPerOutput": null,
+    "maxInput": 4922,
+    "meanInput": 4356,
+    "steps": [
+      "travel_to_object",
+      "pick_fruit",
+      "eat_fruit",
+      "pick_fruit",
+      "write_document",
+      "read_document",
+      "read_document",
+      "write_document",
+      "read_document",
+      "write_document",
+      "read_document",
+      "read_document",
+      "read_document",
+      "write_document",
+      "read_document",
+      "write_document",
+      "write_document",
+      "read_document",
+      "read_document"
+    ],
+    "cycles": [
+      {
+        "start": 1,
+        "end": 2,
+        "evidence": [
+          "pick_fruit",
+          "eat_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 3,
+        "end": 3,
+        "evidence": [
+          "pick_fruit"
+        ],
+        "revision": false
+      },
+      {
+        "start": 4,
+        "end": null,
+        "evidence": [],
+        "revision": false
+      }
+    ]
+  }
+]
