@@ -226,7 +226,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const workingContext={
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
-      previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt??null}}:{}),
+      previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
+        ?{action:priorGoalReview.completionReceipt.action,outcome:priorGoalReview.completionReceipt.outcome,eventId:priorGoalReview.completionReceipt.eventId}:null}}:{}),
     ...(pilot?{availability:pilot.availability}:{}),
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
@@ -316,7 +317,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(goalReviewEnabled)Object.assign(tools[0].parameters.properties,goalReviewFields);
   if(goalReviewEnabled)tools[0].parameters.required.push("doneWhen","goalAssessment");
-  if(goalReviewEnabled)messages[0].content+="\nSet doneWhen for a new goal, or an active goal without criteria. Otherwise use null. Prefer a finite result. When goalCompletion.reviewDue is set, give goalAssessment for the existing goal: met (cite verified outcomes), unmet, or uncertain. If unmet/uncertain, name the missing evidence and choose a step that can obtain it rather than repeat a step that cannot. If met against already-stored criteria, close using update_intention, citing the verified completion receipt when present. Do not count an action you are about to take as evidence; a failed or pending receipt is not completion. Use update_intention to revise or abandon an unfinished aim. The assessment accompanies the normal choice; it is not another action. For a new goal with no old goal, goalAssessment is null.";
+  if(goalReviewEnabled)messages[0].content+="\nSet doneWhen for a new goal, or an active goal without criteria. Otherwise use null. Prefer a finite result. When goalCompletion.reviewDue is set, give goalAssessment for the existing goal: met (cite verified outcomes), unmet, or uncertain. If unmet/uncertain, name the missing evidence and choose a step that can obtain it rather than repeat a step that cannot. If met against already-stored criteria, close using update_intention, citing verified outcomes that meet the criteria, not unrelated receipts. Do not count an action you are about to take as evidence; a failed or pending receipt is not completion. Use update_intention to revise or abandon an unfinished aim. The assessment accompanies the normal choice; it is not another action. For a new goal with no old goal, goalAssessment is null.";
   const payload = reasoningModel
     ? {
         model,

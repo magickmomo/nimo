@@ -500,7 +500,7 @@ export async function tick(env: Env, experiment = false) {
     const completionReceipt=state.currentGoal===next.currentGoal?completionReceiptAfter(prior?.completionReceipt,
       d.goalReview?.deferCompletion===true,insertedDestination?carrySequence?.remaining[0]?.name:d.toolCall?.name,toolFailed,
       !insertedDestination&&!newSaleQuote&&d.toolCall?.name!=="ask_oracle"
-        ?outcomeEventId??(d.toolCall?.name==="hang_artwork"?toolEventId:null):null):undefined;
+        ?outcomeEventId??(d.toolCall?.name==="hang_artwork"?toolEventId:null):null,d.goalReview?.completionBasisIds):undefined;
     Object.assign(next,{experimentGoalReview:next.currentGoal?{
       criteria:d.goalReview?.criteria??(state.currentGoal===next.currentGoal?prior?.criteria??null:null),
       reviewedAt:d.goalReview?.assessment||state.currentGoal!==next.currentGoal ? state.tickCount : prior?.reviewedAt??state.tickCount,
