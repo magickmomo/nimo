@@ -1,0 +1,42 @@
+import type {IntentionProgress} from "../intention-progress";
+import {DecisionFailure} from "./decision-failure";
+
+export type GoalAssessment={status:"met"|"unmet"|"uncertain";nextEvidence:string|null;evidenceIds:number[]};
+export type GoalReviewState={criteria:string|null;reviewedAt:number;lastAssessment:GoalAssessment|null};
+export type GoalReviewReply={criteria:string|null;assessment:GoalAssessment|null};
+
+const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
+export const goalReviewFields={
+  doneWhen:{type:["string","null"]},
+  goalAssessment:{anyOf:[{type:"null"},obj({
+    status:{type:"string",enum:["met","unmet","uncertain"]},
+    nextEvidence:{type:["string","null"]},
+    evidenceIds:{type:"array",items:{type:"integer"},maxItems:3},
+  })]},
+};
+
+export function goalReviewTrigger(goal:string|null,state:GoalReviewState|undefined,progress:IntentionProgress|null,tick:number){
+  if(!goal)return null;
+  if(!state?.criteria)return "define_criteria";
+  const attempts=progress?.attempts.filter(a=>a.intentionSince===progress.since&&a.tick>state.reviewedAt)??[];
+  if(attempts.some(a=>a.status==="observed"&&a.eventId!==null&&
+    (a.effect?.kind!=="position"||a.effect.destination==="first_visit")))return "new_verified_outcome";
+  if(attempts.length>=3||tick-state.reviewedAt>=3)return "three_attempts_since_review";
+  return null;
+}
+
+export function validateGoalReview(args:Record<string,unknown>,before:string|null,after:string|null,trigger:string|null,existing:GoalReviewState|undefined,verified:ReadonlySet<number>):GoalReviewReply {
+  const invalid=()=>{throw new DecisionFailure("intention_update_invalid","Invalid goal completion assessment");};
+  const text=(v:unknown)=>typeof v==="string"&&v.trim()&&v.trim().length<=160?v.trim():null;
+  const criteria=text(args.doneWhen);
+  if(args.doneWhen!==null&&!criteria)invalid();
+  if(((after&&before!==after)||(before&&!existing?.criteria))&&!criteria)invalid();
+  if(before===after&&existing?.criteria&&criteria&&criteria!==existing.criteria)invalid();
+  const a=args.goalAssessment as GoalAssessment|null;
+  if(a===null){if(trigger)invalid();return {criteria,assessment:null};}
+  if(!before||!a||!["met","unmet","uncertain"].includes(a.status)||!Array.isArray(a.evidenceIds)||a.evidenceIds.length>3||
+    new Set(a.evidenceIds).size!==a.evidenceIds.length||!a.evidenceIds.every(id=>verified.has(id)))invalid();
+  if(a.status==="met"&&(a.evidenceIds.length===0||a.nextEvidence!==null))invalid();
+  if(a.status!=="met"&&!text(a.nextEvidence))invalid();
+  return {criteria,assessment:a};
+}
