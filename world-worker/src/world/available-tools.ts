@@ -1,2 +1,0 @@
-// Capabilities belong to the Worker, independently of persisted AI state.
-export const AVAILABLE_TOOLS = ["rest","ask_oracle","write_document", "travel_to", "inspect", "remember_object", "pick_fruit", "pick_flowers", "plant_wildflower_seed", "discard_wildflower", "eat_fruit", "eat_item", "discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","expand_world"];
