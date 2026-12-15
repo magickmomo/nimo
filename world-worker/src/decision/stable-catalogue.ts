@@ -12,7 +12,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[]){
     anyOf:{properties?:Record<string,{type:string;enum?:string[]}>}[]
   };
   const choices=variants.anyOf.flatMap(({properties})=>{
-    if(!properties)return [];
+    if(!properties||properties.name?.enum?.[0]==="travel_to_object")return [];
     const {name,...args}=properties;
     const fields:Record<string,unknown>={action:name};
     for(const [key,field] of Object.entries(args)){
@@ -22,10 +22,17 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[]){
     return [object(fields)];
   });
   const tool=integratedQueueTool(mental);
-  const physical=object({choice:{anyOf:choices},goal:{type:["string","null"]},
+  const physical=(variants:unknown[])=>object({choice:{anyOf:variants},goal:{type:["string","null"]},
     intentDisposition:{type:"string",enum:["keep","complete","abandon"]}});
   const now=tool.parameters.properties.now as {anyOf:unknown[]};
-  now.anyOf.unshift(physical);
+  now.anyOf.unshift(physical(choices));
+  // Keep the changing travel IDs after the stable variants. The runtime menu
+  // still checks the exact same IDs before allowing any movement.
+  if(menu.tools.includes("travel_to_object")&&menu.travelObjectIds?.length)
+    now.anyOf.push(physical([object({
+      action:{type:"string",enum:["travel_to_object"]},
+      objectId:{type:"string",enum:menu.travelObjectIds},
+    })]));
   return tool;
 }
 

@@ -72,7 +72,7 @@ export function travelOptions(context:TravelContext) {
   return {
     options,
     availability:{
-      availableHere:menu.tools,travelTargets:menu.travelObjectIds,
+      availableHere:menu.tools,
       ...(menu.saleQuote?{sale:menu.saleQuote}:{}),
       ...(menu.socialDraftSketchIds?.length?{socialDraftSketchIds:menu.socialDraftSketchIds}:{}),
       ...(menu.flowerPlantDirections.length?{flowerPlantDirections:menu.flowerPlantDirections}:{}),

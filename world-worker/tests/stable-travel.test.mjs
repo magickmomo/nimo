@@ -5,6 +5,13 @@ import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 const {tick}=await loadWorldWorker();
 const ask={action:"ask_oracle",question:"Why do leaves change colour?"};
 const draft={action:"write_code_draft",slug:"garden",readme:"A garden.",indexHtml:"<p>Garden</p>",stylesheet:null,script:null};
+const travelVariant=req=>req.tools[0]?.parameters.properties.now?.anyOf.find(v=>
+  v.properties.choice?.anyOf.length===1&&v.properties.choice.anyOf[0].properties.action.enum[0]==="travel_to_object");
+const stableSchema=req=>{
+  const tools=structuredClone(req.tools);
+  if(travelVariant(req))tools[0].parameters.properties.now.anyOf.pop();
+  return tools;
+};
 const harvest={action:"harvest_crop",plotId:"plot_001"};
 const buy={action:"buy_item",itemId:"carrot_seeds"};
 const fruit={action:"pick_fruit",treeId:"tree_001"};
@@ -49,7 +56,7 @@ for(const [choice,sql,outcome] of [[ask,"","ORACLE_ASK"],[draft,"","TERMINAL_DRA
     assert.equal(requests.length,1);
     assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE action LIKE ?").get(outcome+"%"),outcome);
     await tick(env,true);
-    assert.deepEqual(requests[1].tools,requests[0].tools);
+    assert.deepEqual(stableSchema(requests[1]),stableSchema(requests[0]));
   });
 }
 for(const [choice,sql] of [[harvest,ripe+";"+full],[buy,inspected+";UPDATE vending_state SET coins=0"],[fruit,known+";"+full],
@@ -97,7 +104,7 @@ for(const enabled of [false,true]){
       sqlite.exec(sql);
       assert.equal((await tick(env,true)).status,"ok");
     }
-    assert.equal(JSON.stringify(requests[0].tools)===JSON.stringify(requests[1].tools),enabled);
+    assert.equal(JSON.stringify(stableSchema(requests[0]))===JSON.stringify(stableSchema(requests[1])),enabled);
     if(process.env.NIMO_PROFILE_TOOLS){
       const {getEncoding}=await import("js-tiktoken");
       const enc=getEncoding("o200k_base");
@@ -182,3 +189,30 @@ for(const [label,choice,sql,expected] of [
     assert.equal(state(sqlite).actionSequence,undefined);
   });
 }
+
+test("pilot constrains direct travel to the live menu and moves to a valid destination",async t=>{
+  const {sqlite,env,requests}=setup(t,{action:"travel_to_object",objectId:"oracle_001"});
+  const result=await tick(env,true);
+  assert.equal(result.status,"ok");
+  assert.match(result.toolOutcome,/beside oracle_001/);
+  const now=requests[0].tools[0].parameters.properties.now.anyOf;
+  const variant=travelVariant(requests[0]);
+  assert.equal(now.at(-1),variant);
+  const [choice]=variant.properties.choice.anyOf;
+  const targets=choice.properties.objectId.enum;
+  assert.ok(targets.includes("oracle_001"));
+  assert.ok(!targets.includes("not_a_landmark"));
+  assert.ok(!now[0].properties.choice.anyOf.some(v=>v.properties.action.enum[0]==="travel_to_object"));
+  assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE action='TRAVEL_OK' LIMIT 1").get());
+});
+
+test("pilot still rejects an invalid direct travel ID without moving",async t=>{
+  const {sqlite,env,requests}=setup(t,{action:"travel_to_object",objectId:"not_a_landmark"});
+  assert.equal((await tick(env,true)).status,"model_error");
+  const {metadata}=sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide'").get();
+  const {attemptedAction,problem,field,offeredValueCount}=JSON.parse(metadata);
+  assert.deepEqual({attemptedAction,problem,field},{attemptedAction:"travel_to_object",problem:"enum_mismatch",field:"objectId"});
+  const targets=travelVariant(requests[0]).properties.choice.anyOf[0].properties.objectId.enum;
+  assert.equal(offeredValueCount,targets.length);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='TRAVEL_OK'").get().n,0);
+});
