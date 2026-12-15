@@ -6,6 +6,7 @@ import {pathToFileURL} from "node:url";
 import {importSnapshot} from "./snapshot-experiment.mjs";
 import {sha256} from "./snapshot-envelope.mjs";
 import {sqliteAdapter,loadWorldWorker} from "./isolated-world.mjs";
+import {arms,prepare,decode,reviewer} from "./goal-auditor.mjs";
 import {metrics,transition} from "./replay-metrics.mjs";
 
 function settings(){
@@ -61,17 +62,19 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,assess,privateTrace,paidCapPence}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off"].includes(arm))throw Error("Invalid replay parameters");
+    ![...arms,"recall-off"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
-  if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
+  if(paid&&(respond||assess||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
   const vars=settings();
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
-  const {tick}=await loadWorldWorker();
+  const {tick,quote,lunaCharge}=await loadWorldWorker();
+  const review=reviewer();
+  let proposal,auditCalls=0,auditCost=0;
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
   const RealDate=Date, send=globalThis.fetch;
@@ -81,6 +84,24 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
   const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
+  const url="https://api.openai.com/v1/responses";
+  const headers={"Content-Type":"application/json",Authorization:"Bearer "+process.env.OPENAI_API_KEY};
+  async function judge(payload){
+    if(!paid)return assess?.(payload);
+    const body=JSON.stringify(payload);
+    if(!budget.reserve(quote(body,"cognition").reserve)){stop="cap";return;}
+    auditCalls++;
+    try{
+      const res=await send(url,{method:"POST",headers,body,redirect:"error",signal:AbortSignal.timeout(60000)});
+      if(!res.ok)throw Error("Reviewer unavailable");
+      const {usage,output}=await res.json();
+      if(![usage.input_tokens,usage.output_tokens].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Missing usage");
+      const cost=lunaCharge(usage.input_tokens,usage.output_tokens,usage.input_tokens_details);
+      budget.settle(cost);auditCost+=cost;
+      const calls=output.filter(o=>o.type==="function_call");
+      if(calls.length===1&&calls[0].name==="assess")return JSON.parse(calls[0].arguments);
+    }catch{stop="audit_error";}
+  }
   busy=true;
   try{
     globalThis.Date=class extends RealDate{
@@ -105,22 +126,40 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         stop="unsupported_request";
         throw Error("Replay only supports autonomous decisions");
       }
-      if(paid&&!budget.reserve(reservation.reserve)){
+      const context=JSON.parse(payload.input.slice(payload.input.indexOf("\n\n{")+2));
+      const think=payload.tools[0].parameters.properties.now?.anyOf?.some(v=>v.properties.commitment);
+      if(arms.slice(1).includes(arm)&&!context.goalCompletion){
+        stop="review_unavailable";throw Error("Goal review pilot unavailable");
+      }
+      const mode=prepare(payload,context,arm,review.feedback);
+      if(mode)init={...init,body:JSON.stringify(payload)};
+      if(paid&&!budget.reserve(Math.max(reservation.reserve,quote(init.body,"cognition").reserve))){
         stop="cap";throw Error("Insufficient allowance");
       }
-      const context=JSON.parse(payload.input.slice(payload.input.indexOf("\n\n{")+2));
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       requests.push(request);
       if(paid){
-        return send(url,{...init,redirect:"error",headers:{...init.headers,
-          Authorization:"Bearer "+process.env.OPENAI_API_KEY}});
+        const res=await send(url,{...init,redirect:"error",headers});
+        if(!mode||!res.ok)return res;
+        const data=await res.json();
+        const call=data.output?.find(o=>o.type==="function_call");
+        if(call){
+          try{
+            const args=JSON.parse(call.arguments);
+            proposal=decode(args,mode,think);
+            call.arguments=JSON.stringify(args);
+          }catch{call.arguments="{}";}
+        }
+        return Response.json(data);
       }
       // A transport probe only. Scripted decisions cannot establish behaviour.
       const args=respond?await respond(payload,requests.length):{
         now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},
-        next:[],doneWhen:null,goalAssessment:null};
+        next:[],doneWhen:null,goalAssessment:null,
+        newGoal:mode?.mayStart?{objective:"Test the replay",doneWhen:"A note is recorded."}:null};
+      if(mode)proposal=decode(args,mode,think);
       return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
         usage:{input_tokens:0,output_tokens:0}});
     };
@@ -130,7 +169,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       const before=state();
       // Drain the final decision's queued actions without buying another turn.
       if(requests.length>=decisions&&!before.actionSequence)break;
-      request=step=outcome=reservation=charge=null;
+      request=step=outcome=reservation=charge=proposal=null;
       const result=await tick(env);
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
@@ -145,11 +184,15 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(result.status==="budget_wait")waits++;
       if(step){
         const after=state();
+        await review.observe({arm,db,before,after,step,index:requests.length,proposal,judge});
+        if(arms.slice(1).includes(arm)){
+          db.prepare("UPDATE world SET state=? WHERE id=1").run(JSON.stringify(after));
+        }
         const event=step.action==="update_project"?after.intentionProgress?.attempts?.at(-1)?.eventId:null;
         const kind=event?db.prepare("SELECT action FROM events WHERE id=?").get(event)?.action:null;
         steps.push({seconds:(ms-start)/1000,action:step.action,queued:step.queued,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
-          change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
+          instant:!!proposal&&!after.currentGoal&&after.intentionProgress?.lastTransition?.operation==="complete",change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
@@ -157,8 +200,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         result.status==="action_in_progress"?0:Math.min(due||0,ms+60000));
     }
     const stats=metrics(steps);
+    // A goal born and closed on one step produces no state transition.
+    // Queued actions can share a decision index, so count via the step flags.
+    for(const s of steps)if(s.instant){stats.goals.started++;stats.goals.completed++;}
+    privateTrace?.(review.history);
+    const cycles=review.cycles;
+    const verifiedCycles=cycles.filter(c=>!c.revision&&c.end!==null&&c.evidence.length).length;
     const finished=!stop&&requests.length===decisions;
-    return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
+    return {cycles,verifiedCycles,auditCalls,auditCost,verdicts:review.counts,mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,

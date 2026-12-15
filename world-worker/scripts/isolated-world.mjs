@@ -53,8 +53,12 @@ export async function loadWorldWorker(){
     entryPoints:[new URL("../src/index.ts",import.meta.url).pathname],
     bundle:true,write:false,format:"esm",platform:"node",
     plugins:[{name:"experiment-exports",setup(ctx){
+      ctx.onLoad({filter:/\/src\/api-budget\.ts$/},({path})=>({
+        contents:readFileSync(path,"utf8")+"\nexport {lunaCharge};",loader:"ts",
+      }));
       ctx.onLoad({filter:/\/src\/index\.ts$/},({path})=>({
         contents:readFileSync(path,"utf8")+
+          '\nexport { quote,lunaCharge } from "./api-budget";' +
           '\nexport { LIVE_GARDEN_RULES } from "./world/live-garden-rules";' +
           '\nexport { searchHistoricalMemory, consolidatePersonalExperiences } from "./memory";' +
           '\nexport { beginJourney, advanceJourney, pauseJourney, resumeJourney } from "./journeys";' +
