@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync,rmSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
@@ -26,9 +26,17 @@ function fixture(){
   }finally{sqlite.close();rmSync(dir,{recursive:true,force:true});}
 }
 const sql=fixture();
+// Pin the historical trial settings these fixtures exercise, independently of the live switch.
+const testConfig=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")
+  .replace(/^STABLE_TRAVEL_PILOT\s*=.*$/m,'STABLE_TRAVEL_PILOT = "true"')
+  .replace(/^WORLD_PROMPT_CACHE_PILOT\s*=.*$/m,'WORLD_PROMPT_CACHE_PILOT = "false"');
+test("non-pilot replay configuration still fails closed",async()=>{
+  await assert.rejects(replay({sql,capturedAt,testConfig:testConfig.replace(
+    'STABLE_TRAVEL_PILOT = "true"','STABLE_TRAVEL_PILOT = "false"')}),/Review replay budget hooks/);
+});
 test("50 production decisions preserve capture context, pacing, hunger and privacy",async()=>{
-  const first=await replay({sql,capturedAt,decisions:50});
-  const second=await replay({sql,capturedAt,decisions:2});
+  const first=await replay({testConfig,sql,capturedAt,decisions:50});
+  const second=await replay({testConfig,sql,capturedAt,decisions:2});
   assert.equal(first.stop,"complete");
   assert.equal(first.decisions,50);
   assert.equal(first.accepted,50);
@@ -42,7 +50,7 @@ test("50 production decisions preserve capture context, pacing, hunger and priva
 });
 test("automatic travel drains the queue without a second decision",async()=>{
   let context;
-  const r=await replay({sql,capturedAt,decisions:1,respond:req=>{
+  const r=await replay({testConfig,sql,capturedAt,decisions:1,respond:req=>{
     context=JSON.parse(req.input.split("\n\n")[1]);
     return {now:{choice:{action:"ask_oracle",question:"What makes leaves green?"},goal:null,intentDisposition:"keep"},
       next:[],doneWhen:null,goalAssessment:null};
@@ -56,7 +64,7 @@ test("automatic travel drains the queue without a second decision",async()=>{
   assert.equal(r.milestones.oracleQueued,1);
 });
 test("sleep and cap guards fail closed",async()=>{
-  const r=await replay({sql,capturedAt:"2026-12-15T23:00:00Z"});
+  const r=await replay({testConfig,sql,capturedAt:"2026-12-15T23:00:00Z"});
   assert.equal(r.stop,"sleeping");
   assert.equal(r.decisions,0);
   assert.throws(()=>allowance(0));
@@ -80,7 +88,7 @@ test("separate repeated actions, high-fullness meals, goal transitions and actua
 });
 
 test("baseline gate skips unmatched variants and resets matching forks",async()=>{
-  const opts={sql,capturedAt,decisions:3};
+  const opts={testConfig,sql,capturedAt,decisions:3};
   const miss=await compare(opts,"project-loop");
   assert.equal(miss.matched,false);
   assert.equal(miss.candidate,undefined);
@@ -95,7 +103,7 @@ test("baseline gate skips unmatched variants and resets matching forks",async()=
 test("simulated budget waits advance without real timers or extra decisions",async t=>{
   t.mock.method(globalThis,"setTimeout",()=>{throw Error("Unexpected real cooldown");});
   const delayed=sql+"\nUPDATE world SET next_tick='2026-12-15T12:10:00.000Z', state=json_set(state,'$.budgetPause',json('{\"startedAt\":\"2026-12-15T12:00:00.000Z\",\"status\":\"paced\"}'));";
-  const r=await replay({sql:delayed,capturedAt,decisions:2});
+  const r=await replay({testConfig,sql:delayed,capturedAt,decisions:2});
   assert.equal(r.decisions,2);
   assert.ok(r.waits>0);
   assert.equal(r.requests[0].seconds,600);
@@ -113,7 +121,7 @@ test("simulated provider receives the unchanged request and settles within a sha
       next:[],doneWhen:null,goalAssessment:null,
     })}],usage:{input_tokens:5000,output_tokens:80,input_tokens_details:{cached_tokens:1000}}});
   });
-  const report=await compare({sql,capturedAt,decisions:30,paidCapPence:3},"no-research-or-code");
+  const report=await compare({testConfig,sql,capturedAt,decisions:30,paidCapPence:3},"no-research-or-code");
   assert.equal(report.control.stop,"complete");
   assert.equal(report.candidate.stop,"cap");
   assert.equal(report.comparable,false);

@@ -8,8 +8,7 @@ import {sha256} from "./snapshot-envelope.mjs";
 import {sqliteAdapter,loadWorldWorker} from "./isolated-world.mjs";
 import {metrics,transition} from "./replay-metrics.mjs";
 
-function settings(){
-  const config=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+function settings(config=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")){
   const section=config.split(/^\[vars\]\s*$/m)[1].split(/^\[/m)[0];
   const vars={};
   for(const line of section.split("\n")){
@@ -61,7 +60,7 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
@@ -69,7 +68,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
-  const vars=settings();
+  // Tests can replay a historical config without changing the live CLI guard.
+  const vars=settings(testConfig);
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   const {tick}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
