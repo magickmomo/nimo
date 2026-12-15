@@ -123,3 +123,125 @@ test("simulated provider receives the unchanged request and settles within a sha
   assert.ok(sent[0].payload.input.includes("private sentinel"));
   assert.ok(!JSON.stringify(report).includes("private sentinel"));
 });
+
+import {validateAudit} from "../scripts/goal-auditor.mjs";
+const note={objective:"Save my private note",doneWhen:"The record is saved."};
+const write=()=>({newGoal:note,now:{choice:{action:"write_document",path:"record.txt",content:"private sentinel"},
+  intentDisposition:"keep"},next:[]});
+const verdict=(id)=>({status:"completed",ids:[id],missing:null});
+const facts=p=>JSON.parse(p.input.split("\n").at(-1));
+
+test("single-action completion needs no intention tool and no additional Nimo turn",async()=>{
+  let request,review,trace;
+  const result=await replay({sql,capturedAt,arm:"auditor",decisions:1,respond:r=>{request=r;return write();},
+    assess:p=>{review=p;return verdict(facts(p).events[0].id);},privateTrace:data=>trace=data});
+  assert.equal(result.decisions,1);
+  assert.equal(result.verifiedCycles,1);
+  assert.equal(result.goals.started,1);
+  assert.equal(result.goals.completed,1);
+  assert.deepEqual(result.cycles[0].evidence,["write_document"]);
+  assert.equal(result.accepted,1);
+  assert.equal(request.tools[0].parameters.properties.goalAssessment,undefined);
+  assert.ok(!JSON.stringify(request.tools).includes("update_intention"));
+  assert.equal(review.tools.length,1);
+  assert.equal(review.tools[0].name,"assess");
+  assert.equal(facts(review).goal.objective,note.objective);
+  assert.ok(!review.input.includes("private sentinel"));
+  assert.equal(trace[0].goal.doneWhen,note.doneWhen);
+  assert.ok(!JSON.stringify(result).includes(note.objective));
+});
+
+test("failed or fabricated evidence cannot close a goal",async()=>{
+  const events=[{id:8}];
+  for(const ids of [[],[9],[8,8],[8,999]]){
+    assert.equal(validateAudit({...verdict(8),ids},events).status,"uncertain");
+  }
+  const r=await replay({sql,capturedAt,arm:"feedback",decisions:1,respond:write,assess:()=>verdict(999999)});
+  assert.equal(r.verifiedCycles,0);
+  assert.equal(r.verdicts.uncertain,1);
+  const failed=await replay({sql,capturedAt,arm:"auditor",decisions:1,respond:()=>({
+    ...write(),now:{choice:{action:"read_document",path:"absent.txt"},intentDisposition:"keep"}
+  }),assess:()=>assert.fail("Failure cannot supply evidence")});
+  assert.equal(failed.verifiedCycles,0);
+  assert.equal(failed.auditCalls,0);
+});
+
+test("current goal survives unrelated receipts and only feedback arm reports stagnation",async()=>{
+  for(const arm of ["auditor","feedback"]){
+    let calls=0;
+    const contexts=[];
+    const result=await replay({sql,capturedAt,arm,decisions:5,respond:(req,i)=>{
+      contexts.push(JSON.parse(req.input.split("\n\n")[1]));
+      if(i===1)return write();
+      return {now:{action:"remember",text:"Thinking.",intentDisposition:"keep"},next:[],newGoal:null};
+    },assess:()=>{calls++;return {status:"unrelated",ids:[],missing:null};}});
+    assert.equal(calls,1);
+    assert.equal(contexts[4].currentIntention,note.objective);
+    assert.equal(contexts[4].goalCompletion.observation?.status,arm==="feedback"?"stalled":undefined);
+    assert.equal(result.goals.completed,0);
+  }
+});
+
+test("embedded arm retains self assessment and same-turn goal creation",async()=>{
+  const r=await replay({sql,capturedAt,arm:"embedded",decisions:2,respond:(req,i)=>{
+    if(i===1)return {...write(),goalAssessment:null};
+    const c=JSON.parse(req.input.split("\n\n")[1]);
+    return {newGoal:null,now:{action:"remember",text:"Done",intentDisposition:"keep"},next:[],
+      goalAssessment:{status:"met",dependsOnAction:false,evidenceIds:[c.intentionProgress.attempts.at(-1).eventId],nextEvidence:null}};
+  }});
+  assert.equal(r.verifiedCycles,1);
+  assert.equal(r.goals.completed,1);
+});
+
+test("inserted travel alone does not establish the queued Oracle result",async()=>{
+  const receipts=[];
+  const r=await replay({sql,capturedAt,arm:"auditor",decisions:1,respond:()=>({
+    newGoal:{objective:"Learn about plants",doneWhen:"Receive an explanation."},
+    now:{choice:{action:"ask_oracle",question:"What makes leaves green?"},intentDisposition:"keep"},next:[]}),
+    assess:p=>{receipts.push(facts(p).events.at(-1));return {status:"waiting",ids:[],missing:"Explanation"};}});
+  assert.deepEqual(receipts.map(e=>e.event),["TRAVEL_OK","ORACLE_ASK"]);
+  assert.match(receipts[1].result,/pending/);
+  assert.equal(r.goals.completed,0);
+  assert.equal(r.decisions,1);
+});
+
+test("two independent Luna requests share one replay cap and the same rates",async t=>{
+  const old=process.env.OPENAI_API_KEY;
+  t.after(()=>{if(old===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=old;});
+  process.env.OPENAI_API_KEY="mock";
+  const names=[];
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    const req=JSON.parse(init.body),name=req.tools[0].name;
+    names.push(name);
+    const args=name==="decide_turn"?write():verdict(facts(req).events.at(-1).id);
+    return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify(args)}],
+      usage:{input_tokens:1000,output_tokens:40}});
+  });
+  const r=await replay({sql,capturedAt,arm:"auditor",decisions:1,paidCapPence:1});
+  assert.equal(r.stop,"complete");
+  assert.deepEqual(names,["decide_turn","assess"]);
+  assert.equal(r.auditCost,150);
+  assert.equal(r.microGBP,300);
+  assert.equal(r.verifiedCycles,1);
+});
+
+test("an unconfirmed call retains its reservation before the next arm",async t=>{
+  const old=process.env.OPENAI_API_KEY;
+  t.after(()=>{if(old===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=old;});
+  process.env.OPENAI_API_KEY="mock";
+  let attempts=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    attempts++;
+    return Response.json({error:"unavailable"},{status:503});
+  });
+  const sharedBudget=allowance(0.80);
+  const options={sql,capturedAt,decisions:1,sharedBudget,paidCapPence:0.80};
+  const first=await replay(options);
+  const second=await replay({...options,arm:"embedded"});
+  assert.equal(first.errors.http_503,1);
+  assert.equal(first.errors.unsettled,1);
+  assert.ok(first.microGBP>0);
+  assert.equal(second.stop,"cap");
+  assert.equal(second.microGBP,0);
+  assert.equal(attempts,1);
+});
