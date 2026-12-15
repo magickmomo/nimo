@@ -31,6 +31,8 @@ EVIDENCE_IDS_IN_CONTEXT = "true"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "true"
+# Approved one-day goal-review trial; automatically off at the pilot cutoff.
+GOAL_REVIEW_PILOT_UNTIL = "2026-12-15T22:00:00Z"
 DISCOVERY_MARKER_ENABLED = "true"
 # Review pending evidence on the independent cron; the cursor prevents replays.
 MEMORY_CONSOLIDATION_ENABLED = "true"

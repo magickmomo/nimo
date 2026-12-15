@@ -28,6 +28,8 @@ export type Env = BudgetEnv & {
   ACTION_OUTCOME_RECORDING?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
+  EXPERIMENT_GOAL_REVIEW?: string;
+  GOAL_REVIEW_PILOT_UNTIL?: string;
   FAST_ACTION_QUEUE?: string;
   DISCOVERY_MARKER_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;

@@ -1,3 +1,4 @@
+import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
 import {stableQueueTool,unpackStableChoice} from "./stable-catalogue";
 import type {TravelOptions} from "./travel-options";
@@ -52,6 +53,7 @@ type DecisionEnv = BudgetEnv & {
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 export type DecisionContext = {
   travel?:TravelOptions;
+  experimentalGoalReview?:boolean;
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -75,10 +77,10 @@ export type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate};
+export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply};
 
 export async function decide(env: DecisionEnv, {
-  travel,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -203,10 +205,14 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const progressContext=progress&&!(compact&&sketchFeedback&&!state.currentGoal)
     ? progressView(state.currentGoal,progress) : null;
   const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
+  const priorGoalReview=(state as WorldState&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;
+  const verifiedReceiptId=experimentalGoalReview&&priorGoalReview?.completionReceipt?.outcome==="verified"
+    ?priorGoalReview.completionReceipt.eventId:null;
   const offeredIntentionIds=new Set(intentionProgress&&!pendingMessage ? [...offeredExperienceIds,
+    ...(verifiedReceiptId?[verifiedReceiptId]:[]),
     ...(shownAttempts?.filter(a=>a.status!=="pending"&&a.status!=="unverified").flatMap(a=>a.eventId===null?[]:[a.eventId])??[])] : []);
   const verifiedIntentionIds=new Set(offeredIntentionIds.size
-    ? history.filter(e=>offeredIntentionIds.has(e.id)&&eligibleEvent({...e,action:e.action??""})).map(e=>e.id)
+    ? history.filter(e=>offeredIntentionIds.has(e.id)&&(e.id===verifiedReceiptId||eligibleEvent({...e,action:e.action??""}))).map(e=>e.id)
     : []);
   // Keep changing evidence IDs out of the native schemas so the prompt prefix can be reused.
   // The exact same per-request sets still gate validation after the response.
@@ -216,7 +222,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(intentionProgress?{intention:[...verifiedIntentionIds]}:{}),
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
+  const goalReviewEnabled=Boolean(experimentalGoalReview&&pilot);
+  const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const workingContext={
+    ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
+      previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt??null}}:{}),
     ...(pilot?{availability:pilot.availability}:{}),
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
@@ -304,6 +314,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     tools=[stableQueueTool(menu,stableMental)];
 
   }
+  if(goalReviewEnabled)Object.assign(tools[0].parameters.properties,goalReviewFields);
+  if(goalReviewEnabled)tools[0].parameters.required.push("doneWhen","goalAssessment");
+  if(goalReviewEnabled)messages[0].content+="\nSet doneWhen for a new goal, or an active goal without criteria. Otherwise use null. Prefer a finite result. When goalCompletion.reviewDue is set, give goalAssessment for the existing goal: met (cite verified outcomes), unmet, or uncertain. If unmet/uncertain, name the missing evidence and choose a step that can obtain it rather than repeat a step that cannot. If met against already-stored criteria, close using update_intention, citing the verified completion receipt when present. Do not count an action you are about to take as evidence; a failed or pending receipt is not completion. Use update_intention to revise or abandon an unfinished aim. The assessment accompanies the normal choice; it is not another action. For a new goal with no old goal, goalAssessment is null.";
   const payload = reasoningModel
     ? {
         model,
@@ -433,10 +446,26 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     if(pilot&&decision.toolCall&&pilot.destination(decision.toolCall)&&
       (!Array.isArray(integratedSelection?.next)||integratedSelection.next.length))
       throw new DecisionFailure("plan_length_invalid","Travel requires a single action");
+    const resolution=goalReviewEnabled?resolveGoalReview(
+      decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")),
+      state.currentGoal,decision.goal,reviewTrigger,priorGoalReview,verifiedIntentionIds,intentionUpdate?.operation,decision.toolCall?.name,
+      new Set(history.filter(e=>verifiedIntentionIds.has(e.id)&&!/(?:^|_)(?:ERROR|FAILED|QUEUED)$/.test(e.action??"")).map(e=>e.id))):undefined;
+    const assessment=resolution?.review;
+    if(resolution){
+      decision.goal=resolution.goal;
+      if(!resolution.keepUpdate){
+        intentionUpdate=undefined;
+        reflectionCommitment=undefined;
+        if(decision.action==="OBSERVE"){
+          decision.monologue="Goal review not applied.";
+          decision.activity="reviewing";
+        }
+      }
+    }
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
-    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,monologue:decision.toolCall.name,activity:decision.toolCall.name,
-      goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
-    return {...decision,...queue,...(structuredThought ? {structuredThought} : {}),
+    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
+      goal:assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
+    return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
     if(error instanceof DecisionFailure)throw error;
