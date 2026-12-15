@@ -1,0 +1,48 @@
+name: Independent auditor trial
+on:
+  push:
+    branches: [experiment/auditor-serial-283]
+permissions:
+  contents: read
+concurrency: nimo-auditor-283
+jobs:
+  trial:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    environment: world-004
+    defaults:
+      run:
+        working-directory: world-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node --test tests/production-replay.test.mjs
+      - name: One approved read-only production export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1 || { grep -oE "code: [0-9]+|Authentication error|Unauthorized|permission denied|Export failed|timed out" "$RUNNER_TEMP/export.log" || true; exit 1; }
+          date -u +%FT%TZ > "$RUNNER_TEMP/at"
+          test -s "$RUNNER_TEMP/world.sql"
+      - name: Serial comparison with shared 15.33p cap including review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node scripts/run-auditor.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/at")" --arm all --decisions 50 --public-key scripts/trial-public.pem --trace "$RUNNER_TEMP/trial" --paid-cap-pence 15.33
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/at" "$RUNNER_TEMP/export.log"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealed-audit
+          path: ${{ runner.temp }}/*.sealed
+          retention-days: 7
