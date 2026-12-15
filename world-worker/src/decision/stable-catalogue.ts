@@ -1,6 +1,6 @@
 import {decisionResponseFormat,type ActionMenu} from "../action-menu";
 import {integratedQueueTool,type NativeAction} from "./integrated-queue";
-import {DecisionFailure,decisionStage} from "./decision-failure";
+import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 
 const object=(properties:Record<string,unknown>)=>({
   type:"object",properties,required:Object.keys(properties),additionalProperties:false,
@@ -35,7 +35,7 @@ export function unpackStableChoice(raw:string|undefined){
     if(!parsed?.now?.choice)return raw;
     const {choice,goal,intentDisposition}=parsed.now;
     if(typeof choice!=="object"||Array.isArray(choice)||typeof choice.action!=="string")
-      throw new DecisionFailure("plan_step_invalid","Invalid physical action");
+      throw new DecisionFailure("plan_step_invalid","Invalid physical action",firstStepDiagnostic("choice_invalid",undefined));
     return JSON.stringify({...parsed,now:{...choice,goal,intentDisposition}});
   });
 }

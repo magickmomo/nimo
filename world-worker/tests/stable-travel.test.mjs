@@ -147,3 +147,38 @@ test("settled costs include paid rejections and distinguish inserted steps",asyn
   events.push(["NIMO_PILOT_RESERVATION",{id:"3"}]);
   assert.equal(summarizePilot(events).pencePerAcceptedStep,null);
 });
+
+const privateDiagnosticText="PRIVATE_FIRST_STEP_VALUE_MUST_NOT_APPEAR";
+for(const [label,choice,sql,expected] of [
+  ["unavailable action",{...ask,question:privateDiagnosticText},"INSERT INTO oracle_queries(question) VALUES ('Busy')",
+    {problem:"action_unavailable",attemptedAction:"ask_oracle"}],
+  ["unavailable target",{...fruit,treeId:privateDiagnosticText},known,
+    {problem:"enum_mismatch",attemptedAction:"pick_fruit",field:"treeId",offeredValueCount:1}],
+  ["unrecognized action",{action:privateDiagnosticText},"",
+    {problem:"action_unavailable",attemptedAction:"unknown"}],
+  ["argument shape",{...fruit,extra:privateDiagnosticText},known,
+    {problem:"argument_shape",attemptedAction:"pick_fruit"}],
+]){
+  test("first-step diagnostic records "+label+" without private values",async t=>{
+    const {sqlite,env,requests}=setup(t,choice,sql);
+    const output=t.mock.method(console,"log",()=>{});
+    env.SOCIAL_DRAFTS_ENABLED="true";
+    assert.equal((await tick(env,true)).status,"model_error");
+    assert.equal(requests.length,1);
+    const row=sqlite.prepare("SELECT result,metadata FROM action_trace WHERE kind='decide'").get();
+    const now=JSON.parse(row.metadata);
+    const rejection=output.mock.calls.find(c=>c.arguments[0]==="NIMO_PILOT_REJECTION");
+    assert.ok(rejection);
+    const logged=JSON.parse(rejection.arguments[1]);
+    const reasonCode=label==="argument shape"?"plan_step_invalid":"plan_first_step_unavailable";
+    for(const [key,value] of Object.entries({rejectionStage:"queue_first_step",reasonCode,...expected})){
+      assert.equal(now[key],value,key+" in trace");
+      assert.equal(logged[key],value,key+" in worker log");
+    }
+    assert.ok(!JSON.stringify({row,logged}).includes(privateDiagnosticText));
+    const error=sqlite.prepare("SELECT content FROM events WHERE action='ERROR'").get().content;
+    assert.ok(!error.includes(privateDiagnosticText));
+    assert.ok(!error.includes("queue_first_step"));
+    assert.equal(state(sqlite).actionSequence,undefined);
+  });
+}

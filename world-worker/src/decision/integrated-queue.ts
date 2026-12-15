@@ -1,6 +1,6 @@
 import type {Decision,DecisionTool} from "../decision-schema";
 import {chainActions,decodeSequenceStep,integratedActions} from "./action-sequence";
-import {DecisionFailure,decisionStage} from "./decision-failure";
+import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 
 export const queueDecisionName="decide_turn";
 export const queueDecisionGuidance="\nChoose now and optionally 0–2 follow-ups that need no new information. Stop after a meal, purchase, sale or any single-step action. Later targets are known IDs (fruit or flower kind, direction for wildflower seed, well_001 for can); use seed only for plant_seed. Failure stops the queue.";
@@ -31,15 +31,18 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
   const now=parsed?.now;
   const selected=choices.find(choice=>choice.name===now?.action);
   if(!selected||!now||typeof now!=="object"||Array.isArray(now))
-    throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first action");
+    throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first action",
+      firstStepDiagnostic("action_unavailable",now?.action));
   const {action,...args}=now;
   const {properties,required}=selected.parameters;
   if(required.some(key=>!Object.hasOwn(args,key))||Object.keys(args).some(key=>!Object.hasOwn(properties,key)))
-    throw new DecisionFailure("plan_step_invalid","Use the offered first-action arguments");
+    throw new DecisionFailure("plan_step_invalid","Use the offered first-action arguments",
+      firstStepDiagnostic("argument_shape",selected.name));
   for(const [key,property] of Object.entries(properties)){
     const values=(property as {enum?:unknown[]}).enum;
     if(values&&!values.includes(args[key]))
-      throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first-action target");
+      throw new DecisionFailure("plan_first_step_unavailable","Choose an offered first-action target",
+        firstStepDiagnostic("enum_mismatch",selected.name,{name:key,count:values.length}));
   }
   return {call:{name:action as string,arguments:JSON.stringify(args)},next:parsed?.next};
 }
