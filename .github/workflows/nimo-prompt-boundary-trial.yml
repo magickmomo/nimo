@@ -1,0 +1,56 @@
+name: Nimo isolated cache boundary trial
+on:
+  push:
+    branches: [experiment/prompt-boundary-20261215]
+    paths: [.github/workflows/nimo-prompt-boundary-trial.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-prompt-boundary-approved-20261215
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate one-time public transfer key
+        id: transfer
+        run: |
+          umask 077
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund && npm install --prefix /tmp/nimo-pilot-tokenizer --no-audit --no-fund js-tiktoken@1.0.21
+      - name: Receive encrypted draft
+        env:
+          DRAFT_SHA256: 64708d30f643012ddce1d4389df36efb78fb37a2e653278c3f934d79821aaaa4
+        run: node world-worker/scripts/full-prompt-cache-transfer.mjs
+      - name: Compare twelve isolated decisions
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TRIAL_DRAFT: ${{ runner.temp }}/trial-prompt.txt
+        run: node world-worker/scripts/prompt-boundary-cache-trial.mjs --paid
+      - name: Remove ephemeral draft and key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/trial-prompt.txt" "$RUNNER_TEMP/transfer.key"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-cache-results
+          path: full-cache-results.json
+          if-no-files-found: ignore
+          retention-days: 7

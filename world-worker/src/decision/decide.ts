@@ -49,6 +49,7 @@ type DecisionEnv = BudgetEnv & {
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
+  EXPERIMENT_WORLD_PROMPT?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 export type DecisionContext = {
@@ -223,12 +224,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
   const goalReviewEnabled=Boolean(experimentalGoalReview&&pilot);
+  const fixedWorldPrompt=pilot&&model==="gpt-6-luna"?env.EXPERIMENT_WORLD_PROMPT?.trim():undefined;
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const workingContext={
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
         ?{action:priorGoalReview.completionReceipt.action,outcome:priorGoalReview.completionReceipt.outcome,eventId:priorGoalReview.completionReceipt.eventId}:null}}:{}),
-    ...(pilot?{availability:pilot.availability}:{}),
+    ...(pilot?{availability:fixedWorldPrompt?{...pilot.availability,travelObjectIds:menu.travelObjectIds??[]}:pilot.availability}:{}),
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
@@ -312,16 +314,27 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    tools=[stableQueueTool(menu,stableMental)];
+    tools=[stableQueueTool(menu,stableMental,Boolean(fixedWorldPrompt))];
 
   }
-  if(goalReviewEnabled)Object.assign(tools[0].parameters.properties,goalReviewFields);
-  if(goalReviewEnabled)tools[0].parameters.required.push("doneWhen","goalAssessment");
+  if(goalReviewEnabled||fixedWorldPrompt)Object.assign(tools[0].parameters.properties,goalReviewFields);
+  if(goalReviewEnabled||fixedWorldPrompt)tools[0].parameters.required.push("doneWhen","goalAssessment");
   if(goalReviewEnabled)messages[0].content+="\nSet finite doneWhen for new goals or missing criteria, else null. Assess the existing goal when reviewDue, else goalAssessment may be null. met requires cited successful outcomes against stored criteria. Set dependsOnAction=false if already met before this turn: this closes the goal even alongside another action. If completion depends on this tool succeeding, set dependsOnAction=true to await its result. Never cite proposed actions. For unmet/uncertain name missing evidence and seek it. Use update_intention to revise or abandon. Project notes concern only their objective. No existing goal: null assessment.";
+  const splitInput=fixedWorldPrompt?[
+    {role:"developer",content:[{type:"input_text",text:fixedWorldPrompt+
+      "\nDocuments use lowercase .txt paths, max 2,000 characters and 100 files. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",
+      prompt_cache_breakpoint:{mode:"explicit",ttl:"30m"}}]},
+    {role:"developer",content:"Choose one offered tool. Use availability.availableHere or travelIncluded. For travel_to_object, choose a currently listed availability.travelObjectIds value; if the list is empty do not use that action. A travelIncluded choice requires next=[] and queues that action after travel if still eligible. " +
+      (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
+      " Ask within two cardinal steps. " + messages[0].content.slice(compactSystem.length) +
+      (goalReviewEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
+    {role:"user",content:messages[1].content},
+  ]:null;
   const payload = reasoningModel
     ? {
         model,
-        input: messages.map(m=>m.content).join("\n\n"),
+        input: splitInput??messages.map(m=>m.content).join("\n\n"),
+        ...(splitInput?{prompt_cache_options:{mode:"explicit"}}:{}),
         reasoning: { effort: "low" },
         max_output_tokens: 2200,
         tools, tool_choice:"required", parallel_tool_calls:false,

@@ -216,3 +216,49 @@ test("pilot still rejects an invalid direct travel ID without moving",async t=>{
   assert.equal(offeredValueCount,targets.length);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='TRAVEL_OK'").get().n,0);
 });
+
+const fullPrompt=process.env.TRIAL_DRAFT
+  ? (await import("node:fs")).readFileSync(process.env.TRIAL_DRAFT,"utf8")
+  : "You are Nimo. The persistent garden is your home.";
+const liveTargets=req=>JSON.parse(req.input[2].content).availability.travelObjectIds;
+
+test("explicit boundary follows the full stable prefix across world and review changes",async t=>{
+  const {sqlite,env,requests}=setup(t,null);
+  env.EXPERIMENT_WORLD_PROMPT=fullPrompt;
+  await tick(env,true);
+  sqlite.exec(fuller);
+  await tick(env,true);
+  env.EXPERIMENT_GOAL_REVIEW="true";
+  sqlite.exec("DELETE FROM events WHERE action='THINK'");
+  await tick(env,true);
+  assert.equal(requests.length,3);
+  const [a,b,c]=requests;
+  assert.notDeepEqual(liveTargets(a),liveTargets(b));
+  assert.notEqual(a.input[2].content,b.input[2].content);
+  assert.notEqual(b.input[1].content,c.input[1].content);
+  for(const req of requests) {
+    assert.equal(JSON.stringify(req.tools),JSON.stringify(a.tools));
+    assert.deepEqual(req.input[0],a.input[0]);
+    assert.deepEqual(req.prompt_cache_options,{mode:"explicit"});
+    assert.deepEqual(req.input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
+    assert.match(req.input[1].content,/availability.travelObjectIds/);
+    assert.equal(req.input[2].role,"user");
+    assert.ok(req.input[0].content[0].text.startsWith(fullPrompt.trim()));
+  }
+});
+
+for(const [id,valid] of [["oracle_001",true],["not_a_landmark",false]]) {
+  test("fixed schema runtime travel validation checks "+id,async t=>{
+    const {sqlite,env,requests}=setup(t,{action:"travel_to_object",objectId:id});
+    env.EXPERIMENT_WORLD_PROMPT=fullPrompt;
+    assert.equal((await tick(env,true)).status,valid?"ok":"model_error");
+    assert.equal(liveTargets(requests[0]).includes(id),valid);
+    assert.deepEqual(travelVariant(requests[0]).properties.choice.anyOf[0].properties.objectId,{type:"string"});
+    assert.equal(Boolean(sqlite.prepare("SELECT 1 FROM events WHERE action='TRAVEL_OK'").get()),valid);
+    if(!valid){
+      const {metadata}=sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide'").get();
+      const {attemptedAction,problem,field}=JSON.parse(metadata);
+      assert.deepEqual({attemptedAction,problem,field},{attemptedAction:"travel_to_object",problem:"enum_mismatch",field:"objectId"});
+    }
+  });
+}
