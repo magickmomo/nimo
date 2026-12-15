@@ -15,6 +15,13 @@ export async function traced<T>(db:D1Database,kind:TraceKind,detail:string,run:(
   try {const output=await run();await finishTrace(db,id,"completed",describe(output));return output;}
   catch(e) {await finishTrace(db,id,"failed",e instanceof Error?e.message:String(e));throw e;}
 }
+// Public animation only needs a yes/no answer. A crashed request must expire.
+export async function decisionPending(db:D1Database){
+  const latest=await db.prepare(`SELECT kind='decide' AND status='running'
+    AND started_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 seconds') AS pending
+    FROM action_trace ORDER BY id DESC LIMIT 1`).first<{pending:number}>();
+  return latest?.pending===1;
+}
 export async function recentTrace(db:D1Database) {
   const result=await db.prepare(`SELECT id,started_at,finished_at,kind,status,detail,result,metadata
     FROM action_trace WHERE status='running' OR id IN

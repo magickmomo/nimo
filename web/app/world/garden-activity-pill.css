@@ -12,3 +12,6 @@
 .garden-highlight-card p{margin:0;font-size:12px;font-weight:650;line-height:1.25}
 .garden-highlight-card small{display:block;margin-top:2px;color:#c3d1c3;font-size:10px;line-height:1.2}
 .garden-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.nimo-activity-pill > span:nth-child(2){
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}

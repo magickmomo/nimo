@@ -1,5 +1,6 @@
 "use client";
 
+import {ambientScene,createAmbientMotion,type AmbientScene} from "./ambient-nimo";
 import {nimoHeading} from "./nimo-animation";
 
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
@@ -10,7 +11,7 @@ import {DISCOVERY_MARKER_ID,type DiscoveryMarker} from "../../../shared/world-mo
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {eligibleJourneyReplay,movementFrame,type TimelineJourney,type JourneyReplay,REST_POSE_MS} from "../../lib/movement-timeline";
-import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOracleInteractionArea, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
+import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOracleInteractionArea, isWalkable, type Point, type SceneryKind as ObjectKind } from "../../lib/world-map";
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
@@ -174,20 +175,52 @@ function SeatedCharacter({helmet=false,sleeping=false,thinking=false}:{helmet?:b
   </g>}
  </g>;
 }
-function Character({sleeping=false,oracleActive=false,walking=false,legSwing=0,bodyBob=0,helmet=false,thinking=false}: {helmet?:boolean;sleeping?:boolean;thinking?:boolean;oracleActive?:boolean;walking?:boolean;legSwing?:number;bodyBob?:number}) {
+function Character({ambient,sleeping=false,oracleActive=false,walking=false,legSwing=0,bodyBob=0,helmet=false,thinking=false}: {ambient?:AmbientScene;helmet?:boolean;sleeping?:boolean;thinking?:boolean;oracleActive?:boolean;walking?:boolean;legSwing?:number;bodyBob?:number}) {
+  const figure=useRef<SVGGElement>(null);
+  const motion=useRef(createAmbientMotion());
+  const scene=useRef(ambient);
+  useLayoutEffect(()=>{scene.current=ambient;},[ambient]);
+  const active=!!ambient;
+  useEffect(()=>{
+    const node=figure.current;
+    if(!node||!active){
+      motion.current(undefined,0,0);
+      return;
+    }
+    const body=node.querySelector<SVGGElement>(".nimo-idle-body")!;
+    const legs=node.querySelector<SVGGElement>(".nimo-walking-legs")!;
+    let frameId=0,last=-Infinity;
+    function draw(ms:number){
+      frameId=requestAnimationFrame(draw);
+      if(ms-last<50)return;
+      last=ms;
+      const pose=motion.current(scene.current,ms/1000,Math.PI/4);
+      node!.setAttribute("transform",`translate(${(pose.x-pose.z)*HW} ${(pose.x+pose.z)*HH})`);
+      const drop=pose.sit*7+pose.dip*4-Math.abs(pose.step)*6;
+      body.setAttribute("transform",`translate(${Math.sin(pose.yaw)*2} ${drop+pose.tilt*5}) rotate(${pose.lean*45} 0 -10)`);
+      legs.setAttribute("transform",`translate(0 3) scale(1 ${1-.55*pose.sit-.25*pose.dip}) skewX(${pose.step*35}) translate(0 -3)`);
+    }
+    frameId=requestAnimationFrame(draw);
+    return ()=>{
+      cancelAnimationFrame(frameId);
+      for(const part of [node,body,legs])part.removeAttribute("transform");
+    };
+  },[active]);
   return (
-    <g className={sleeping?"nimo-character-sleeping":walking?"nimo-character-walking":"nimo-character-awake"} style={walking?{transform:`translateY(${-bodyBob}px)`}:undefined}>
+    <g ref={figure} className={sleeping?"nimo-character-sleeping":walking?"nimo-character-walking":"nimo-character-awake"} style={walking?{transform:`translateY(${-bodyBob}px)`}:undefined}>
       {oracleActive && <g className="nimo-oracle-character-halo" aria-hidden="true">
         <ellipse cy="4" rx="24" ry="11" fill="#9de9d7" opacity=".24"/>
         <ellipse cy="4" rx="21" ry="9" fill="none" stroke="#a7fff0" strokeWidth="2"/>
       </g>}
       <ellipse cy="6" rx="16" ry="6" fill="#273f36" opacity=".36"/>
       <g className="nimo-walking-legs"><path className="nimo-walking-leg-left" style={{transform:`rotate(${legSwing}deg)`,transformOrigin:"-9px -10px"}} d="M-9 -10 L-11 2" stroke="#5b4e70" strokeWidth="5" strokeLinecap="round"/><path className="nimo-walking-leg-right" style={{transform:`rotate(${-legSwing}deg)`,transformOrigin:"9px -10px"}} d="M9 -10 L11 2" stroke="#5b4e70" strokeWidth="5" strokeLinecap="round"/></g>
+      <g className="nimo-idle-body">
       <rect x="-13" y="-37" width="26" height="32" rx="10" fill="#f5e8c7" stroke="#534762" strokeWidth="3"/>
       <rect x="-10" y="-31" width="20" height="14" rx="5" fill="#38354e"/>
       {sleeping ? <g className="nimo-sleep-face"><path d="M-7 -24 Q-4 -21 -1 -24 M2 -24 Q5 -21 8 -24" stroke="#f6e5a6" strokeWidth="2" fill="none" strokeLinecap="round"/><text x="16" y="-37" fill="#e7ede4" fontSize="11" className="nimo-sleep-z">z</text></g> : <g className="nimo-awake-eyes"><circle cx="-4" cy="-24" r="2" fill="#f6e5a6"/><circle cx="5" cy="-24" r="2" fill="#f6e5a6"/></g>}
       {helmet&&<HelmetSprite/>}
       {!sleeping&&!walking&&thinking&&<ThoughtMark/>}
+      </g>
       <path d="M-6 -5 L-6 3 M6 -5 L6 3" stroke="#534762" strokeWidth="4" strokeLinecap="round"/>
     </g>
   );
@@ -198,7 +231,8 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ ambientTick,considering=false,position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+  ambientTick?:number;considering?:boolean;
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
@@ -331,6 +365,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   ]).map(f=>({...f,kind:"wildflowers" as const})),[flowers]);
   // Trust the Worker’s plot positions during staggered web/Worker deploys.
   const mapObjects=useMemo(()=>plots.length ? objects.filter(o=>o.kind!=="plot").concat(plots.map(({id,x,y})=>({id,x,y,kind:"plot" as const}))) : objects,[plots]);
+  const ambient=ambientTick!==undefined&&!moving&&!seated&&!sleeping&&!reducedMotion&&
+    !inventoryOpen&&!showGrid&&journey?.status!=="paused"&&journey?.status!=="travelling"&&
+    position&&isWalkable(position)&&current.x===position.x&&current.y===position.y
+      ?ambientScene(position,ambientTick,considering,mapObjects,flowers??[],!!galleryWall):undefined;
   const miniX=Math.round(seated&&nook?nook.x:current.x),miniY=Math.round(seated&&nook?nook.y:current.y);
   const miniPosition=useMemo(()=>({x:miniX,y:miniY}),[miniX,miniY]);
   const sprites = [...mapObjects, ...flowerSprites,
@@ -428,6 +466,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
+            data-three-ambient={three.active&&sprite.kind==="nimo"&&ambient?JSON.stringify(ambient):undefined}
             data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":thinking?"think":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
@@ -456,7 +495,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             onPointerLeave={objectTrigger?stopPress:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
-            {sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
+            {sprite.kind === "nimo" ? <Character ambient={!three.active||three.status==="fallback"?ambient:undefined} helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               <g data-map-hover-art="" id={`garden-art-${hoverId}-${sprite.id}`}>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
                 <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>

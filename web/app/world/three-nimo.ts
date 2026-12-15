@@ -6,6 +6,7 @@ import {makeNimoSleep} from "./three-nimo-sleep";
 import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
+import {createAmbientMotion,type AmbientScene} from "./ambient-nimo";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
 const ASSET="/models/world-005/nimo.glb?v=felt-capsule-preview";
@@ -78,12 +79,21 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
 
   let stride=0,bob=0,lastHeading=FRONT;
 
+  const motion=createAmbientMotion();
+  let ambient:AmbientScene|undefined;
+  let baseX=0,baseZ=0;
   const pose=(time:number,still:boolean)=>{
+    const idle=motion(still||walking||seated||sleeping?undefined:ambient,time,lastHeading);
+    object.position.x=baseX+idle.x;
+    object.position.z=baseZ+idle.z;
+    pivot.rotation.y=seated?BENCH_ROTATION:lastHeading+idle.yaw;
+    shell.rotation.x=idle.tilt;
+    shell.rotation.z=idle.lean;
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
-    const swing=still||sleeping?0:stride;
-    const crouch=sleeping ? .70 : 1;
+    const swing=still||sleeping?0:stride+idle.step;
+    const crouch=sleeping ? .70 : 1-.23*idle.dip;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=shellRestY-(seated ? .26 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
+    shell.position.y=shellRestY-(seated ? .26 : sleeping ? .142 : 0)+(still||sleeping?0:bob)+breath*.009-.11*idle.dip-.26*idle.sit+Math.abs(idle.step)*.075;
     for(const {node,restY,direction,seat} of legs){
       if(seated){
         node.rotation.x=seat.pitch;
@@ -92,15 +102,17 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
         continue;
       }
       const step=swing*direction;
-      node.rotation.x=step;
-      node.scale.y=crouch;
-      node.position.y=restY*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
+      node.rotation.x=step+idle.sit*seat.pitch;
+      node.scale.y=crouch+(seat.length-crouch)*idle.sit;
+      node.position.y=restY*crouch+(seat.hipHeight-restY)*idle.sit+Math.abs(step)*.13+Math.max(0,step)*.12;
     }
     sleep.pose(time,still);
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false,scene?:AmbientScene){
+      ambient=scene;
+      baseX=x; baseZ=z;
       walking=mode==="walk";
       seated=mode==="bench-rest"||mode==="bench-sleep";
       sleeping=mode==="sleep"||mode==="bench-sleep";
