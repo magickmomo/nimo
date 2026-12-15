@@ -1,0 +1,55 @@
+name: Independent auditor trial
+on:
+  push:
+    branches: [experiment/auditor-trial-283]
+permissions:
+  contents: read
+concurrency: nimo-auditor-283
+jobs:
+  trial:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: world-004
+    defaults:
+      run:
+        working-directory: world-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node --test tests/production-replay.test.mjs
+      - name: One approved read-only production export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          date -u +%FT%TZ > "$RUNNER_TEMP/at"
+          test -s "$RUNNER_TEMP/world.sql"
+      - name: Four independent processes capped at 5p each including review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          pids=()
+          for arm in control embedded auditor feedback; do
+            node scripts/run-auditor.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/at")" --arm "$arm" --decisions 50 --public-key scripts/trial-public.pem --trace "$RUNNER_TEMP/$arm.sealed" --paid-cap-pence 5 &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          exit "$status"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/at" "$RUNNER_TEMP/export.log"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealed-audit
+          path: ${{ runner.temp }}/*.sealed
+          retention-days: 7
