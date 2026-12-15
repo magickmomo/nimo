@@ -324,9 +324,10 @@ export async function executeAction(env: Env, {
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "update_project") {
         if(!menu.projectIds.includes(call.projectId))throw Error("Project not editable");
-        toolOutcome=await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status);
-        await recordToolEvent(env.DB,"tool",toolOutcome,"PROJECT_UPDATED");
-        noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
+        const update=await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status);
+        toolOutcome=update.text;
+        await recordToolEvent(env.DB,"tool",toolOutcome,update.action);
+        if(update.action==="PROJECT_UPDATED")noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "buy_item") {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
         const itemId=call.itemId;
