@@ -35,7 +35,11 @@ import type {DocumentRow} from "../workspace/documents";
 import type {environmentMemory} from "../world/environment-memory";
 import type {WorldState} from "../world/read-world";
 
+import {readPinnedWorldPrompt} from "./world-prompt-pilot";
+
 type DecisionEnv = BudgetEnv & {
+  ARCHIVES?: R2Bucket;
+  WORLD_PROMPT_CACHE_PILOT?: string;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   EXPERIMENT_ACCESS?: string;
@@ -223,12 +227,20 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
   const goalReviewEnabled=Boolean(experimentalGoalReview&&pilot);
+  const fixedWorldPrompt=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&
+    model==="gpt-6-luna"&&env.WORLD_PROMPT_CACHE_PILOT==="true"?await readPinnedWorldPrompt(env.ARCHIVES):undefined;
+  const stableMode=Boolean(pilot||fixedWorldPrompt);
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const workingContext={
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
         ?{action:priorGoalReview.completionReceipt.action,outcome:priorGoalReview.completionReceipt.outcome,eventId:priorGoalReview.completionReceipt.eventId}:null}}:{}),
-    ...(pilot?{availability:pilot.availability}:{}),
+    ...(stableMode?{availability:fixedWorldPrompt?{
+      ...(pilot?pilot.availability:{availableHere:menu.tools,travelIncluded:{},missing:[],
+        ...(menu.saleQuote?{sale:menu.saleQuote}:{})}),
+      travelObjectIds:menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[],
+      localTargets:offeredActions.filter(action=>Object.keys(action).length>1),
+    }:pilot&&pilot.availability}:{}),
     retrieved,
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
@@ -250,13 +262,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100)},
-    perception:{position:perception.position,visibleObjects:pilot
+    perception:{position:perception.position,visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects,
       ...(perception.wildflowers?.length?{wildflowers:perception.wildflowers}:{}),
       directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:pilot?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,...(!goalReviewEnabled||status==="active"?{next_step}:{})})):projects,
+    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,...(!goalReviewEnabled||status==="active"?{next_step}:{})})):projects,
     creatorRequests:creatorRequests.slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
@@ -274,8 +286,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,x:p.x+1,y:p.y+1,stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
-    availableActions:pilot?undefined:compact?menu.tools:offeredActions,
-    capabilityCatalogue:pilot?undefined:capabilityCatalogue.filter(c=>
+    availableActions:stableMode?undefined:compact?menu.tools:offeredActions,
+    capabilityCatalogue:stableMode?undefined:capabilityCatalogue.filter(c=>
       (!c.availableNow||c.action==="sell_item")&&
       (!compact||!sketchFeedback||c.action==="sell_item"||c.action.includes("sketch")||c.action.includes("artwork"))
     ).map(c=>compact?[c.action,c.requirements[0]]:{action:c.action,requirements:c.requirements.slice(0,1)}),
@@ -303,7 +315,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       nextStep:{type:["string","null"],description:"Concrete next step, required to save a project. Otherwise optional."},
     }: {})}:{text:textField}),intentDisposition:disposition}))];
   let tools=integrated?[integratedQueueTool(nativeChoices)]:nativeChoices;
-  if(pilot){
+  if(stableMode){
     const stableMental=[
       mental("update_intention",{...intentionFields(null,new Set(),true),
         operation:{type:"string",enum:["set","revise","abandon","complete"]},goal:{type:["string","null"]}}),
@@ -312,16 +324,27 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    tools=[stableQueueTool(menu,stableMental)];
+    tools=[stableQueueTool(menu,stableMental,Boolean(fixedWorldPrompt))];
 
   }
-  if(goalReviewEnabled)Object.assign(tools[0].parameters.properties,goalReviewFields);
-  if(goalReviewEnabled)tools[0].parameters.required.push("doneWhen","goalAssessment");
+  if(goalReviewEnabled||fixedWorldPrompt)Object.assign(tools[0].parameters.properties,goalReviewFields);
+  if(goalReviewEnabled||fixedWorldPrompt)tools[0].parameters.required.push("doneWhen","goalAssessment");
   if(goalReviewEnabled)messages[0].content+="\nSet finite doneWhen for new goals or missing criteria, else null. Assess the existing goal when reviewDue, else goalAssessment may be null. met requires cited successful outcomes against stored criteria. Set dependsOnAction=false if already met before this turn: this closes the goal even alongside another action. If completion depends on this tool succeeding, set dependsOnAction=true to await its result. Never cite proposed actions. For unmet/uncertain name missing evidence and seek it. Use update_intention to revise or abandon. Project notes concern only their objective. No existing goal: null assessment.";
+  const splitInput=fixedWorldPrompt?[
+    {role:"developer",content:[{type:"input_text",text:fixedWorldPrompt+
+      "\nDocuments use lowercase .txt paths, max 2,000 characters and 100 files. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",
+      prompt_cache_breakpoint:{mode:"explicit",ttl:"30m"}}]},
+    {role:"developer",content:"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. " +
+      (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
+      " Ask within two cardinal steps. " + messages[0].content.slice(compactSystem.length) +
+      (goalReviewEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
+    {role:"user",content:messages[1].content},
+  ]:null;
   const payload = reasoningModel
     ? {
         model,
-        input: messages.map(m=>m.content).join("\n\n"),
+        input: splitInput??messages.map(m=>m.content).join("\n\n"),
+        ...(splitInput?{prompt_cache_options:{mode:"explicit"}}:{}),
         reasoning: { effort: "low" },
         max_output_tokens: 2200,
         tools, tool_choice:"required", parallel_tool_calls:false,
@@ -380,7 +403,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(integrated&&calls[0].name!==queueDecisionName)
     throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
-  const integratedSelection=integrated?unpackQueueDecision(pilot?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices):null;
+  const integratedSelection=integrated?unpackQueueDecision(stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;
@@ -438,7 +461,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const proposedAction = typeof parsed==="object"&&parsed!==null ? (parsed as {action?:unknown}).action : undefined;
   if(!reasoningModel&&typeof proposedAction==="string"&&proposedAction.trim().toUpperCase()==="OBSERVE")
     throw new DecisionFailure("observe_unavailable","Choose an offered action");
-  const terminalPrivate=!!pilot||menu.tools.includes(TERMINAL_ACTION);
+  const terminalPrivate=stableMode||menu.tools.includes(TERMINAL_ACTION);
   const invalid = (reason: string): never => {
     throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };

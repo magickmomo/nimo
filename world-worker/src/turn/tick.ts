@@ -308,6 +308,7 @@ export async function tick(env: Env, experiment = false) {
       ?dueSocialDraftInvitation(now,state.lastSocialInvitationDay):undefined;
     let sentRequest:unknown=null;
     let dispatchedModel=env.OPENAI_MODEL || "gpt-6-luna";
+    let cachedWorldPrompt=false;
     let requestCapturedAt=now.toISOString();
     // One R2 write per model attempt, including malformed/failed responses.
     // The existing action_trace UPDATE retains its original D1 write count.
@@ -332,14 +333,17 @@ export async function tick(env: Env, experiment = false) {
       },{
         onUsage:value=>{usage=value;},
         onRequest:value=>{sentRequest=value;requestCapturedAt=new Date().toISOString();
-          if(value&&typeof value==="object"&&"model" in value&&typeof value.model==="string")dispatchedModel=value.model;},
+          if(value&&typeof value==="object"){
+            if("model" in value&&typeof value.model==="string")dispatchedModel=value.model;
+            cachedWorldPrompt="prompt_cache_options" in value;
+          }},
       });
     }catch(error) {
       // Only an actual model/validation failure belongs in this handler.
       // A later trace-persistence error must never overwrite a selected R2
       // decision with a spurious model failure.
       if(error instanceof BudgetBlocked){
-        await finishTrace(env.DB,modelTrace,"failed",error.message);
+        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:"full-v2",reasonCode:"budget_blocked"}:undefined);
         const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
         const goToBench=!experiment&&error.status==="exhausted";
         const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status,
@@ -362,7 +366,7 @@ export async function tick(env: Env, experiment = false) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
@@ -382,7 +386,7 @@ export async function tick(env: Env, experiment = false) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
