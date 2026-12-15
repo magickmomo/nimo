@@ -1,4 +1,4 @@
-name: Nimo 50 decisions from the stopping point
+name: Nimo stopping point 50-decision replay
 on:
   push:
     branches: [experiment/stop-point-50-20261215]
