@@ -256,7 +256,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:pilot?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,next_step})):projects,
+    projects:pilot?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,...(!goalReviewEnabled||status==="active"?{next_step}:{})})):projects,
     creatorRequests:creatorRequests.slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
@@ -317,7 +317,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(goalReviewEnabled)Object.assign(tools[0].parameters.properties,goalReviewFields);
   if(goalReviewEnabled)tools[0].parameters.required.push("doneWhen","goalAssessment");
-  if(goalReviewEnabled)messages[0].content+="\nSet doneWhen for a new goal, or an active goal without criteria. Otherwise use null. Prefer a finite result. When goalCompletion.reviewDue is set, give goalAssessment for the existing goal: met (cite verified outcomes), unmet, or uncertain. If unmet/uncertain, name the missing evidence and choose a step that can obtain it rather than repeat a step that cannot. If met against already-stored criteria, close using update_intention, citing verified outcomes that meet the criteria, not unrelated receipts. Do not count an action you are about to take as evidence; a failed or pending receipt is not completion. Use update_intention to revise or abandon an unfinished aim. The assessment accompanies the normal choice; it is not another action. For a new goal with no old goal, goalAssessment is null.";
+  if(goalReviewEnabled)messages[0].content+="\nSet finite doneWhen for new goals or missing criteria, else null. Assess the existing goal when reviewDue, else goalAssessment may be null. met requires cited successful outcomes against stored criteria. Set dependsOnAction=false if already met before this turn: this closes the goal even alongside another action. If completion depends on this tool succeeding, set dependsOnAction=true to await its result. Never cite proposed actions. For unmet/uncertain name missing evidence and seek it. Use update_intention to revise or abandon. Project notes concern only their objective. No existing goal: null assessment.";
   const payload = reasoningModel
     ? {
         model,
@@ -454,6 +454,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     const assessment=resolution?.review;
     if(resolution){
       decision.goal=resolution.goal;
+      if(assessment?.assessment?.status==="met"&&decision.goal===null){
+        intentionUpdate={operation:"complete",goal:null,reason:intentionUpdate?.operation==="complete"?intentionUpdate.reason:"Stored criteria met by recorded outcomes.",
+          evidenceEventIds:assessment.assessment.evidenceIds};
+      }
       if(!resolution.keepUpdate){
         intentionUpdate=undefined;
         reflectionCommitment=undefined;
@@ -465,7 +469,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     }
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
-      goal:assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep"};
+      goal:assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep",...(intentionUpdate?{intentionUpdate}:{})};
     return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {

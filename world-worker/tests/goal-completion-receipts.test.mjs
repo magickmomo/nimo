@@ -55,7 +55,7 @@ test("a final action cannot close the goal until its committed outcome is cited"
   assert.equal(pending.goal,finalGoal);
   assert.equal(pending.review.deferCompletion,true);
   const failed=completionReceiptAfter(undefined,true,"hang_artwork",true,99,[42]);
-  assert.deepEqual(failed,{action:"hang_artwork",outcome:"failed",eventId:null,basisEvidenceIds:[42]});
+  assert.deepEqual(failed,{action:"hang_artwork",outcome:"failed",eventId:null,requiresOutcome:true,basisEvidenceIds:[42]});
   const unchanged=completionReceiptAfter(failed,false,"travel_to",false,43);
   assert.equal(unchanged,failed);
   assert.equal(resolveGoalReview(args,finalGoal,null,"review_committed_action",{...state,completionReceipt:failed},ids,"complete").goal,finalGoal);
@@ -96,7 +96,7 @@ for(const failed of [false,true])test("tick keeps the goal open until a "+(faile
       now={action:"update_intention",operation:"complete",goal:null,reason:"Assess the latest committed outcome.",evidenceEventIds:evidenceIds};
     }
     return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
-      now,next:[],doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds},
+      now,next:[],doneWhen:null,goalAssessment:{status:"met",dependsOnAction:turns===1,nextEvidence:null,evidenceIds},
     })}]});
   });
   const {tick}=await loadWorldWorker();
@@ -161,4 +161,70 @@ test("tick closes the completed food goal without citing a later project pause",
   const world=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
   assert.equal(world.currentGoal,null);
   assert.deepEqual(world.intentionProgress.lastTransition.evidenceEventIds,[18431]);
+});
+
+for(const travel of [false,true])test("a verified meal closes its goal alongside "+(travel?"inserted travel":"a paused project edit"),async t=>{
+  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+  const goal="Find a reliable food source to address declining fullness";
+  sqlite.exec(`UPDATE world_position SET x=4,y=4; UPDATE vending_state SET coins=20; INSERT INTO nimo_projects(id,title,objective,next_step,status) VALUES
+    (2,'Mystery box','Wait for clarification','Amber fruit restored fullness','paused');
+    INSERT INTO events(id,kind,action,content) VALUES
+    (18450,'tool','PICK_OK','Picked amber fruit.'),
+    (18451,'tool','EAT_OK','Ate amber fruit. Fullness 84.23% → 100%.'),
+    (18453,'tool','PROJECT_UPDATED','Updated project #2 to paused');`);
+  const evidenceIds=[18450,18451];
+  const attempts=evidenceIds.map((eventId,i)=>({tick:9+i,action:i?"eat_fruit":"pick_fruit",status:"observed",eventId,intentionSince:8}));
+  const review={criteria:"Collect fruit and confirm it is edible.",reviewedAt:8,
+    lastAssessment:{status:"unmet",nextEvidence:"Pick fruit.",evidenceIds:[]},
+    completionReceipt:{action:"update_project",outcome:"verified",eventId:18453,basisEvidenceIds:evidenceIds}};
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.tickCount',11,'$.intentionProgress',json(?),'$.experimentGoalReview',json(?))")
+    .run(goal,JSON.stringify({since:8,lastTransition:null,attempts}),JSON.stringify(review));
+  const env={DB,OPENAI_MODEL:"gpt-6-luna",OPENAI_API_KEY:"offline",EXPERIMENT_GOAL_REVIEW:"true",STABLE_TRAVEL_PILOT:"true",ACTION_SEQUENCES:"true",
+    INTEGRATED_ACTION_QUEUE:"true",FAST_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",COMPACT_CONTEXT:"true"};
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    const c=JSON.parse(JSON.parse(init.body).input.split("\n\n")[1]);
+    assert.equal(c.projects[0].next_step,undefined);
+    assert.ok(evidenceIds.every(id=>c.citableEvidence.intention.includes(id)));
+    return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
+      now:{choice:travel?{action:"ask_oracle",question:"Why do leaves change colour?"}:{action:"update_project",projectId:2,nextStep:"Wait for clarification",progressNote:"Still waiting",status:"paused"},goal:null,intentDisposition:"keep"},
+      next:[],doneWhen:null,goalAssessment:{status:"met",dependsOnAction:false,nextEvidence:null,evidenceIds},
+    })}]});
+  });
+  const {tick}=await loadWorldWorker();
+  assert.equal((await tick(env,true)).status,"ok");
+  const world=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  assert.equal(world.currentGoal,null);
+  assert.equal(world.experimentGoalReview,null);
+  assert.equal(world.intentionProgress.lastTransition.operation,"complete");
+  assert.deepEqual(world.intentionProgress.lastTransition.evidenceEventIds,evidenceIds);
+  if(travel){
+    assert.equal(world.actionSequence.remaining[0].name,"ask_oracle");
+    return;
+  }
+  assert.equal(world.intentionProgress.attempts.at(-1).status,"unverified");
+  assert.equal(sqlite.prepare("SELECT action FROM events ORDER BY id DESC LIMIT 1").get().action,"PROJECT_NOTES_EDITED");
+});
+
+test("repeating identical project notes preserves the timestamp, real transitions still count",async t=>{
+  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+  const {updateProject}=await importTypeScript(new URL("../src/projects.ts",import.meta.url));
+  sqlite.exec("INSERT INTO nimo_projects(id,title,objective,next_step,progress_note,status,updated_at) VALUES(2,'Test','Research','Wait','Pending','paused','original')");
+  assert.equal((await updateProject(DB,2," Wait ","Pending","paused")).action,"PROJECT_UNCHANGED");
+  assert.equal(sqlite.prepare("SELECT updated_at FROM nimo_projects").get().updated_at,"original");
+  assert.equal((await updateProject(DB,2,"Read","Ready","active")).action,"PROJECT_UPDATED");
+  assert.equal(sqlite.prepare("SELECT status FROM nimo_projects").get().status,"active");
+});
+
+test("a second tool cannot turn stale, failed or invented evidence into completion",()=>{
+  const resolve=(id,receipt)=>resolveGoalReview({doneWhen:null,goalAssessment:{
+    status:"met",dependsOnAction:false,nextEvidence:null,evidenceIds:[id]}},goal,goal,
+    "review_committed_action",{...state,completionReceipt:receipt},new Set([42,43,44]),
+    undefined,"travel_to_object",new Set([42,44]));
+  const pending=completionReceiptAfter(undefined,true,"hang_artwork",false,null,[42]);
+  const failed=completionReceiptAfter(pending,false,"hang_artwork",true,null);
+  const verified=completionReceiptAfter(failed,false,"hang_artwork",false,44);
+  for(const receipt of [pending,failed,verified]){
+    for(const id of [42,43,999])assert.equal(resolve(id,receipt).goal,goal);
+  }
+  assert.equal(resolve(44,verified).goal,null);
 });

@@ -391,7 +391,8 @@ export async function tick(env: Env, experiment = false) {
       carrySequence={...beginActionSequence([d.toolCall],now.getTime(),false),integrated:true,
         travelIntent:d.intentDisposition==="complete"?"complete":"keep"};
       const abandon=d.intentDisposition==="abandon";
-      d=actionDecision({name:"travel_to_object",objectId:insertedDestination},d.goal);
+      d={...actionDecision({name:"travel_to_object",objectId:insertedDestination},d.goal),
+        goalReview:d.goalReview,intentionUpdate:d.intentionUpdate};
       if(abandon)d.intentDisposition="abandon";
     }else if(d.sequenceTail?.length)carrySequence={
       ...beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed)),

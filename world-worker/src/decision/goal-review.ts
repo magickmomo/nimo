@@ -1,8 +1,8 @@
 import type {IntentionProgress} from "../intention-progress";
 import {DecisionFailure} from "./decision-failure";
 
-export type GoalAssessment={status:"met"|"unmet"|"uncertain";nextEvidence:string|null;evidenceIds:number[]};
-export type CompletionReceipt={action:string;outcome:"verified"|"failed"|"pending";eventId:number|null;basisEvidenceIds?:number[]};
+export type GoalAssessment={dependsOnAction?:boolean;status:"met"|"unmet"|"uncertain";nextEvidence:string|null;evidenceIds:number[]};
+export type CompletionReceipt={action:string;outcome:"verified"|"failed"|"pending";eventId:number|null;basisEvidenceIds?:number[];requiresOutcome?:boolean};
 export type GoalReviewState={criteria:string|null;reviewedAt:number;lastAssessment:GoalAssessment|null;completionReceipt?:CompletionReceipt};
 export type GoalReviewReply={criteria:string|null;assessment:GoalAssessment|null;deferCompletion?:boolean;completionBasisIds?:number[];dropped?:"invalid_review"|"completion_unconfirmed"|"implicit_goal_change"};
 
@@ -11,6 +11,7 @@ export const goalReviewFields={
   doneWhen:{type:["string","null"]},
   goalAssessment:{anyOf:[{type:"null"},obj({
     status:{type:"string",enum:["met","unmet","uncertain"]},
+    dependsOnAction:{type:"boolean"},
     nextEvidence:{type:["string","null"]},
     evidenceIds:{type:"array",items:{type:"integer"},maxItems:3},
   })]},
@@ -38,6 +39,7 @@ export function validateGoalReview(args:Record<string,unknown>,before:string|nul
   if(a===null){if(trigger)invalid();return {criteria,assessment:null};}
   if(!before||!a||!["met","unmet","uncertain"].includes(a.status)||!Array.isArray(a.evidenceIds)||a.evidenceIds.length>3||
     new Set(a.evidenceIds).size!==a.evidenceIds.length||!a.evidenceIds.every(id=>verified.has(id)))invalid();
+  if(a.dependsOnAction!==undefined&&typeof a.dependsOnAction!=="boolean")invalid();
   if(a.status==="met"&&(a.evidenceIds.length===0||a.nextEvidence!==null))invalid();
   if(a.status!=="met"&&!text(a.nextEvidence))invalid();
   return {criteria,assessment:a};
@@ -55,17 +57,24 @@ export function resolveGoalReview(args:Record<string,unknown>,before:string|null
       const criteria=before===after?review.criteria:null;
       return {goal:before,review:{criteria,assessment:null,dropped:"completion_unconfirmed"} satisfies GoalReviewReply,keepUpdate:false};
     }
-    if(met&&toolName){
+    // Old saved receipts inferred dependency from tool presence alone. Only a
+    // fresh, explicit judgement can separate a completed aim from the next act.
+    const dependency=review.assessment?.dependsOnAction;
+    if((met&&(dependency===true||dependency===undefined&&toolName))||
+      (!met&&dependency&&toolName&&before===after&&existing?.criteria)){
+      if(!toolName)return {goal:before,review:{criteria:null,assessment:null,dropped:"completion_unconfirmed"} satisfies GoalReviewReply,keepUpdate:false};
       return {goal:before,review:{criteria:null,assessment:null,deferCompletion:true,completionBasisIds:review.assessment!.evidenceIds} satisfies GoalReviewReply,keepUpdate:false};
     }
     if(met&&existing?.completionReceipt){
       const receipt=existing.completionReceipt;
       const ids=review.assessment!.evidenceIds;
-      // A receipt confirms the proposed final action, not every path to the goal.
-      // Switching to other committed evidence requires an explicit closure and
-      // evidence beyond what was already cited before that action ran.
-      const independent=operation==="complete"&&ids.some(id=>!receipt.basisEvidenceIds?.includes(id));
-      if(receipt.outcome!=="verified"||receipt.eventId===null||(!ids.includes(receipt.eventId)&&!independent))
+      // Old versions attached unrelated actions even when all the evidence
+      // was already present. Only override a successful legacy receipt.
+      const verifiedReceipt=receipt.outcome==="verified"&&receipt.eventId!==null;
+      const legacyOverride=dependency===false&&!receipt.requiresOutcome;
+      const independent=(operation==="complete"||dependency===false)&&ids.some(id=>
+        !receipt.basisEvidenceIds?.includes(id)&&(!receipt.requiresOutcome||id>(receipt.eventId??Infinity)));
+      if(!verifiedReceipt||(!legacyOverride&&!ids.includes(receipt.eventId!)&&!independent))
         return {goal:before,review:{criteria:null,assessment:null,dropped:"completion_unconfirmed"} satisfies GoalReviewReply,keepUpdate:false};
     }
     if(before&&before!==after&&!met&&operation!=="revise"&&operation!=="abandon"){
@@ -84,7 +93,7 @@ export function completionReceiptAfter(previous:CompletionReceipt|undefined,requ
   failed:boolean,verifiedEventId:number|null,basisEvidenceIds?:number[]):CompletionReceipt|undefined {
   if(!action||(!requested&&(!previous||previous.outcome==="verified"||previous.action!==action)))return previous;
   return {action,outcome:failed?"failed":verifiedEventId!==null?"verified":"pending",
-    eventId:failed?null:verifiedEventId,...((requested?basisEvidenceIds:previous?.basisEvidenceIds)!==undefined?
+    eventId:failed?null:verifiedEventId,...(requested||previous?.requiresOutcome?{requiresOutcome:true}:{}),...((requested?basisEvidenceIds:previous?.basisEvidenceIds)!==undefined?
       {basisEvidenceIds:requested?basisEvidenceIds:previous?.basisEvidenceIds}:{})};
 }
 
