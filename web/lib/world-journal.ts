@@ -13,6 +13,8 @@ export type JournalEntry = {
 // narration. The API returns newest-first, so the display receives ACT before
 // its corresponding tool event. Pair only consecutive IDs from the same tick;
 // never infer success from what Nimo said he intended to do.
+const failed=(action:string|null|undefined)=>action==="ERROR"||Boolean(action?.endsWith("_ERROR"));
+
 export function groupJournalEvents(events: readonly WorldEvent[]): JournalEntry[] {
   const result: JournalEntry[] = [];
   for (let index = 0; index < events.length; index++) {
@@ -50,7 +52,7 @@ export function groupJournalEvents(events: readonly WorldEvent[]): JournalEntry[
         created_at: entry.created_at,
         label: movement ? `MOVE ${movement.direction.toUpperCase()}` :
           next.action === "INSPECT_OK" ? "INSPECT" :
-          next.action === "WRITE_OK" ? "WRITE" : (next.action ?? "ACT"),
+          next.action === "WRITE_OK" ? "WRITE" : failed(next.action) ? "Action failed" : (next.action ?? "ACT"),
         narration: entry.content,
         outcome: next.content,
         movement,
@@ -63,7 +65,7 @@ export function groupJournalEvents(events: readonly WorldEvent[]): JournalEntry[
       id: entry.id,
       created_at: entry.created_at,
       label: entry.displayLabel === "Goal updated" || entry.action === "INTENTION_UPDATE" ? "Goal updated" :
-        entry.action?.startsWith("REPLY_TO:") ? "REPLY" : (entry.action || entry.kind),
+        entry.action?.startsWith("REPLY_TO:") ? "REPLY" : failed(entry.action) ? "Action failed" : (entry.action || entry.kind),
       narration: entry.kind === "thought" ? entry.content : null,
       outcome: entry.kind === "thought" ? null : entry.content,
       movement: null,
