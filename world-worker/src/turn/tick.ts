@@ -35,7 +35,7 @@ import { startTrace, finishTrace } from "../action-trace";
 import { saveDecisionInputAudit, type DecisionInputAudit } from "../decision-input-audit";
 import { advanceJourney, recordSight } from "../journeys";
 import { destination, objectAt, modelPerception, displayPoint, WORLD_SIZE } from "../../../shared/world-model/world-map";
-import { events, INTENTION_RATIONALE } from "../journal/events";
+import { events, INTENTION_RATIONALE, journalDecisionFailure } from "../journal/events";
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
 import { decisionEnvironmentMemory } from "../world/environment-memory";
@@ -364,7 +364,7 @@ export async function tick(env: Env, experiment = false) {
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
-      await log(env.DB, "system", `Decision failed: ${message}`, "ERROR");
+      await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
       await releaseDecisionSlot();
       return { status: "model_error" };
     }

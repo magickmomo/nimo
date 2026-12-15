@@ -57,3 +57,18 @@ test("activity log shows a dated journal note without repeating the full entry",
   assert.equal(entries[0].content,"Full entry text.");
   assert.match(read("../app/world/world-journal-panel.tsx"),/groupJournalEvents\(visibleLog\)/);
 });
+
+test("activity log labels failed actions without losing the verified outcome",async()=>{
+  const {outputText}=ts.transpileModule(read("../lib/world-journal.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext}});
+  const {groupJournalEvents}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const created_at="2026-12-15T06:24:13Z";
+  const failed=[
+    {id:3,created_at,kind:"system",action:"ERROR",content:"Nimo tried to travel, but that destination wasn’t available."},
+    {id:2,created_at,kind:"thought",action:"ACT",content:"Trying to harvest."},
+    {id:1,created_at,kind:"tool",action:"WRITE_ERROR",content:"Bag already full. Free a slot to harvest."},
+  ];
+  const entries=groupJournalEvents(failed);
+  assert.equal(entries.length,2);
+  assert.deepEqual(entries.map(e=>e.label),["Action failed","Action failed"]);
+  assert.deepEqual(entries.map(e=>e.outcome),[failed[0].content,failed[2].content]);
+});
