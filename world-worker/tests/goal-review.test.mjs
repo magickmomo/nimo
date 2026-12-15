@@ -1,119 +1,60 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import {build} from "esbuild";
-const {outputFiles}=await build({entryPoints:[new URL("../src/decision/goal-review.ts",import.meta.url).pathname],bundle:true,write:false,platform:"node",format:"esm"});
-const {goalReviewTrigger,validateGoalReview,resolveGoalReview}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
-const state={criteria:"Record a verified contrast.",reviewedAt:10,lastAssessment:null};
-const goal="Find a compelling view";
-const attempt={tick:11,intentionSince:6,action:"inspect",status:"observed",eventId:42,effect:{kind:"inspection",comparison:"changed"}};
-const progress={since:6,attempts:[attempt]};
-test("goal assessment starts on evidence or stalled turns, not every action",()=>{
-  assert.equal(goalReviewTrigger(goal,state,{...progress,attempts:[]},11),null);
-  assert.equal(goalReviewTrigger(goal,state,progress,11),"new_verified_outcome");
-  assert.equal(goalReviewTrigger(goal,state,{...progress,attempts:[]},13),"three_attempts_since_review");
-  assert.equal(goalReviewTrigger(goal,undefined,progress,11),"define_criteria");
-  assert.equal(goalReviewTrigger(null,undefined,progress,11),null);
+import ts from "typescript";
+const src=readFileSync(new URL("../src/goal-review.ts",import.meta.url),"utf8");
+const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {consecutivePassiveDecisions,goalReviewContext}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const world=["turn/tick","decision/decide"].map(file=>readFileSync(new URL("../src/"+file+".ts",import.meta.url),"utf8")).join("\n");
+test("passive streak counts genuine consecutive autonomous decisions, not system noise",()=>{
+ const events=[
+  {kind:"system",action:"ERROR"},
+  {kind:"thought",action:"THINK"},
+  {kind:"thought",action:"THINK"},
+  {kind:"thought",action:"OBSERVE"},
+  {kind:"thought",action:"ACT"},
+  {kind:"thought",action:"THINK"}
+ ];
+ assert.equal(consecutivePassiveDecisions(events),3);
+ assert.equal(consecutivePassiveDecisions([{kind:"thought",action:"THINK"},{kind:"tool",action:"EAT_OK"},{kind:"thought",action:"THINK"}]),1);
+ assert.equal(consecutivePassiveDecisions([{kind:"thought",action:"THINK"},{kind:"visitor",action:"MESSAGE"},{kind:"thought",action:"THINK"}]),1);
 });
-test("a due review cannot be skipped or close on a fabricated citation",()=>{
-  const done={doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[42]}};
-  const ids=new Set([42]);
-  assert.throws(()=>validateGoalReview({...done,goalAssessment:null},goal,goal,"new_verified_outcome",state,ids));
-  assert.throws(()=>validateGoalReview(done,goal,goal,"new_verified_outcome",state,new Set([123])));
-  assert.throws(()=>validateGoalReview({...done,doneWhen:"Change the original criteria"},goal,goal,"new_verified_outcome",state,ids));
-  assert.equal(validateGoalReview(done,goal,goal,"new_verified_outcome",state,ids).assessment.status,"met");
+test("completed-looking reserve gets verified context but no forced retirement",()=>{
+ const events=Array.from({length:7},()=>({kind:"thought",action:"THINK"}));
+ const ctx=goalReviewContext("Maintain a modest food reserve",0.64,["amber"],events,false);
+ assert.equal(ctx.existingGoal,"Maintain a modest food reserve");
+ assert.equal(ctx.passiveDecisionStreak,7);
+ assert.match(ctx.evidence.join(" "),/Fruit currently carried: 1/);
+ assert.match(ctx.evidence.join(" "),/inventory alone does not prove a usable food reserve/);
+ assert.match(ctx.evidence.join(" "),/Carried fruit types: amber/);
+ assert.match(ctx.guidance,/goal:null/);
+ assert.match(ctx.guidance,/not required to be productive/);
 });
-test("unfinished goals require a concrete missing-evidence field",()=>{
-  const v={doneWhen:null,goalAssessment:{status:"unmet",nextEvidence:null,evidenceIds:[42]}};
-  assert.throws(()=>validateGoalReview(v,goal,goal,"new_verified_outcome",state,new Set([42])));
-  v.goalAssessment.nextEvidence="See if the light changes from another vantage point.";
-  assert.equal(validateGoalReview(v,goal,goal,"new_verified_outcome",state,new Set([42])).assessment.status,"unmet");
+test("unfulfilled food need is never declared satisfied and no goal is fabricated",()=>{
+ const e=[{kind:"thought",action:"THINK"}];
+ const hungry=goalReviewContext("Find food",0.18,[],e,false);
+ assert.doesNotMatch(hungry.evidence.join(" "),/reserve exists/);
+ const without=goalReviewContext(null,0.88,["blue","red"],e,false);
+ assert.equal(without.existingGoal,null);
+ assert.deepEqual(without.evidence,[]);
 });
-
-test("invalid assessment preserves a valid action's goal and defers review",()=>{
-  const args={doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[99]}};
-  const r=resolveGoalReview(args,goal,null,"new_verified_outcome",state,new Set([42]),"complete");
-  assert.equal(r.goal,goal);
-  assert.equal(r.keepUpdate,false);
-  assert.equal(r.review.dropped,"invalid_review");
+test("a waiting visitor suppresses passive-loop nudge",()=>{
+ const events=Array.from({length:9},()=>({kind:"thought",action:"THINK"}));
+ assert.doesNotMatch(goalReviewContext("Maintain a reserve",0.7,["amber"],events,true).guidance,/repeatedly paused/);
 });
-test("completion needs evidence against already-stored criteria",()=>{
-  const args={doneWhen:"Record one comparison.",goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[42]}};
-  const initial=resolveGoalReview(args,goal,goal,"define_criteria",undefined,new Set([42]),undefined);
-  assert.equal(initial.goal,goal);
-  assert.equal(initial.review.criteria,"Record one comparison.");
-  assert.equal(initial.review.dropped,"completion_unconfirmed");
-  const later=resolveGoalReview({...args,doneWhen:null},goal,goal,"new_verified_outcome",{...state,criteria:initial.review.criteria},new Set([42]),undefined);
-  assert.equal(later.goal,null);
-});
-
-const {completionReceiptAfter,goalReviewPilotActive}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
-test("a final action cannot close the goal until its committed outcome is cited",()=>{
-  const finalGoal="Finish and hang the sketch";
-  const ids=new Set([42,43]);
-  const args={doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds:[42]}};
-  const pending=resolveGoalReview(args,finalGoal,finalGoal,"new_verified_outcome",state,ids,undefined,"hang_artwork");
-  assert.equal(pending.goal,finalGoal);
-  assert.equal(pending.review.deferCompletion,true);
-  const failed=completionReceiptAfter(undefined,true,"hang_artwork",true,99);
-  assert.deepEqual(failed,{action:"hang_artwork",outcome:"failed",eventId:null});
-  const unchanged=completionReceiptAfter(failed,false,"travel_to",false,43);
-  assert.equal(unchanged,failed);
-  assert.equal(resolveGoalReview(args,finalGoal,null,"review_committed_action",{...state,completionReceipt:failed},ids,"complete").goal,finalGoal);
-  const verified=completionReceiptAfter(failed,false,"hang_artwork",false,43);
-  assert.equal(resolveGoalReview(args,finalGoal,null,"review_committed_action",{...state,completionReceipt:verified},ids,"complete").goal,finalGoal);
-  args.goalAssessment.evidenceIds=[42,43];
-  assert.equal(resolveGoalReview(args,finalGoal,null,"review_committed_action",{...state,completionReceipt:verified},ids,"complete").goal,null);
+test("unused goal review is omitted from the decision path",()=>{
+ assert.doesNotMatch(world,/goalReview=goalReviewContext\(/);
+ assert.doesNotMatch(world,/curiosityGuidance:curiosityPrompt,goalReview/);
+ assert.doesNotMatch(world,/curiosityPrompt,goalReview,seenObjectIds/);
+ assert.doesNotMatch(src,/D1Database|\.prepare\(|\.batch\(/);
 });
 
-import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
-import {importTypeScript} from "./import-typescript.mjs";
-const {GALLERY_WALL}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
-
-for(const failed of [false,true])test("tick keeps the goal open until a "+(failed?"failed":"successful")+" gallery outcome is reviewed",async t=>{
-  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
-  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(GALLERY_WALL.x,GALLERY_WALL.y+1);
-  sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-14','fixture'); INSERT INTO nimo_sketches(title,intention,status,stroke_count,strokes_json) VALUES('Study','Finish and hang','finished',1,'[]'); INSERT INTO events(id,kind,action,content) VALUES(42,'tool','SKETCH_FINISHED','Finished sketch #1.');");
-  const aim="Finish and hang the study";
-  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.tickCount',10,'$.intentionProgress',json(?),'$.experimentGoalReview',json(?))")
-    .run(aim,JSON.stringify({since:8,lastTransition:null,attempts:[{tick:10,action:"finish_sketch",status:"observed",eventId:42,outcome:"Finished sketch #1",intentionSince:8}]}),
-      JSON.stringify({criteria:aim,reviewedAt:8,lastAssessment:null}));
-  let turns=0;
-  const env={DB,OPENAI_MODEL:"gpt-6-luna",OPENAI_API_KEY:"offline",EXPERIMENT_GOAL_REVIEW:"true",STABLE_TRAVEL_PILOT:"true",ACTION_SEQUENCES:"true",
-    INTEGRATED_ACTION_QUEUE:"true",FAST_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",COMPACT_CONTEXT:"true"};
-  t.mock.method(globalThis,"fetch",async(_url,init)=>{
-    const c=JSON.parse(JSON.parse(init.body).input.split("\n\n")[1]);
-    const ids=c.citableEvidence.intention;
-    let now,evidenceIds;
-    if(++turns===1){
-      assert.ok(ids.includes(42));evidenceIds=[42];
-      now={choice:{action:"hang_artwork",sketchId:1},goal:null,intentDisposition:"keep"};
-      if(failed)sqlite.exec("UPDATE nimo_sketches SET status='drawing' WHERE id=1");
-    }else{
-      const receipt=c.goalCompletion.completionReceipt;
-      assert.equal(receipt.outcome,failed?"failed":"verified");
-      if(!failed)assert.ok(ids.includes(receipt.eventId));
-      evidenceIds=failed?[42]:[receipt.eventId];
-      now={action:"update_intention",operation:"complete",goal:null,reason:"Assess the latest committed outcome.",evidenceEventIds:evidenceIds};
-    }
-    return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
-      now,next:[],doneWhen:null,goalAssessment:{status:"met",nextEvidence:null,evidenceIds},
-    })}]});
-  });
-  const {tick}=await loadWorldWorker();
-  const current=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
-  assert.equal((await tick(env,true)).status,"ok",sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get()?.content);
-  assert.equal(current().currentGoal,aim);
-  assert.equal(current().experimentGoalReview.completionReceipt.outcome,failed?"failed":"verified");
-  assert.equal(sqlite.prepare("SELECT count(*) n FROM nimo_gallery_wall").get().n,failed?0:1);
-  assert.equal((await tick(env,true)).status,"ok",sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get()?.content);
-  assert.equal(current().currentGoal,failed?aim:null);
-});
-
-
-test("live goal review has both an automatic cutoff and a pilot off switch",()=>{
-  const until="2026-12-15T22:00:00Z";
-  assert.equal(goalReviewPilotActive(true,until,new Date("2026-12-15T11:10:00Z")),true);
-  assert.equal(goalReviewPilotActive(true,until,new Date(until)),false);
-  assert.equal(goalReviewPilotActive(false,until,new Date("2026-12-15T11:10:00Z")),false);
-  assert.equal(goalReviewPilotActive(true,undefined,new Date("2026-12-15T11:10:00Z")),false);
+test("blue or red fruit are never presented as a verified usable reserve",()=>{
+ const events=[{kind:"thought",action:"THINK"}];
+ for(const carried of [["blue"],["red"],["blue","red"]]){
+  const ctx=goalReviewContext("Maintain a modest food reserve",0.8,carried,events,false);
+  assert.match(ctx.evidence.join(" "),/inventory alone does not prove a usable food reserve/);
+  assert.doesNotMatch(ctx.evidence.join(" "),/A usable fruit reserve exists/);
+  assert.equal(ctx.evidence.some(e=>e.includes("Carried fruit types: "+carried.join(", "))),true);
+ }
 });
