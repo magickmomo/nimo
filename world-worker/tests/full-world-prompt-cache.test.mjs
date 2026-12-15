@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
+
+const {tick}=await loadWorldWorker();
+const name="config/world-prompt-20261215-v2.txt";
+const fixtureText="Stable test world instructions.";
+const file=readFileSync(new URL("../src/decision/world-prompt-pilot.ts",import.meta.url),"utf8");
+const digest=Buffer.from(file.match(/DIGEST="([a-f0-9]{64})"/)[1],"hex");
+const reply=args=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
+  usage:{input_tokens:5300,output_tokens:100,input_tokens_details:{cached_tokens:3257}}});
+const remember={now:{action:"remember",text:"Sample memory.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+function setup(t,values={}){
+  const {DB,sqlite}=isolatedWorld();
+  t.after(()=>sqlite.close());
+  sqlite.exec("UPDATE world_settings SET hunger_rate=0; UPDATE world_position SET x=4,y=4;");
+  return {DB,sqlite,env:{DB,OPENAI_API_KEY:"offline",ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",
+    INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",
+    REFLECTION_COMMITMENTS:"true",COMPACT_CONTEXT:"true",WORLD_PROMPT_CACHE_PILOT:"true",...values}};
+}
+function archive(t,env,approved=true){
+  const bytes=new TextEncoder().encode(fixtureText);
+  if(approved)t.mock.method(crypto.subtle,"digest",async(_a,data)=>{
+    assert.deepEqual(new Uint8Array(data),bytes);
+    return digest.buffer.slice(digest.byteOffset,digest.byteOffset+digest.byteLength);
+  });
+  env.ARCHIVES={get:async key=>{
+    assert.equal(key,name);
+    return {size:bytes.length,arrayBuffer:async()=>bytes.buffer};
+  }, put:async()=>{}};
+}
+
+test("full prompt stays cached when travel and goal review switch off without changing those behaviours",async t=>{
+  const {env,sqlite}=setup(t,{STABLE_TRAVEL_PILOT:"true",EXPERIMENT_GOAL_REVIEW:"true"});
+  archive(t,env);
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{requests.push(JSON.parse(req.body));return reply(remember);});
+  assert.equal((await tick(env,true)).status,"ok");
+  sqlite.exec("UPDATE world_position SET x=8,y=9");
+  env.STABLE_TRAVEL_PILOT="false";
+  env.EXPERIMENT_GOAL_REVIEW="false";
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(JSON.stringify(requests[0].tools),JSON.stringify(requests[1].tools));
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  assert.deepEqual(requests[1].input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
+  assert.deepEqual(requests[1].prompt_cache_options,{mode:"explicit"});
+  assert.match(requests[1].input[0].content[0].text,/^Stable test world/);
+  const state=JSON.parse(requests[1].input[2].content);
+  assert.deepEqual(state.availability.travelIncluded,{});
+  assert.equal(state.goalCompletion,undefined);
+  assert.match(requests[1].input[1].content,/Goal review is not active/);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide' ORDER BY id DESC LIMIT 1").get().metadata).promptVersion,"full-v2");
+});
+
+test("fixed schema does not execute an invalid destination",async t=>{
+  const {env,sqlite}=setup(t);
+  archive(t,env);
+  t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"travel_to_object",objectId:"not-an-object"},goal:null,intentDisposition:"keep"}}));
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[4,4]);
+});
+
+test("disabled flag and unverified R2 content both keep the old request",async t=>{
+  const {env}=setup(t);
+  archive(t,env,false);
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    calls++;
+    const p=JSON.parse(req.body);
+    assert.equal(typeof p.input,"string");
+    assert.equal(p.prompt_cache_options,undefined);
+    return reply(remember);
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+  env.WORLD_PROMPT_CACHE_PILOT="false";
+  env.ARCHIVES.get=async()=>assert.fail("disabled pilot attempted R2 read");
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(calls,2);
+});

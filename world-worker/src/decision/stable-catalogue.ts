@@ -7,7 +7,7 @@ const object=(properties:Record<string,unknown>)=>({
 });
 
 // The catalogue describes capabilities. The current menu still validates every argument.
-export function stableQueueTool(menu:ActionMenu,mental:NativeAction[]){
+export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],fixedTravelSchema=false){
   const variants=decisionResponseFormat({...menu,restAtNook:true},false,true).json_schema.schema.properties.toolCall as {
     anyOf:{properties?:Record<string,{type:string;enum?:string[]}>}[]
   };
@@ -28,10 +28,10 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[]){
   now.anyOf.unshift(physical(choices));
   // Keep the changing travel IDs after the stable variants. The runtime menu
   // still checks the exact same IDs before allowing any movement.
-  if(menu.tools.includes("travel_to_object")&&menu.travelObjectIds?.length)
+  if(fixedTravelSchema||(menu.tools.includes("travel_to_object")&&menu.travelObjectIds?.length))
     now.anyOf.push(physical([object({
       action:{type:"string",enum:["travel_to_object"]},
-      objectId:{type:"string",enum:menu.travelObjectIds},
+      objectId:fixedTravelSchema?{type:"string"}:{type:"string",enum:menu.travelObjectIds},
     })]));
   return tool;
 }

@@ -108,7 +108,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(paid&&!budget.reserve(reservation.reserve)){
         stop="cap";throw Error("Insufficient allowance");
       }
-      const context=JSON.parse(payload.input.slice(payload.input.indexOf("\n\n{")+2));
+      const context=JSON.parse(Array.isArray(payload.input)
+        ? payload.input.findLast(message=>message.role==="user").content
+        : payload.input.slice(payload.input.indexOf("\n\n{")+2));
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};

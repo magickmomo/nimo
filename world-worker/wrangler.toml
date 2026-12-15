@@ -28,6 +28,8 @@ OPENAI_MODEL = "gpt-6-luna"
 ACTION_SEQUENCES = "true"
 INTEGRATED_ACTION_QUEUE = "true"
 EVIDENCE_IDS_IN_CONTEXT = "true"
+# Independent of the travel pilot; the exact prompt is pinned in private R2.
+WORLD_PROMPT_CACHE_PILOT = "true"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "true"
