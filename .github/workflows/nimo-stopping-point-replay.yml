@@ -1,0 +1,62 @@
+name: Nimo 50 decisions from the stopping point
+on:
+  push:
+    branches: [experiment/stop-point-50-20261215]
+    paths: [.github/workflows/nimo-stopping-point-replay.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-single-stop-point-replay-20261215
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate one-time transfer key
+        id: transfer
+        run: |
+          umask 077
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Receive and verify the isolated test input
+        run: node world-worker/scripts/stopping-point-transfer.mjs
+      - name: Run one 50-decision arm with a hard 10p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node world-worker/scripts/stopping-point-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --prompt "$RUNNER_TEMP/trial-prompt.txt" --at 2026-12-15T22:07:00Z --decisions 50 --paid-cap-pence 10 > "$RUNNER_TEMP/replay.json"
+      - name: Report replay metrics
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/replay.json" ]; then
+            node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); console.log("NIMO_REPLAY_METRICS "+JSON.stringify({requests:r.requests,trail:r.trail}));' "$RUNNER_TEMP/replay.json"
+          fi
+      - name: Clear private inputs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/trial-prompt.txt" "$RUNNER_TEMP/transfer.key"
+      - name: Publish only the structured action summary
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stopping-point-summary
+          path: ${{ runner.temp }}/replay.json
+          if-no-files-found: ignore
+          retention-days: 7
