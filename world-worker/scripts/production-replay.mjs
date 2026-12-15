@@ -1,5 +1,6 @@
 // One serial, isolated process per replay. No production bindings or write access.
 import {DatabaseSync} from "node:sqlite";
+import {setTimeout as delay} from "node:timers/promises";
 import {parseArgs} from "node:util";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
@@ -45,7 +46,7 @@ function installClock(db){
 const nativeClock=new DatabaseSync(":memory:");
 
 export function allowance(pence){
-  if(!Number.isSafeInteger(pence)||pence<=0||!Number.isSafeInteger(pence*10000))throw Error("Invalid cap");
+  if(typeof pence!=="number"||pence<=0||!Number.isSafeInteger(pence*10000))throw Error("Invalid cap");
   let used=0, held=0;
   return {
     reserve(value){
@@ -57,19 +58,23 @@ export function allowance(pence){
       if(!held||!Number.isSafeInteger(value)||value<0||value>held)throw Error("Invalid settlement");
       used+=value;held=0;
     },
+    retain(){used+=held;held=0;},
     get total(){return used+held;}
   };
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,assess,privateTrace,paidCapPence}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,assess,privateTrace,paidCapPence,sharedBudget}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
     ![...arms,"recall-off"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||assess||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
-  const budget=paid?allowance(paidCapPence):null;
+  const budget=paid?(sharedBudget??allowance(paidCapPence)):null;
+  const previous=budget?.total??0;
+  const errors={};
+  function count(code){errors[code]=(errors[code]??0)+1;}
   const vars=settings();
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   const {tick,quote,lunaCharge}=await loadWorldWorker();
@@ -86,13 +91,23 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
   const url="https://api.openai.com/v1/responses";
   const headers={"Content-Type":"application/json",Authorization:"Bearer "+process.env.OPENAI_API_KEY};
+  async function provider(init){
+    for(let i=0;;i++){
+      const res=await send(url,{...init,redirect:"error",headers,signal:AbortSignal.timeout(60000)});
+      if(res.ok)return res;
+      count("http_"+res.status);
+      if(!sharedBudget||res.status!==429||i>=3)return res;
+      await res.body?.cancel();
+      await delay(2000*2**i);
+    }
+  }
   async function judge(payload){
     if(!paid)return assess?.(payload);
     const body=JSON.stringify(payload);
     if(!budget.reserve(quote(body,"cognition").reserve)){stop="cap";return;}
     auditCalls++;
     try{
-      const res=await send(url,{method:"POST",headers,body,redirect:"error",signal:AbortSignal.timeout(60000)});
+      const res=await provider({method:"POST",body});
       if(!res.ok)throw Error("Reviewer unavailable");
       const {usage,output}=await res.json();
       if(![usage.input_tokens,usage.output_tokens].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Missing usage");
@@ -100,7 +115,11 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       budget.settle(cost);auditCost+=cost;
       const calls=output.filter(o=>o.type==="function_call");
       if(calls.length===1&&calls[0].name==="assess")return JSON.parse(calls[0].arguments);
-    }catch{stop="audit_error";}
+    }catch{
+      // Never interpret a service failure as progress, or reuse its reservation.
+      budget.retain();count("review_failure");
+      if(!sharedBudget||errors.review_failure>=4)stop="audit_error";
+    }
   }
   busy=true;
   try{
@@ -141,7 +160,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       requests.push(request);
       if(paid){
-        const res=await send(url,{...init,redirect:"error",headers});
+        const res=await provider(init);
         if(!mode||!res.ok)return res;
         const data=await res.json();
         const call=data.output?.find(o=>o.type==="function_call");
@@ -173,10 +192,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       const result=await tick(env);
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
-          stop="unsettled";break;
+          budget.retain();count("unsettled");
+          if(!sharedBudget||errors.unsettled>=2||charge?.status==="overrun"){stop="unsettled";break;}
+        }else{
+          budget.settle(charge.chargedMicropounds);
+          Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds});
         }
-        budget.settle(charge.chargedMicropounds);
-        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds});
       }
       if(request)request.status=result.status;
       if(stop)break;
@@ -212,8 +233,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,microGBP:budget?.total??null,
-      microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
+      ...stats,errors,microGBP:budget?budget.total-previous:null,
+      microGBPPerOutput:paid&&stats.outputs&&finished?(budget.total-previous)/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
     db.close();busy=false;

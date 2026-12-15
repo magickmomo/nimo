@@ -224,3 +224,24 @@ test("two independent Luna requests share one replay cap and the same rates",asy
   assert.equal(r.microGBP,300);
   assert.equal(r.verifiedCycles,1);
 });
+
+test("an unconfirmed call retains its reservation before the next arm",async t=>{
+  const old=process.env.OPENAI_API_KEY;
+  t.after(()=>{if(old===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=old;});
+  process.env.OPENAI_API_KEY="mock";
+  let attempts=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    attempts++;
+    return Response.json({error:"unavailable"},{status:503});
+  });
+  const sharedBudget=allowance(0.80);
+  const options={sql,capturedAt,decisions:1,sharedBudget,paidCapPence:0.80};
+  const first=await replay(options);
+  const second=await replay({...options,arm:"embedded"});
+  assert.equal(first.errors.http_503,1);
+  assert.equal(first.errors.unsettled,1);
+  assert.ok(first.microGBP>0);
+  assert.equal(second.stop,"cap");
+  assert.equal(second.microGBP,0);
+  assert.equal(attempts,1);
+});
