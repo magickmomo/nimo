@@ -32,7 +32,7 @@ EVIDENCE_IDS_IN_CONTEXT = "true"
 WORLD_PROMPT_CACHE_PILOT = "true"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
-STABLE_TRAVEL_PILOT = "true"
+STABLE_TRAVEL_PILOT = "false"
 # Approved one-day goal-review trial; automatically off at the pilot cutoff.
 GOAL_REVIEW_PILOT_UNTIL = "2026-12-15T22:00:00Z"
 DISCOVERY_MARKER_ENABLED = "true"
