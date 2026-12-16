@@ -1,3 +1,4 @@
+import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
 import {stableQueueTool,unpackStableChoice} from "./stable-catalogue";
@@ -40,6 +41,7 @@ import {readPinnedWorldPrompt} from "./world-prompt-pilot";
 type DecisionEnv = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   WORLD_PROMPT_CACHE_PILOT?: string;
+  BOUNDED_GOALS?: string;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   EXPERIMENT_ACCESS?: string;
@@ -81,7 +83,7 @@ export type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply};
+export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
   travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
@@ -230,8 +232,14 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const fixedWorldPrompt=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&
     model==="gpt-6-luna"&&env.WORLD_PROMPT_CACHE_PILOT==="true"?await readPinnedWorldPrompt(env.ARCHIVES):undefined;
   const stableMode=Boolean(pilot||fixedWorldPrompt);
+  const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
+  const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
+  const lastBound=state.lastBoundedGoal;
   const workingContext={
+    ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
+      at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
+      ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
         ?{action:priorGoalReview.completionReceipt.action,outcome:priorGoalReview.completionReceipt.outcome,eventId:priorGoalReview.completionReceipt.eventId}:null}}:{}),
@@ -328,8 +336,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     tools=[stableQueueTool(menu,stableMental,Boolean(fixedWorldPrompt)&&!recover,recover)];
 
   }
-  if(goalReviewEnabled||fixedWorldPrompt)Object.assign(tools[0].parameters.properties,goalReviewFields);
-  if(goalReviewEnabled||fixedWorldPrompt)tools[0].parameters.required.push("doneWhen","goalAssessment");
+  if(boundedGoalEnabled){
+    Object.assign(tools[0].parameters.properties,{doneWhen:boundedGoalField});
+    tools[0].parameters.required.push("doneWhen");
+    messages[0].content+="\n"+boundedGoalGuidance+" Leave doneWhen null when no listed outcome fits, or when an urgent need takes priority.";
+  }
+  if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))Object.assign(tools[0].parameters.properties,goalReviewFields);
+  if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))tools[0].parameters.required.push("doneWhen","goalAssessment");
   if(goalReviewEnabled)messages[0].content+="\nSet finite doneWhen for new goals or missing criteria, else null. Assess the existing goal when reviewDue, else goalAssessment may be null. met requires cited successful outcomes against stored criteria. Set dependsOnAction=false if already met before this turn: this closes the goal even alongside another action. If completion depends on this tool succeeding, set dependsOnAction=true to await its result. Never cite proposed actions. For unmet/uncertain name missing evidence and seek it. Use update_intention to revise or abandon. Project notes concern only their objective. No existing goal: null assessment.";
   const splitInput=fixedWorldPrompt?[
     {role:"developer",content:[{type:"input_text",text:fixedWorldPrompt+
@@ -338,7 +351,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     {role:"developer",content:"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. " +
       (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
       " Ask within two cardinal steps. " + messages[0].content.slice(compactSystem.length) +
-      (goalReviewEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
+      (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
   const payload = reasoningModel
@@ -491,10 +504,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
         }
       }
     }
+    const goalContract=boundedGoalEnabled?parseContract(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")).doneWhen):undefined;
+    const bounded=boundedGoalEnabled?{boundedGoalEnabled:true as const,...(goalContract?{goalContract}:{})}:{};
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
-    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
-      goal:assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep",...(intentionUpdate?{intentionUpdate}:{})};
-    return {...decision,...queue,...(assessment?{goalReview:assessment}:{}),...(structuredThought ? {structuredThought} : {}),
+    if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
+      goal:goalContract||assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep",...(intentionUpdate?{intentionUpdate}:{})};
+    return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),...(structuredThought ? {structuredThought} : {}),
       ...(reflectionCommitment ? {reflectionCommitment} : {}),...(intentionUpdate ? {intentionUpdate} : {})};
   } catch (error) {
     if(error instanceof DecisionFailure)throw error;

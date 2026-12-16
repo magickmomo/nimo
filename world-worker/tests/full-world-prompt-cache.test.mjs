@@ -117,3 +117,28 @@ test("today's blocked landmark coordinate approaches the same visible object",as
   assert.ok(sqlite.prepare("SELECT id FROM events WHERE action='TRAVEL_START' AND content LIKE '%approaching%'").get());
   assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='TRAVEL_ERROR'").get().n,0);
 });
+
+test("bounded goals use the full-prompt schema with or without a fuller garden context",async t=>{
+  const {env,sqlite}=setup(t);
+  archive(t,env);
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body);
+    requests.push(p);
+    return reply(env.BOUNDED_GOALS==="true"?{now:remember.now,next:[],doneWhen:null}:remember);
+  });
+  for(const richer of [false,true]){
+    if(richer)sqlite.exec("UPDATE world_position SET x=8,y=9; INSERT INTO nimo_projects(title,objective,next_step,status) VALUES('Study','Paint the orchard','Observe at dusk','active')");
+    for(const flag of ["false","true"]){
+      env.BOUNDED_GOALS=flag;
+      assert.equal((await tick(env,true)).status,"ok");
+    }
+  }
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  assert.deepEqual(requests[1].tools,requests[3].tools);
+  assert.ok(requests[1].tools[0].parameters.properties.doneWhen.anyOf);
+  assert.ok(!requests[1].tools[0].parameters.properties.goalAssessment);
+  assert.equal(JSON.parse(requests[1].input[2].content).goalLimit,null);
+  const size=p=>Buffer.byteLength(JSON.stringify({input:p.input,tools:p.tools}));
+  console.log("Bounded goal request bytes (baseline/candidate)",requests.map(size));
+});

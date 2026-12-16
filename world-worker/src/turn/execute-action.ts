@@ -68,10 +68,12 @@ export async function executeAction(env: Env, {
   let movementEffect:ObservableEffect|undefined;
   let outcomeEventId:number|null=null;
   let toolEventId:number|null=null;
+  let committedEvent:string|undefined;
   let actionOutcome:ActionOutcome|null=null;
   const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
     const id=await log(db,kind,content,action);
     toolEventId=id;
+    committedEvent=action;
     if(eligibleEvent({id,kind,content,action,created_at:now.toISOString()}))outcomeEventId=id;
     return id;
   };
@@ -396,5 +398,6 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
+    committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }
