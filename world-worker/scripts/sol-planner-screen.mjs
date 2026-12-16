@@ -110,7 +110,7 @@ async function run(scene,arm){
       assert.equal(payload.tools[0].name,"record_plan");
       assert.equal(payload.max_output_tokens,SOL_PLANNER_OUTPUT_TOKENS);
       assert.ok(bytes<=SOL_PLANNER_MAX_REQUEST_BYTES);
-      const reserve=solQuote(bytes+4096,SOL_PLANNER_OUTPUT_TOKENS);
+      const reserve=Math.ceil(((bytes+4096)*rates[0]*1.25+SOL_PLANNER_OUTPUT_TOKENS*rates[1])*1.25);
       if(solHeld||solSpent+reserve>SOL_CAP){solStop="cap";return new Response(null,{status:429});}
       solDispatched++;solHeld=reserve;
       const record={turn:entries.length,cost:null,outcome:"unsettled"};
@@ -129,7 +129,11 @@ async function run(scene,arm){
         const usage=(await response.clone().json()).usage;
         const counts=[usage?.input_tokens,usage?.output_tokens];
         if(!response.ok||!counts.every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Missing settlement");
-        const cost=solQuote(...counts);
+        // Standard rates: cache reads at 0.1x and cache writes at 1.25x.
+        const read=usage.input_tokens_details?.cached_tokens??0;
+        const write=usage.input_tokens_details?.cache_write_tokens??0;
+        if(![read,write].every(n=>Number.isSafeInteger(n)&&n>=0)||read+write>counts[0])throw Error("Invalid cache usage");
+        const cost=solQuote(counts[0]-read*.9+write*.25,counts[1]);
         record.cost=cost;
         solSpent+=cost;solHeld=0;
         record.outcome=cost<=reserve?"settled":"overrun";
@@ -167,7 +171,7 @@ async function run(scene,arm){
         const done=after.lastBoundedGoal?.tick===after.tickCount&&before.tickCount!==after.tickCount?after.lastBoundedGoal:null;
         steps.push({turn:entries.length,queued:!request,action:logs?.tool??logs?.action??null,failed:logs?.failed??null,status:result.status,events,
           earlier:goalId(before.currentGoal),later:goalId(after.currentGoal),laterType:goalTag(after.currentGoal),
-          plan:goalTag(after.planner?.active?.goal),planTrigger:after.planner?.active?.trigger??null,closed:done?.status??null,closedType:goalTag(done?.goal),distance:[f.distance(pos),f.distance(current)]});
+          plan:goalTag(after.planner?.active?.goal),planCriteria:after.planner?.active?.criteria?.outcomes??null,planUsed:after.planner?.seen??false,planTrigger:after.planner?.active?.trigger??null,closed:done?.status??null,closedType:goalTag(done?.goal),distance:[f.distance(pos),f.distance(current)]});
       }
       const elapsed=result.status==="action_in_progress"?10000:150000;
       ms+=elapsed;
