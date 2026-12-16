@@ -50,7 +50,7 @@ test("all four seated feet point forward and stay above the seat",async()=>{
     }
   }
   const renderer=readFileSync(new URL("../app/world/three-nimo.ts",import.meta.url),"utf8");
-  assert.match(renderer,/pivot.rotation.y=seated\?BENCH_ROTATION/);
+  assert.match(renderer,/nimoPoseHeading\(mode,lastHeading,BENCH_ROTATION\)/);
   assert.match(renderer,/shellRestY-\(seated \? \.26/);
 });
 
@@ -71,4 +71,19 @@ test("the felt capsule keeps both long leg pairs in a centred, aligned stance",(
     const bounds=glb.accessors[glb.meshes[thigh.mesh].primitives[0].attributes.POSITION];
     assert.ok(bounds.max[1]-bounds.min[1]>.4,"preserve the long legs");
   }
+});
+
+test("idle and thinking turn toward us; walking, sleep and seated poses retain their heading",async()=>{
+  const {default:ts}=await import("typescript");
+  const src=readFileSync(new URL("../app/world/three-nimo-facing.ts",import.meta.url),"utf8");
+  const {outputText}=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+  const {nimoPoseHeading,easeNimoHeading,NIMO_VIEWER_HEADING}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const walkAway=-3*Math.PI/4,bench=Math.PI/2;
+  for(const mode of ["idle","think"])assert.equal(nimoPoseHeading(mode,walkAway,bench),NIMO_VIEWER_HEADING);
+  for(const mode of ["walk","sleep"])assert.equal(nimoPoseHeading(mode,walkAway,bench),walkAway);
+  for(const mode of ["bench-rest","bench-sleep"])assert.equal(nimoPoseHeading(mode,walkAway,bench),bench);
+  assert.ok(Math.cos(NIMO_VIEWER_HEADING-Math.PI/4)>.98,"face is visible from the camera direction");
+  const turns=(from,to)=>Math.abs(easeNimoHeading(from,to,1)-from);
+  assert.ok(turns(Math.PI-.1,-Math.PI+.1)<.21,"take the short arc across the angle wrap");
+  assert.equal(easeNimoHeading(walkAway,NIMO_VIEWER_HEADING,0),walkAway);
 });
