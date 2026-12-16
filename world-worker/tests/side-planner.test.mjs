@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
-const {acceptPlan,activePlan,advancePlan,plannerStreak,plannerTrigger,runReplayPlanner}=await importTypeScript(new URL("../src/decision/side-planner.ts",import.meta.url));
+const {acceptPlan,activePlan,advancePlan,earlyCompletionHandoff,plannerStreak,plannerTrigger,runReplayPlanner}=await importTypeScript(new URL("../src/decision/side-planner.ts",import.meta.url));
 const {solPlanner,solPayload,SOL_PLANNER_OUTPUT_TOKENS}=await importTypeScript(new URL("../src/decision/sol-planner.ts",import.meta.url));
 const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 const {tick}=await loadWorldWorker();
@@ -183,3 +183,85 @@ for(const scenario of ["failed_hang","successful_hang","terminal_walk","terminal
     assert.equal(plannerCalls,0,"retirement must not require a planner call inside the cooldown");
   });
 }
+
+test("early handoff needs a verified completion, no current work, and an unused exception",async()=>{
+  const prior=await runReplayPlanner(()=>draft,input,undefined,when);
+  const now=new Date(when.getTime()+2*60000);
+  const {resolution,...next}=advancePlan(prior,now,{id:42,event:"RESTED",position:{x:1,y:1}},2);
+  const retired={...prior,...next};
+  assert.ok(earlyCompletionHandoff(retired,now,resolution,null));
+  assert.ok(!earlyCompletionHandoff(prior,now,resolution,null));
+  assert.ok(!earlyCompletionHandoff(retired,now,resolution,aim));
+  assert.ok(!earlyCompletionHandoff(retired,now,undefined,null));
+  assert.ok(!earlyCompletionHandoff(retired,now,{...resolution,evidence:[]},null));
+  assert.ok(!earlyCompletionHandoff(retired,now,{...resolution,status:"stalled"},null));
+  const failed=await runReplayPlanner(()=>{throw Error("unavailable");},{...input,trigger:"goal_closed"},retired,now,true);
+  assert.equal(failed.active,null);
+  assert.equal(failed.lastEarlyHandoffAt,now.toISOString());
+  assert.ok(!earlyCompletionHandoff(failed,new Date(now.getTime()+60000),resolution,null));
+  const later=new Date(now.getTime()+15*60000);
+  const recentNormal=await runReplayPlanner(()=>null,input,failed,new Date(later.getTime()-60000));
+  assert.ok(earlyCompletionHandoff(recentNormal,later,resolution,null));
+});
+
+for (const enabled of [false,true]) test(`post-rest handoff replay: ${enabled?"immediate":"original cooldown"}`,async t=>{
+  t.mock.timers.enable({apis:["Date"],now:when});
+  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+  const env={DB,OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",BOUNDED_GOALS:"true",
+    INTEGRATED_ACTION_QUEUE:"true",ACTION_SEQUENCES:"true",INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",
+    STRUCTURED_THINKING:"true",COMPACT_CONTEXT:"true",WORLD_PROMPT_CACHE_PILOT:"true"};
+  const nook=WORLD_OBJECTS.find(o=>o.id==="garden_nook_001");
+  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(nook.x,nook.y+1);
+  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  const bytes=new TextEncoder().encode("Stable test world instructions.");
+  const file=readFileSync(new URL("../src/decision/world-prompt-pilot.ts",import.meta.url),"utf8");
+  const digest=Buffer.from(file.match(/DIGEST="([a-f0-9]{64})"/)[1],"hex");
+  t.mock.method(crypto.subtle,"digest",async()=>digest.buffer.slice(digest.byteOffset,digest.byteOffset+digest.byteLength));
+  env.ARCHIVES={get:async()=>({size:bytes.length,arrayBuffer:async()=>bytes.buffer}),put:async()=>{}};
+  const nextPlan={...draft,goal:"Finish a new sketch",criteria:{outcomes:["finish_sketch"],stopAfter:5,at:null},nextStep:"Open the sketchbook."};
+  const seen=[];
+  const options={...(enabled?{immediateCompletionHandoff:true}:{}),planner:solPlanner(async body=>{
+    const p=JSON.parse(body);
+    assert.equal(p.model,"gpt-6-sol");
+    assert.equal(p.max_output_tokens,SOL_PLANNER_OUTPUT_TOKENS);
+    assert.deepEqual(p.tools.map(tool=>tool.name),["record_plan"]);
+    const x=JSON.parse(p.input[1].content);
+    seen.push({input:x,tick:state().tickCount});
+    return Response.json({status:"completed",output:[{type:"function_call",name:"record_plan",
+      arguments:JSON.stringify(seen.length===1?draft:nextPlan)}]});
+  })};
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async (url,req)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses");
+    const p=JSON.parse(req.body);
+    requests.push(p);
+    assert.equal(p.model,"gpt-6-luna");
+    const context=JSON.parse(p.input[2].content);
+    assert.equal(context.plan?.goal,requests.length===2?aim:requests.length===3&&enabled?nextPlan.goal:undefined);
+    const response=requests.length===2
+      ?{now:{choice:{action:"rest"},goal:"Sit for a while by the garden nook",intentDisposition:"keep"},next:[],doneWhen:draft.criteria}
+      :{now:{action:"remember",text:"A quiet start.",intentDisposition:"keep"},next:[],doneWhen:null};
+    return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(response)}]});
+  });
+  assert.equal((await tick(env,true,options)).status,"ok");
+  assert.equal(seen.length,1);assert.equal(seen[0].tick,1);assert.equal(state().currentGoal,null);
+  assert.equal(state().planner.active.goal,aim);
+  t.mock.timers.tick(2*60000);
+  assert.equal((await tick(env,true,options)).status,"ok");
+  assert.equal(seen.length,enabled?2:1);
+  if(enabled){
+    assert.equal(seen[1].tick,2);
+    assert.equal(seen[1].input.trigger,"goal_closed");
+    assert.ok(seen[1].input.receipts.some(r=>r.event==="RESTED"));
+  }
+  assert.equal(state().lastBoundedGoal.status,"completed");
+  assert.notEqual(state().lastBoundedGoal.goal,aim);
+  assert.equal(state().planner.active?.goal,enabled?nextPlan.goal:undefined);
+  assert.equal(state().currentGoal,null);
+  assert.deepEqual(requests[0].tools,requests[1].tools);
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  assert.equal((await tick(env,true,options)).status,"ok");
+  assert.equal(requests.length,3);
+  assert.equal(seen.length,enabled?2:1,"no further planner call on a routine action");
+  assert.deepEqual(requests[1].input[0],requests[2].input[0]);
+});

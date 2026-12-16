@@ -1,4 +1,4 @@
-import {activePlan,advancePlan,plannerStreak,plannerTrigger,runReplayPlanner,type ReplayPlanner,type PlannerInput} from "../decision/side-planner";
+import {activePlan,advancePlan,earlyCompletionHandoff,plannerStreak,plannerTrigger,runReplayPlanner,type ReplayPlanner,type PlannerInput} from "../decision/side-planner";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
@@ -70,7 +70,7 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-export async function tick(env: Env, experiment = false, options?:{planner?:ReplayPlanner;isolatedReplay?:true}) {
+export async function tick(env: Env, experiment = false, options?:{planner?:ReplayPlanner;isolatedReplay?:true;immediateCompletionHandoff?:true}) {
   // Only a replay may supply the scripted adapter. No live provider or budget path yet.
   const replayPlanner=(experiment||options?.isolatedReplay===true)&&env.BOUNDED_GOALS==="true"?options?.planner:undefined;
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
@@ -618,8 +618,10 @@ export async function tick(env: Env, experiment = false, options?:{planner?:Repl
       ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
   } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
   if(replayPlanner&&!experimentalGoalReview&&!pendingMessage){
+    const earlyHandoff=options?.immediateCompletionHandoff===true&&
+      earlyCompletionHandoff(next.planner,now,planProgress?.resolution,next.currentGoal);
     const why=plannerTrigger({now,prior:next.planner,resolution:plannerResolution,projectCompleted,
-      streak,previousStreak:priorPlanner?.noProgress??0});
+      streak,previousStreak:priorPlanner?.noProgress??0,earlyHandoff});
     if(why){
       try{
         const [recent,projectsNow,money,at]=await Promise.all([events(env.DB,24),projectList(env.DB),vendingSnapshot(env.DB),getWalkablePosition(env.DB)]);
@@ -634,7 +636,7 @@ export async function tick(env: Env, experiment = false, options?:{planner?:Repl
             .map(e=>({id:e.id,event:e.action??"TOOL",outcome:e.content.slice(0,120)})),
           outcomeEvidence,lastOutcome:actionOutcome??null,
           previousPlan:priorPlanner?.active?{goal:priorPlanner.active.goal,observedUse:next.planner?.seen?"seen":"not_seen"}:null};
-        const planned=await runReplayPlanner(replayPlanner,input,next.planner,now);
+        const planned=await runReplayPlanner(replayPlanner,input,next.planner,now,earlyHandoff);
         await env.DB.prepare("UPDATE world SET state=json_set(state,'$.planner',json(?)) WHERE id=1 AND next_tick=? AND json_extract(state,'$.tickCount')=?")
           .bind(JSON.stringify(planned),leaseUntil,next.tickCount).run();
       }catch{console.warn("Replay planner unavailable; committed action preserved");}
