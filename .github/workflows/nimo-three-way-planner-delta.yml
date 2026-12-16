@@ -1,0 +1,72 @@
+name: Nimo three-way planner comparison (10p cap)
+on:
+  push:
+    branches: [experiment/three-way-delta-20261216]
+    paths: [.github/workflows/nimo-three-way-planner-delta.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-three-way-paid-once-20261216
+  cancel-in-progress: false
+jobs:
+  screen:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate a one-use input key
+        id: transfer
+        run: |
+          umask 077
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Receive authenticated, encrypted replay inputs
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/nimo-input"
+          node world-worker/scripts/three-way-planner-delta.mjs
+          cd "$RUNNER_TEMP/nimo-input"
+          gzip -dc world-delta.patch.gz | patch --batch --fuzz=0 --no-backup-if-mismatch --posix normal.sql -o world.sql
+          rm -f world-delta.patch.gz
+      - name: Run the six isolated lanes within 10p total
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          REPLAY_APPROVED_CAP_PENCE: "10"
+          REPLAY_LUNA_CAP_PENCE: "7.5"
+          REPLAY_SOL_CAP_PENCE: "2.5"
+          REPLAY_SOL_INPUT_USD_PER_MILLION: "2.00"
+          REPLAY_SOL_OUTPUT_USD_PER_MILLION: "10.00"
+        run: |
+          umask 077
+          node world-worker/scripts/three-way-planner-replay.mjs "$RUNNER_TEMP/nimo-input/trial-prompt.txt" "$RUNNER_TEMP/nimo-input/three-way-paid-manifest.json" --paid > "$RUNNER_TEMP/three-planner.jsonl"
+      - name: Report redacted metrics
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/three-planner.jsonl" ]; then
+            node -e 'const s=require("node:fs").readFileSync(process.argv[1],"utf8"),r=JSON.parse(s.slice(s.indexOf("NIMO_THREE_PLANNER ")+19));const {comparisons,...totals}=r;console.log("NIMO_THREE_TOTAL "+JSON.stringify(totals));for(const c of comparisons)for(const a of c.arms)console.log("NIMO_THREE_ARM "+JSON.stringify({snapshot:c.snapshot,arm:a.arm,finished:a.finished,start:a.start,initialTick:a.initialTick,actorCalls:a.entries.length,plannerCalls:a.planCalls.length,score:a.score,actions:a.steps.map(x=>[x.turn,x.action,x.events,x.closed,x.planClosed])}));' "$RUNNER_TEMP/three-planner.jsonl"
+          fi
+      - name: Remove experiment input
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nimo-input" "$RUNNER_TEMP/three-input.tgz" "$RUNNER_TEMP/transfer.key"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: three-way-planner-results
+          path: ${{ runner.temp }}/three-planner.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
