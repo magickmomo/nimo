@@ -24,9 +24,9 @@ const rules=[
 ].join(" ");
 
 export function solPayload(input:PlannerInput,model=SOL_PLANNER_MODEL){
-  if(!/^gpt-6(?:\.\d+)?-sol$/.test(model))throw new Error("Only an explicit Sol model may plan");
+  if(model!==SOL_PLANNER_MODEL&&model!=="gpt-6-luna")throw new Error("Only the two pinned trial models may plan");
   const body=JSON.stringify({model,input:[{role:"developer",content:rules},{role:"user",content:JSON.stringify(input)}],
-    reasoning:{effort:"low"},max_output_tokens:SOL_PLANNER_OUTPUT_TOKENS,parallel_tool_calls:false,
+    service_tier:"default",reasoning:{effort:"low"},max_output_tokens:SOL_PLANNER_OUTPUT_TOKENS,parallel_tool_calls:false,
     tools:[{type:"function",name:"record_plan",description:"Return one proposed plan. This function cannot execute actions.",parameters:schema,strict:true}],
     tool_choice:{type:"function",name:"record_plan"}});
   if(new TextEncoder().encode(body).length>SOL_PLANNER_MAX_REQUEST_BYTES)throw new Error("Planner input too large");

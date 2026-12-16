@@ -102,6 +102,6 @@ test("Sol parser refuses multiple functions, malformed replies and unsupported m
     assert.equal(await planner(input),null);
     assert.equal(requests,1,"no retry");
   }
-  assert.throws(()=>solPayload(input,"gpt-6-luna"),/Only an explicit Sol/);
+  assert.throws(()=>solPayload(input,"not-an-approved-planner"),/Only the two pinned trial models/);
   assert.throws(()=>solPayload({...input,outcomeEvidence:["x".repeat(12000)]}),/too large/);
 });

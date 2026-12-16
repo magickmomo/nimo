@@ -70,9 +70,9 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-export async function tick(env: Env, experiment = false, options?:{planner?:ReplayPlanner}) {
+export async function tick(env: Env, experiment = false, options?:{planner?:ReplayPlanner;isolatedReplay?:true}) {
   // Only a replay may supply the scripted adapter. No live provider or budget path yet.
-  const replayPlanner=experiment&&env.BOUNDED_GOALS==="true"?options?.planner:undefined;
+  const replayPlanner=(experiment||options?.isolatedReplay===true)&&env.BOUNDED_GOALS==="true"?options?.planner:undefined;
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
   // Sleep stops decisions *before* any model call or usage quota reservation.
