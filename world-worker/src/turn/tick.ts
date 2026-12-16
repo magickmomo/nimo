@@ -27,7 +27,7 @@ import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { FLOWER_PICK_SLOTS,refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
+import { refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -222,14 +222,14 @@ export async function tick(env: Env, experiment = false) {
     remainingToday:oracleRemainingToday,
     ...(oracleWithinReach?{cost:freeOracle?0:ORACLE_COST}:{}),
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
-  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,bagSlotsFree:garden.capacity-garden.inventoryUsed},adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleCounts,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:garden.capacity-garden.inventoryUsed>=FLOWER_PICK_SLOTS?pickableFlowerPatches(position,wildflowers.patches):[],
+     {pickableIds:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
@@ -251,7 +251,7 @@ export async function tick(env: Env, experiment = false) {
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
     env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
   const stockedTrees=new Set<string>();
-  if(allowTravel&&garden.inventoryUsed<garden.capacity&&food.trees.some(t=>(t.last_seen_stock??0)>0)){
+  if(allowTravel&&food.trees.some(t=>(t.last_seen_stock??0)>0)){
     const rows=await env.DB.prepare("SELECT id FROM world_food_trees WHERE stock>0 AND last_seen_stock>0 LIMIT 32").all<{id:string}>();
     for(const row of rows.results)stockedTrees.add(row.id);
   }

@@ -14,7 +14,7 @@ import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot 
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
 import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult, nearObject, type SaleQuote } from "../garden";
-import { FLOWER_PICK_SLOTS,pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
+import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
 import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
@@ -190,7 +190,6 @@ export async function executeAction(env: Env, {
         toolOutcome=restAtGardenNook(position);
         await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
       } else if (call.name === "pick_flowers") {
-        if((menu.bagSlotsFree??Infinity)<FLOWER_PICK_SLOTS)throw Error("You need two free bag slots for the flower and a possible seed.");
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
@@ -212,7 +211,6 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
         actionOutcome=discardActionOutcome(call.name,call.kind);
       } else if (call.name === "pick_fruit") {
-        if((menu.bagSlotsFree??Infinity)<1)throw Error("Your bag is full. Free one slot to pick fruit.");
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
           ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);
