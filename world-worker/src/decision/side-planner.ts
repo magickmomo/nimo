@@ -4,7 +4,7 @@ import type {ActionOutcome} from "../turn/action-outcome";
 export type PlanTrigger="goal_closed"|"goal_set_aside"|"three_turns_without_progress"|"project_completed"|"start_of_day"|"no_active_plan";
 export type PlannerInput={
   trigger:PlanTrigger;goal:string|null;previousGoal:GoalResolution|null;
-  fullness:number;coins:number;projects:{id:number;title:string;objective:string;nextStep:string}[];
+  position?:{x:number;y:number};fullness:number;coins:number;projects:{id:number;title:string;objective:string;nextStep:string}[];
   receipts:{id:number;event:string;outcome:string}[];outcomeEvidence:string[];lastOutcome:ActionOutcome|null;
   previousPlan:{goal:string;observedUse:"seen"|"not_seen"}|null;
 };

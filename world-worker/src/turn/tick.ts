@@ -611,12 +611,12 @@ export async function tick(env: Env, experiment = false, options?:{planner?:Repl
       streak,previousStreak:priorPlanner?.noProgress??0});
     if(why){
       try{
-        const [recent,projectsNow,money]=await Promise.all([events(env.DB,24),projectList(env.DB),vendingSnapshot(env.DB)]);
+        const [recent,projectsNow,money,at]=await Promise.all([events(env.DB,24),projectList(env.DB),vendingSnapshot(env.DB),getWalkablePosition(env.DB)]);
         const outcomeEvidence=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
           menu,garden,vending:money,needs:["fullness","coins"],goal:next.currentGoal,mealsOnly:false,
         })).catch(()=>[]);
         const input:PlannerInput={trigger:why,goal:next.currentGoal,previousGoal:completed??next.lastBoundedGoal??null,
-          fullness:Math.round(100*fullnessFromHunger(next.emotions.hunger)),coins:money.coins,
+          position:displayPoint(at),fullness:Math.round(100*fullnessFromHunger(next.emotions.hunger)),coins:money.coins,
           projects:projectsNow.filter(p=>p.status==="active").slice(0,3)
             .map(p=>({id:p.id,title:p.title.slice(0,100),objective:p.objective.slice(0,160),nextStep:p.next_step.slice(0,120)})),
           receipts:recent.filter(e=>e.kind==="tool"&&e.action!==null&&eligibleEvent({...e,action:e.action})).slice(0,6)

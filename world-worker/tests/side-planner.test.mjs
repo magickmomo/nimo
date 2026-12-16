@@ -4,6 +4,7 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
 const {acceptPlan,activePlan,plannerStreak,plannerTrigger,runReplayPlanner}=await importTypeScript(new URL("../src/decision/side-planner.ts",import.meta.url));
+const {solPlanner,solPayload,SOL_PLANNER_OUTPUT_TOKENS}=await importTypeScript(new URL("../src/decision/sol-planner.ts",import.meta.url));
 const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 const {tick}=await loadWorldWorker();
 const when=new Date("2026-12-16T08:00:00Z");
@@ -34,7 +35,7 @@ test("triggers fire on boundaries, not on routine turns, and old plans expire",a
   const bad=await runReplayPlanner(()=>{throw Error("unavailable");},input,prior,after,false);
   assert.equal(bad.active.goal,aim);
 });
-test("real Worker commits the action first; Luna receives a scripted plan only in the dynamic tail",async t=>{
+test("real Worker commits the action first; Luna receives the mock Sol plan only in the dynamic tail",async t=>{
   t.mock.timers.enable({apis:["Date"],now:when});
   const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
   const env={DB,OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",BOUNDED_GOALS:"true",
@@ -49,12 +50,22 @@ test("real Worker commits the action first; Luna receives a scripted plan only i
   t.mock.method(crypto.subtle,"digest",async()=>digest.buffer.slice(digest.byteOffset,digest.byteOffset+digest.byteLength));
   env.ARCHIVES={get:async()=>({size:bytes.length,arrayBuffer:async()=>bytes.buffer}),put:async()=>{}};
   const seen=[];
-  const options={planner:x=>{seen.push({input:x,tick:state().tickCount});return seen.length===1?draft:null;}};
+  const options={planner:solPlanner(async body=>{
+    const p=JSON.parse(body);
+    assert.equal(p.model,"gpt-6-sol");
+    assert.equal(p.max_output_tokens,SOL_PLANNER_OUTPUT_TOKENS);
+    assert.deepEqual(p.tools.map(tool=>tool.name),["record_plan"]);
+    const x=JSON.parse(p.input[1].content);
+    seen.push({input:x,tick:state().tickCount});
+    return Response.json({status:"completed",output:[{type:"function_call",name:"record_plan",
+      arguments:JSON.stringify(seen.length===1?draft:null)}]});
+  })};
   const requests=[];
   t.mock.method(globalThis,"fetch",async (url,req)=>{
     assert.equal(String(url),"https://api.openai.com/v1/responses");
     const p=JSON.parse(req.body);
     requests.push(p);
+    assert.equal(p.model,"gpt-6-luna");
     const context=JSON.parse(p.input[2].content);
     assert.equal(context.plan?.goal,requests.length===2?aim:undefined);
     const response=requests.length===2
@@ -75,4 +86,22 @@ test("real Worker commits the action first; Luna receives a scripted plan only i
   assert.deepEqual(requests[0].tools,requests[1].tools);
   assert.deepEqual(requests[0].input[0],requests[1].input[0]);
   assert.equal(requests.length,2);
+});
+
+
+test("Sol parser refuses multiple functions, malformed replies and unsupported model IDs",async()=>{
+  const call={type:"function_call",name:"record_plan",arguments:JSON.stringify(draft)};
+  for(const response of [
+    {status:"incomplete",output:[call]},
+    {status:"completed",output:[call,call]},
+    {status:"completed",output:[{...call,name:"travel_to"}]},
+    {status:"completed",output:[{...call,arguments:"not JSON"}]},
+  ]){
+    let requests=0;
+    const planner=solPlanner(async()=>{requests++;return Response.json(response);});
+    assert.equal(await planner(input),null);
+    assert.equal(requests,1,"no retry");
+  }
+  assert.throws(()=>solPayload(input,"gpt-6-luna"),/Only an explicit Sol/);
+  assert.throws(()=>solPayload({...input,outcomeEvidence:["x".repeat(12000)]}),/too large/);
 });
