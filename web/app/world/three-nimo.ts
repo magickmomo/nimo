@@ -6,10 +6,10 @@ import {makeNimoSleep} from "./three-nimo-sleep";
 import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
+import {easeNimoHeading,nimoPoseHeading,NIMO_VIEWER_HEADING} from "./three-nimo-facing";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
 const ASSET="/models/world-005/nimo.glb?v=felt-capsule-preview";
-const FRONT=Math.PI/4-.16;
 
 // No rig, network polling or additional animation loop. The route supplies
 // the gait phase, and the renderer's existing wind frames supply idle time.
@@ -76,9 +76,17 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     }).catch(()=>{/* The built-in helmet stays visible if the download fails. */});
   };
 
-  let stride=0,bob=0,lastHeading=FRONT;
+  let stride=0,bob=0,lastHeading=NIMO_VIEWER_HEADING;
+  let turn: {from:number;to:number;start:number|null}|null=null;
+  let previousMode:string|undefined;
 
   const pose=(time:number,still:boolean)=>{
+    if(turn){
+      turn.start??=time;
+      const progress=still?1:(time-turn.start)/.24;
+      pivot.rotation.y=easeNimoHeading(turn.from,turn.to,progress);
+      if(progress>=1)turn=null;
+    }
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
     const swing=still||sleeping?0:stride;
     const crouch=sleeping ? .70 : 1;
@@ -111,7 +119,16 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       bob=lift*.017;
       object.position.set(x,seatHeight,z);
       if(heading!==undefined&&Number.isFinite(heading))lastHeading=heading;
-      pivot.rotation.y=seated?BENCH_ROTATION:lastHeading;
+      const faceViewer=mode==="idle"||mode==="think";
+      const fromIdle=previousMode==="idle"||previousMode==="think";
+      const target=nimoPoseHeading(mode,lastHeading,BENCH_ROTATION);
+      if(faceViewer&&previousMode!==undefined&&!fromIdle){
+        turn={from:pivot.rotation.y,to:target,start:null};
+      }else if(!faceViewer||!turn){
+        pivot.rotation.y=target;
+        turn=null;
+      }
+      previousMode=mode;
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);
