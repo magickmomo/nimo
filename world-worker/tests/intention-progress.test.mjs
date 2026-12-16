@@ -110,14 +110,16 @@ test("recent attempts stay bounded and label failed and unchanged outcomes",asyn
   const {tick}=await loadWorldWorker();
   // Start beside an inspectable tree and make one unambiguous failed movement.
   sqlite.exec("UPDATE world_position SET x=4,y=2");
-  let fn="travel_to", args={x:5,y:3,goal:"Inspect the same area",intentDisposition:"keep"};
+  let fn="travel_to", args={x:5,y:4,goal:"Inspect the same area",intentDisposition:"keep"};
   const inputs=[];
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     inputs.push(payloadContext(JSON.parse(init.body)));
+    if(fn==="travel_to")sqlite.exec("UPDATE world_journey SET status='paused' WHERE id=1");
     return result(fn,args);
   });
   const run=()=>tick(env(DB),true);
   assert.equal((await run()).status,"ok");
+  sqlite.exec("UPDATE world_journey SET status='idle' WHERE id=1");
   fn="inspect";args={direction:"north",goal:null,intentDisposition:"keep"};
   for(let i=0;i<7;i++)assert.equal((await run()).status,"ok");
   assert.equal(inputs[1].intentionProgress.attempts[0].status,"failed");

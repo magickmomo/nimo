@@ -14,7 +14,7 @@ export type GardenPlan={
   goal:string;criteria:GoalContract;projectId:number|null;nextStep:string;lesson:string|null;lessonEvidenceId:number|null;
   trigger:PlanTrigger;createdAt:string;expiresAt:string;
 };
-export type PlannerState={active:GardenPlan|null;lastAttemptAt:string;lastReason:PlanTrigger;seen:boolean;noProgress?:number;receiptIds?:number[]};
+export type PlannerState={active:GardenPlan|null;lastAttemptAt:string;lastReason:PlanTrigger;seen:boolean;noProgress?:number;receiptIds?:number[];lastResolution?:GoalResolution};
 export const planGuidance="plan is your own tentative direction, not an order. Use it if it still fits; adapt the next step to current availability. If adopting its goal, use its doneWhen or choose a better finite finish line. The plan itself proves nothing.";
 
 const TTL=24*60*60*1000, RETRY=15*60*1000;
@@ -86,5 +86,5 @@ export async function runReplayPlanner(
   const existing=activePlan(prior,now);
   return {active:result??existing,lastAttemptAt:now.toISOString(),lastReason:input.trigger,
     seen:result?false:existing?prior?.seen??false:false,noProgress:prior?.noProgress??0,
-    receiptIds:!result&&existing?prior?.receiptIds??[]:[]};
+    receiptIds:!result&&existing?prior?.receiptIds??[]:[],lastResolution:prior?.lastResolution};
 }

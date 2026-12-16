@@ -336,7 +336,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    tools=[stableQueueTool(menu,stableMental,Boolean(fixedWorldPrompt))];
+    const recover=Boolean(fixedWorldPrompt&&!pendingMessage&&state.retryOfferedActions);
+    tools=[stableQueueTool(menu,stableMental,Boolean(fixedWorldPrompt)&&!recover,recover)];
 
   }
   if(boundedGoalEnabled){

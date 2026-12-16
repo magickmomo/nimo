@@ -7,7 +7,7 @@ import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
-import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
+import { resolveCoordinateTravel, objectTravelDestination, JourneyError } from "../navigation";
 import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
@@ -136,17 +136,29 @@ export async function executeAction(env: Env, {
       } else if (call.name === "travel_to") {
         const from = await getPosition(env.DB);
         const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
-        let route: Point[];
-        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
-        catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
-        toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
-        await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
-        const arrival=await advanceJourney(env.DB,new Date(),true);
-        if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
-          const effect=await observedPosition(env.DB,from,arrival.position);
-          movementEffect=effect;
-          outcomeEventId=toolEventId=arrival.arrivalEventId;
-          toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+        let route: Point[], to:Point, objectId:string|null;
+        try {
+          ({to,objectId}=resolveCoordinateTravel(from,call.x,call.y,perception));
+          route=from.x===to.x&&from.y===to.y?[from]:await beginJourney(env.DB,from,to);
+        }catch(error){await finishTrace(env.DB,trace,"failed",String(error));throw error;}
+        if(route.length===1){
+          movementEffect=await observedPosition(env.DB,from,to,objectId??undefined);
+          toolOutcome=objectId?`Already beside ${objectId}; no movement.`:`Already at (${call.x}, ${call.y}); no movement.`;
+          await finishTrace(env.DB,trace,"completed","No movement needed");
+          await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_UNCHANGED");
+          // No proof of travel and no queued tail for a coordinate no-op.
+          outcomeEventId=null;
+        }else{
+          const p=displayPoint(to);
+          toolOutcome=`TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${p.x}, ${p.y}); ${route.length-1} steps${objectId?` (approaching ${objectId})`:""}`;
+          await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
+          const arrival=await advanceJourney(env.DB,new Date(),true);
+          if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
+            const effect=await observedPosition(env.DB,from,arrival.position,objectId??undefined);
+            movementEffect=effect;
+            outcomeEventId=toolEventId=arrival.arrivalEventId;
+            toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+          }
         }
         // Each verified waypoint will receive its own reward in advanceJourney.
         // Starting a journey does not earn points.
