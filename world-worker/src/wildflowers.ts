@@ -6,6 +6,7 @@ import {INVENTORY_CAPACITY} from "./garden";
 export const FLOWER_START={id:"wildflowers_001",x:13,y:11} as const;
 export const FLOWER_REGROW_MS=5*60*1000;
 export const FLOWER_PATCH_LIMIT=12;
+export const FLOWER_PICK_SLOTS=2;
 export type FlowerPatch={id:string;x:number;y:number;blooms:number;regrow_at:number|null;planted_at:number};
 export type FlowerItem={id:number;kind:"wildflower"|"flower_seed";created_at:string};
 export type WildflowerState={patches:FlowerPatch[];inventory:FlowerItem[]};
@@ -81,13 +82,13 @@ export async function pickFlowers(db:D1Database,pos:Point,patchId:string,key:str
   .bind(patchId).first<FlowerPatch>();
  if(!patch||!flowerInReach(pos,patch)||patch.blooms<=0)
   throw Error("Stand on or directly next to blooming wildflowers to pick them");
- if(await flowerInventoryRoom(db)<2)throw Error("You need two free bag slots for the flower and a possible seed.");
+ if(await flowerInventoryRoom(db)<FLOWER_PICK_SLOTS)throw Error("You need two free bag slots for the flower and a possible seed.");
  const seed=flowerSeedDrop(random());
  const now=Date.now();
  await db.batch([
   guard(db,key,"pick_flowers",patchId,
     "EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND blooms>0 AND x=? AND y=?) AND "+
-    ROOM_SQL+"<=?",[patchId,patch.x,patch.y,INVENTORY_CAPACITY-2]),
+    ROOM_SQL+"<=?",[patchId,patch.x,patch.y,INVENTORY_CAPACITY-FLOWER_PICK_SLOTS]),
   db.prepare("UPDATE wildflower_patches SET blooms=blooms-1,regrow_at=COALESCE(regrow_at,?) WHERE id=? AND blooms>0")
     .bind(now+FLOWER_REGROW_MS,patchId),
   db.prepare("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')"),

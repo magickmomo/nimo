@@ -35,11 +35,12 @@ test("fruit picking reports shared bag capacity, then succeeds at the same tree 
  const stock=()=>f.sqlite.prepare("SELECT stock FROM world_food_trees WHERE id='tree_003'").get().stock;
  const before=stock();
  assert.match((await f.run()).toolOutcome,/bag is full. Free one slot to pick fruit/);
- assert.deepEqual(f.tool(0).parameters.properties.treeId.enum,["tree_003"]);
+ assert.equal(f.tool(0),undefined);
  assert.equal(stock(),before);
  assert.equal(count(f.sqlite,"world_food_inventory"),1);
  f.sqlite.exec(removeFlower);
  assert.match((await f.run()).toolOutcome,/PICK OK/);
+ assert.deepEqual(f.tool(1).parameters.properties.treeId.enum,["tree_003"]);
  assert.equal(stock(),before-1);
  assert.equal(count(f.sqlite,"world_food_inventory"),2);
  assert.ok(f.saw(1,"Free one slot to pick fruit"));
@@ -54,7 +55,7 @@ test("standing on a visible wildflower patch permits picking without bypassing t
    ${flowers(8)}`);
  const blooms=()=>f.sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id='wildflowers_001'").get().blooms;
  assert.match((await f.run()).toolOutcome,/two free bag slots/);
- assert.deepEqual(f.tool(0).parameters.properties.patchId.enum,["wildflowers_001"]);
+ assert.equal(f.tool(0),undefined);
  const view=i=>JSON.parse(f.requests[i].input.split("\n\n")[1]).perception;
  assert.deepEqual(view(0).position,{x:14,y:12});
  assert.deepEqual(view(0).wildflowers.find(p=>p.id==="wildflowers_001"),
@@ -63,6 +64,7 @@ test("standing on a visible wildflower patch permits picking without bypassing t
  assert.equal(count(f.sqlite,"wildflower_inventory"),8);
  f.sqlite.exec(removeFlower);
  assert.match((await f.run()).toolOutcome,/Picked a wildflower/);
+ assert.deepEqual(f.tool(1).parameters.properties.patchId.enum,["wildflowers_001"]);
  assert.equal(blooms(),2);
  assert.ok(f.saw(1,"two free bag slots"));
  f.sqlite.exec("UPDATE wildflower_patches SET blooms=0,regrow_at=NULL WHERE id='wildflowers_001'");

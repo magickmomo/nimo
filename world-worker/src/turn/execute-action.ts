@@ -7,14 +7,14 @@ import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
-import { travelDestination, objectTravelDestination, JourneyError } from "../navigation";
+import { resolveCoordinateTravel, objectTravelDestination, JourneyError } from "../navigation";
 import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
 import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult, nearObject, type SaleQuote } from "../garden";
-import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
+import { FLOWER_PICK_SLOTS,pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
 import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
@@ -134,17 +134,29 @@ export async function executeAction(env: Env, {
       } else if (call.name === "travel_to") {
         const from = await getPosition(env.DB);
         const trace = await startTrace(env.DB,"travel",`Travel from (${displayPoint(from).x},${displayPoint(from).y}) to (${call.x},${call.y})`);
-        let route: Point[];
-        try {route = await beginJourney(env.DB, from, travelDestination(call.x,call.y));}
-        catch (error) {await finishTrace(env.DB,trace,"failed",String(error));throw error;}
-        toolOutcome = `TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${call.x}, ${call.y}); ${route.length-1} steps`;
-        await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
-        const arrival=await advanceJourney(env.DB,new Date(),true);
-        if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
-          const effect=await observedPosition(env.DB,from,arrival.position);
-          movementEffect=effect;
-          outcomeEventId=toolEventId=arrival.arrivalEventId;
-          toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+        let route: Point[], to:Point, objectId:string|null;
+        try {
+          ({to,objectId}=resolveCoordinateTravel(from,call.x,call.y,perception));
+          route=from.x===to.x&&from.y===to.y?[from]:await beginJourney(env.DB,from,to);
+        }catch(error){await finishTrace(env.DB,trace,"failed",String(error));throw error;}
+        if(route.length===1){
+          movementEffect=await observedPosition(env.DB,from,to,objectId??undefined);
+          toolOutcome=objectId?`Already beside ${objectId}; no movement.`:`Already at (${call.x}, ${call.y}); no movement.`;
+          await finishTrace(env.DB,trace,"completed","No movement needed");
+          await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_UNCHANGED");
+          // No proof of travel and no queued tail for a coordinate no-op.
+          outcomeEventId=null;
+        }else{
+          const p=displayPoint(to);
+          toolOutcome=`TRAVEL START: (${displayPoint(from).x}, ${displayPoint(from).y}) to (${p.x}, ${p.y}); ${route.length-1} steps${objectId?` (approaching ${objectId})`:""}`;
+          await recordToolEvent(env.DB, "tool", toolOutcome, "TRAVEL_START");
+          const arrival=await advanceJourney(env.DB,new Date(),true);
+          if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
+            const effect=await observedPosition(env.DB,from,arrival.position,objectId??undefined);
+            movementEffect=effect;
+            outcomeEventId=toolEventId=arrival.arrivalEventId;
+            toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+          }
         }
         // Each verified waypoint will receive its own reward in advanceJourney.
         // Starting a journey does not earn points.
@@ -178,6 +190,7 @@ export async function executeAction(env: Env, {
         toolOutcome=restAtGardenNook(position);
         await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
       } else if (call.name === "pick_flowers") {
+        if((menu.bagSlotsFree??Infinity)<FLOWER_PICK_SLOTS)throw Error("You need two free bag slots for the flower and a possible seed.");
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
@@ -199,6 +212,7 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_DISCARDED");
         actionOutcome=discardActionOutcome(call.name,call.kind);
       } else if (call.name === "pick_fruit") {
+        if((menu.bagSlotsFree??Infinity)<1)throw Error("Your bag is full. Free one slot to pick fruit.");
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
           ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);

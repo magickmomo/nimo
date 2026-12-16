@@ -27,7 +27,7 @@ import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
+import { FLOWER_PICK_SLOTS,refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -222,14 +222,14 @@ export async function tick(env: Env, experiment = false) {
     remainingToday:oracleRemainingToday,
     ...(oracleWithinReach?{cost:freeOracle?0:ORACLE_COST}:{}),
     ...(experimentOracle?{remainingRun:oracleRemainingToday}:{})};
-  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,food,adjacentTreeIds,
+  const baseMenu = buildActionMenu(priority,perception.directions,seenObjectIds,objects,pendingMessage !== null,{...food,bagSlotsFree:garden.capacity-garden.inventoryUsed},adjacentTreeIds,
     {adjacent:isAdjacentToVending(position),inspected:vending.inspected,itemIds:vending.items.filter(item=>item.available && (item.id!=="sketchpad"||!sketchbook.owned)).map(item=>item.id)},
     {plotIds:adjacentPlots,tools:gardenTools,saleItems,saleCounts,saleQuote,seedIds,waterPlotIds,plantPlotIds,harvestPlotIds},
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:pickableFlowerPatches(position,wildflowers.patches),
+     {pickableIds:garden.capacity-garden.inventoryUsed>=FLOWER_PICK_SLOTS?pickableFlowerPatches(position,wildflowers.patches):[],
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
@@ -251,7 +251,7 @@ export async function tick(env: Env, experiment = false) {
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
     env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
   const stockedTrees=new Set<string>();
-  if(allowTravel&&food.trees.some(t=>(t.last_seen_stock??0)>0)){
+  if(allowTravel&&garden.inventoryUsed<garden.capacity&&food.trees.some(t=>(t.last_seen_stock??0)>0)){
     const rows=await env.DB.prepare("SELECT id FROM world_food_trees WHERE stock>0 AND last_seen_stock>0 LIMIT 32").all<{id:string}>();
     for(const row of rows.results)stockedTrees.add(row.id);
   }
@@ -366,11 +366,17 @@ export async function tick(env: Env, experiment = false) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
       await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
+      // One rejection earns a constrained retry on the next normal decision.
+      // No immediate model call and no persistent narrowing after success.
+      if(cachedWorldPrompt&&reasonCode==="plan_first_step_unavailable"&&diagnostic){
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true')) WHERE id=1 AND next_tick=?")
+          .bind(leaseUntil).run();
+      }
       await releaseDecisionSlot();
       return { status: "model_error" };
     }
@@ -386,7 +392,7 @@ export async function tick(env: Env, experiment = false) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -554,6 +560,7 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   delete (next as BudgetWorldState).budgetPause;
+  if(modelTrace!==undefined&&!pendingMessage)delete next.retryOfferedActions;
   const saved=JSON.stringify(next);
   if (d.reflectionCommitment) {
     const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);

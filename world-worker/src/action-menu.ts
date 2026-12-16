@@ -15,6 +15,7 @@ export type ActionMenu = {
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];
+  bagSlotsFree?:number;
   edibleItems?: readonly string[];
   heldFruit: ("amber"|"blue"|"red")[];
   discardFruitChoices?: ActionMenu["heldFruit"];
@@ -58,7 +59,7 @@ export function buildActionMenu(
   seenObjectIds: readonly string[],
   objects: readonly MemObject[],
   hasPendingVisitor = false,
-  food: {trees:{id:string;last_seen_stock:number|null}[];inventory:{fruit:"amber"|"blue"|"red"}[];capacity:number}={trees:[],inventory:[],capacity:9},
+  food: {trees:{id:string;last_seen_stock:number|null}[];inventory:{fruit:"amber"|"blue"|"red"}[];capacity:number;bagSlotsFree?:number}={trees:[],inventory:[],capacity:9},
   adjacentTreeIds: readonly string[] = [],
   vending:{adjacent:boolean;inspected:boolean;itemIds:string[]}={adjacent:false,inspected:false,itemIds:[]},
   garden:{plotIds:string[];tools:string[];saleItems:string[];saleCounts?:ReadonlyMap<string,number>;saleQuote?:SaleQuote;waterPlotIds?:readonly string[];plantPlotIds?:readonly string[];harvestPlotIds?:readonly string[];seedIds?:readonly string[]}={plotIds:[],tools:[],saleItems:[]},
@@ -87,8 +88,8 @@ export function buildActionMenu(
   if(travelTargets.length)tools.push("travel_to_object");
   if(inspectDirections.length) tools.push("inspect");
   if(noteObjectIds.length) tools.push("remember_object");
-  // Let nearby stocked trees explain a full bag instead of hiding Pick.
-  const pickTreeIds=adjacentTreeIds.filter(id=>food.trees.some(t=>t.id===id && (t.last_seen_stock??0)>0));
+  // Actual shared bag room is known at this point; enforce it again on commit.
+  const pickTreeIds=(food.bagSlotsFree??(food.capacity-food.inventory.length))<1?[]:adjacentTreeIds.filter(id=>food.trees.some(t=>t.id===id && (t.last_seen_stock??0)>0));
   const heldFruit=[...new Set(food.inventory.map(item=>item.fruit))];
   if(pickTreeIds.length)tools.push("pick_fruit");
   if(heldFruit.length)tools.push("eat_fruit","discard_fruit");
@@ -110,7 +111,7 @@ export function buildActionMenu(
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
-  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
+  return {tools,inspectDirections,noteObjectIds,pickTreeIds,bagSlotsFree:food.bagSlotsFree,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
 }
 
 export function withGalleryChoices(menu:ActionMenu,choices:readonly {id:number;title:string}[]):ActionMenu {
