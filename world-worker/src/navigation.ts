@@ -14,6 +14,16 @@ export function travelDestination(x: number, y: number) {
   return {x:x-1,y:y-1};
 }
 
+/** A visible landmark's footprint isn't a standing tile. Approach that
+ * same landmark, never infer a target for an unseen or unreachable tile. */
+export function resolveCoordinateTravel(from:Point,x:number,y:number,perception:ReturnType<typeof modelPerception>){
+  const requested=travelDestination(x,y);
+  if(isWalkable(requested))return {to:requested,objectId:null};
+  const object=objectAt(requested);
+  if(!object||!perception.visibleObjects.some(o=>o.id===object.id))throw new JourneyError("blocked_destination");
+  return {to:objectTravelDestination(from,object.id,perception),objectId:object.id};
+}
+
 export function navigationContext(
   perception: ReturnType<typeof modelPerception>,
   seen: {x:number;y:number}[],

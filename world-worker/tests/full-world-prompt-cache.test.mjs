@@ -78,3 +78,42 @@ test("disabled flag and unverified R2 content both keep the old request",async t
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal(calls,2);
 });
+
+test("an unavailable fixed action constrains the next paid decision, then restores the cached schema",async t=>{
+  const {env,sqlite}=setup(t);
+  archive(t,env);
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body);requests.push(p);
+    if(requests.length===1)return reply({...remember,now:{choice:{action:"travel_to_object",objectId:"not-an-object"},goal:null,intentDisposition:"keep"}});
+    return reply(remember);
+  });
+  const recovery=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state).retryOfferedActions;
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.equal(recovery(),true);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(recovery(),undefined);
+  assert.equal((await tick(env,true)).status,"ok");
+  const variants=p=>p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
+  const travel=p=>variants(p).find(v=>v.properties.action.enum[0]==="travel_to_object").properties.objectId;
+  const offered=JSON.parse(requests[1].input[2].content).availability.travelObjectIds;
+  assert.ok(offered.length);
+  assert.deepEqual(travel(requests[1]).enum,offered);
+  assert.ok(!variants(requests[1]).some(v=>v.properties.action.enum[0]==="eat_fruit"));
+  assert.equal(travel(requests[0]).enum,undefined);
+  assert.deepEqual(requests[0].tools,requests[2].tools);
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  assert.equal(requests.length,3);
+});
+
+test("today's blocked landmark coordinate approaches the same visible object",async t=>{
+  const {env,sqlite}=setup(t);
+  archive(t,env);
+  sqlite.exec("UPDATE world_position SET x=2,y=7");
+  t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"travel_to",x:6,y:10},goal:null,intentDisposition:"keep"}}));
+  const one=await tick(env,true);
+  assert.equal(one.status,"ok");
+  // Replay continues a legitimate multi-tile journey without another decision.
+  assert.ok(sqlite.prepare("SELECT id FROM events WHERE action='TRAVEL_START' AND content LIKE '%approaching%'").get());
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='TRAVEL_ERROR'").get().n,0);
+});

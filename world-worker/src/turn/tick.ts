@@ -366,11 +366,17 @@ export async function tick(env: Env, experiment = false) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
       await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
+      // One rejection earns a constrained retry on the next normal decision.
+      // No immediate model call and no persistent narrowing after success.
+      if(cachedWorldPrompt&&reasonCode==="plan_first_step_unavailable"&&diagnostic){
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true')) WHERE id=1 AND next_tick=?")
+          .bind(leaseUntil).run();
+      }
       await releaseDecisionSlot();
       return { status: "model_error" };
     }
@@ -386,7 +392,7 @@ export async function tick(env: Env, experiment = false) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -554,6 +560,7 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   delete (next as BudgetWorldState).budgetPause;
+  if(modelTrace!==undefined&&!pendingMessage)delete next.retryOfferedActions;
   const saved=JSON.stringify(next);
   if (d.reflectionCommitment) {
     const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);
