@@ -1,3 +1,4 @@
+import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
 import {TERMINAL_ACTION} from "../action-menu";
@@ -402,7 +403,7 @@ export async function tick(env: Env, experiment = false) {
         travelIntent:d.intentDisposition==="complete"?"complete":"keep"};
       const abandon=d.intentDisposition==="abandon";
       d={...actionDecision({name:"travel_to_object",objectId:insertedDestination},d.goal),
-        goalReview:d.goalReview,intentionUpdate:d.intentionUpdate};
+        goalReview:d.goalReview,intentionUpdate:d.intentionUpdate,boundedGoalEnabled:d.boundedGoalEnabled,goalContract:d.goalContract};
       if(abandon)d.intentDisposition="abandon";
     }else if(d.sequenceTail?.length)carrySequence={
       ...beginActionSequence(d.sequenceTail,now.getTime(),Boolean(urgentNeed)),
@@ -429,7 +430,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
@@ -506,6 +507,32 @@ export async function tick(env: Env, experiment = false) {
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  let boundedUpdate=d.intentionUpdate;
+  let boundedResolved=false;
+  // Queued steps share the persisted contract, not the original model reply.
+  const hasBoundedGoal=!!state.boundedGoal&&state.boundedGoal.goal===state.currentGoal;
+  if(!pendingMessage&&!urgentNeed&&!experimentalGoalReview&&
+    ((d.boundedGoalEnabled&&(d.goalContract||hasBoundedGoal))||
+      (env.BOUNDED_GOALS==="true"&&queued&&hasBoundedGoal))){
+    const resolved=applyBoundedGoal({before:state.currentGoal,proposed:next.currentGoal,
+      abandon:d.intentionUpdate?.operation==="abandon"||d.intentDisposition==="abandon",
+      prior:state.boundedGoal,contract:d.goalContract,tick:next.tickCount,
+      receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
+        !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
+        ?{id:toolEventId,event:committedEvent,position:displayPoint(position)}:undefined});
+    next.currentGoal=resolved.goal;
+    next.boundedGoal=resolved.active;
+    boundedUpdate=d.intentionUpdate?.goal===next.currentGoal&&state.currentGoal!==next.currentGoal
+      ?d.intentionUpdate:undefined;
+    if(resolved.resolution){
+      boundedResolved=true;
+      next.lastBoundedGoal=resolved.resolution;
+      const finished=resolved.resolution.status==="completed";
+      boundedUpdate={operation:finished?"complete":"abandon",goal:null,
+        reason:finished?"Recorded outcomes met the goal's stopping condition.":"No progress within the chosen turn limit.",
+        evidenceEventIds:resolved.resolution.evidence};
+    }
+  }
   if(experimentalGoalReview&&(d.goalReview||(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview?.completionReceipt)){
     const prior=(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;
     const completionReceipt=state.currentGoal===next.currentGoal?completionReceiptAfter(prior?.completionReceipt,
@@ -528,9 +555,9 @@ export async function tick(env: Env, experiment = false) {
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
       d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,
-      d.intentionUpdate);
+      boundedUpdate);
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
-      update:d.intentionUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
+      update:boundedUpdate??null,newestAttempt:d.toolCall?next.intentionProgress.attempts.at(-1):null}));
   }
   // A quantity quote is not a sale. Only carry an explicit matching
   // confirmation into that dialogue; otherwise return control to Nimo.
@@ -546,7 +573,7 @@ export async function tick(env: Env, experiment = false) {
   const mayCarry=newSaleQuote
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
-  if(!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)};
   }
