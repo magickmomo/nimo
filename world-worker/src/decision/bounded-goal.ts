@@ -11,7 +11,7 @@ type Tile={x:number;y:number};
 export type GoalContract={outcomes:Milestone[];stopAfter:number;at:Tile|null};
 export type BoundedGoal={goal:string;contract:GoalContract;evidence:number[];withoutProgress:number};
 export type GoalResolution={goal:string;status:"completed"|"stalled";evidence:number[];tick:number};
-type Receipt={id:number;event:string;position:Tile};
+export type GoalReceipt={id:number;event:string;position:Tile};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 export const boundedGoalField={anyOf:[{type:"null"},obj({
@@ -34,9 +34,18 @@ export function parseContract(value:unknown):GoalContract|undefined {
   return {outcomes:[...outcomes],stopAfter,at:at===null||outcomes.at(-1)==="code_draft"?null:{x:at.x,y:at.y}};
 }
 
+// Both the actor goal and the planner finish line use the same receipt rules.
+export function matchingGoalReceipt(contract:GoalContract,evidence:readonly number[],receipt?:GoalReceipt):number|undefined {
+  const i=evidence.length,wanted=contract.outcomes[i];
+  const at=i===contract.outcomes.length-1&&wanted!=="code_draft"?contract.at:null;
+  if(wanted&&receipt&&Number.isSafeInteger(receipt.id)&&receipt.id>0&&
+    !evidence.includes(receipt.id)&&receipt.event===milestones[wanted]&&
+    (!at||receipt.position.x===at.x&&receipt.position.y===at.y))return receipt.id;
+}
+
 export function applyBoundedGoal(input:{
   before:string|null; proposed:string|null; abandon:boolean; contract?:GoalContract;
-  prior?:BoundedGoal|null; receipt?:Receipt; tick:number;
+  prior?:BoundedGoal|null; receipt?:GoalReceipt; tick:number;
 }) {
   const {before,proposed,abandon,contract,receipt,tick}=input;
   const prior=input.prior?.goal===before ? input.prior : null;
@@ -51,13 +60,9 @@ export function applyBoundedGoal(input:{
     started=true;goal=proposed;active={goal,contract,evidence:[],withoutProgress:0};
   }
   if(!active)return {goal,active};
-  const i=active.evidence.length, wanted=active.contract.outcomes[i];
-  const at=i===active.contract.outcomes.length-1&&wanted!=="code_draft"?active.contract.at:null;
-  const matches=wanted&&receipt&&Number.isSafeInteger(receipt.id)&&receipt.id>0&&
-    !active.evidence.includes(receipt.id)&&receipt.event===milestones[wanted]&&
-    (!at||receipt.position.x===at.x&&receipt.position.y===at.y);
-  active=matches
-    ? {...active,evidence:[...active.evidence,receipt.id],withoutProgress:0}
+  const matched=matchingGoalReceipt(active.contract,active.evidence,receipt);
+  active=matched!==undefined
+    ? {...active,evidence:[...active.evidence,matched],withoutProgress:0}
     : {...active,withoutProgress:active.withoutProgress+(started?0:1)};
   const status=active.evidence.length===active.contract.outcomes.length?"completed"
     : active.withoutProgress>=active.contract.stopAfter?"stalled":null;

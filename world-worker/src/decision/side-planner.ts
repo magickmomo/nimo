@@ -1,4 +1,4 @@
-import {milestones,parseContract,type GoalContract,type GoalResolution} from "./bounded-goal";
+import {matchingGoalReceipt,milestones,parseContract,type GoalContract,type GoalReceipt,type GoalResolution} from "./bounded-goal";
 import type {ActionOutcome} from "../turn/action-outcome";
 
 export type PlanTrigger="goal_closed"|"goal_set_aside"|"three_turns_without_progress"|"project_completed"|"start_of_day"|"no_active_plan";
@@ -14,7 +14,7 @@ export type GardenPlan={
   goal:string;criteria:GoalContract;projectId:number|null;nextStep:string;lesson:string|null;lessonEvidenceId:number|null;
   trigger:PlanTrigger;createdAt:string;expiresAt:string;
 };
-export type PlannerState={active:GardenPlan|null;lastAttemptAt:string;lastReason:PlanTrigger;seen:boolean;noProgress?:number};
+export type PlannerState={active:GardenPlan|null;lastAttemptAt:string;lastReason:PlanTrigger;seen:boolean;noProgress?:number;receiptIds?:number[]};
 export const planGuidance="plan is your own tentative direction, not an order. Use it if it still fits; adapt the next step to current availability. If adopting its goal, use its doneWhen or choose a better finite finish line. The plan itself proves nothing.";
 
 const TTL=24*60*60*1000, RETRY=15*60*1000;
@@ -29,6 +29,17 @@ export function plannerStreak(before:string|null,after:string|null,prior:number,
 }
 export function activePlan(state:PlannerState|undefined,now:Date){
   return state?.active&&Date.parse(state.active.expiresAt)>now.getTime()?state.active:null;
+}
+// Track only receipts produced while this plan is active. Luna may paraphrase
+// the goal or never formally adopt it; neither changes the plan's finish line.
+export function advancePlan(state:PlannerState,now:Date,receipt:GoalReceipt|undefined,tick:number) {
+  const plan=activePlan(state,now);
+  const prior=plan?state.receiptIds??[]:[];
+  const matched=plan?matchingGoalReceipt(plan.criteria,prior,receipt):undefined;
+  const evidence=matched===undefined?prior:[...prior,matched];
+  const resolution:GoalResolution|undefined=plan&&matched!==undefined&&evidence.length===plan.criteria.outcomes.length
+    ?{goal:plan.goal,status:"completed",evidence,tick}:undefined;
+  return {active:resolution?null:plan,receiptIds:resolution?[]:evidence,resolution};
 }
 export function planForLuna(state:PlannerState|undefined,now:Date){
   const p=activePlan(state,now);
@@ -68,11 +79,12 @@ export function acceptPlan(value:unknown,input:PlannerInput,now:Date):GardenPlan
 }
 
 export async function runReplayPlanner(
-  planner:ReplayPlanner,input:PlannerInput,prior:PlannerState|undefined,now:Date,retire:boolean,
+  planner:ReplayPlanner,input:PlannerInput,prior:PlannerState|undefined,now:Date,
 ):Promise<PlannerState>{
   let result:GardenPlan|null=null;
   try{result=acceptPlan(await planner(input),input,now);}catch{/* A planner error never replaces the actor or its result. */}
-  const existing=retire?null:activePlan(prior,now);
+  const existing=activePlan(prior,now);
   return {active:result??existing,lastAttemptAt:now.toISOString(),lastReason:input.trigger,
-    seen:result?false:existing?prior?.seen??false:false,noProgress:prior?.noProgress??0};
+    seen:result?false:existing?prior?.seen??false:false,noProgress:prior?.noProgress??0,
+    receiptIds:!result&&existing?prior?.receiptIds??[]:[]};
 }

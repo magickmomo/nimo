@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
-const {acceptPlan,activePlan,plannerStreak,plannerTrigger,runReplayPlanner}=await importTypeScript(new URL("../src/decision/side-planner.ts",import.meta.url));
+const {acceptPlan,activePlan,advancePlan,plannerStreak,plannerTrigger,runReplayPlanner}=await importTypeScript(new URL("../src/decision/side-planner.ts",import.meta.url));
 const {solPlanner,solPayload,SOL_PLANNER_OUTPUT_TOKENS}=await importTypeScript(new URL("../src/decision/sol-planner.ts",import.meta.url));
 const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 const {tick}=await loadWorldWorker();
@@ -19,7 +19,7 @@ test("a lesson must cite a real receipt and project IDs must be active",()=>{
   assert.equal(acceptPlan({...draft,lesson:"One rest worked.",lessonEvidenceId:42},input,when).lessonEvidenceId,42);
 });
 test("triggers fire on boundaries, not on routine turns, and old plans expire",async()=>{
-  const prior=await runReplayPlanner(()=>draft,input,undefined,when,false);
+  const prior=await runReplayPlanner(()=>draft,input,undefined,when);
   const after=new Date(when.getTime()+16*60000);
   const common={now:after,prior,projectCompleted:false,streak:0,previousStreak:0};
   assert.equal(plannerTrigger(common),null);
@@ -32,7 +32,7 @@ test("triggers fire on boundaries, not on routine turns, and old plans expire",a
   assert.equal(plannerTrigger({...common,now:new Date("2026-12-17T08:01:00Z")}),"start_of_day");
   assert.equal(activePlan(prior,new Date("2026-12-17T08:00:00Z")),null);
   assert.equal(plannerTrigger({...common,now:when,projectCompleted:true}),null);
-  const bad=await runReplayPlanner(()=>{throw Error("unavailable");},input,prior,after,false);
+  const bad=await runReplayPlanner(()=>{throw Error("unavailable");},input,prior,after);
   assert.equal(bad.active.goal,aim);
 });
 test("real Worker commits the action first; Luna receives the mock Sol plan only in the dynamic tail",async t=>{
@@ -69,7 +69,7 @@ test("real Worker commits the action first; Luna receives the mock Sol plan only
     const context=JSON.parse(p.input[2].content);
     assert.equal(context.plan?.goal,requests.length===2?aim:undefined);
     const response=requests.length===2
-      ?{now:{choice:{action:"rest"},goal:aim,intentDisposition:"keep"},next:[],doneWhen:draft.criteria}
+      ?{now:{choice:{action:"rest"},goal:"Sit for a while by the garden nook",intentDisposition:"keep"},next:[],doneWhen:draft.criteria}
       :{now:{action:"remember",text:"A quiet start.",intentDisposition:"keep"},next:[],doneWhen:null};
     return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(response)}]});
   });
@@ -82,10 +82,13 @@ test("real Worker commits the action first; Luna receives the mock Sol plan only
   assert.equal(seen[1].input.trigger,"goal_closed");
   assert.ok(seen[1].input.receipts.some(r=>r.event==="RESTED"));
   assert.equal(state().lastBoundedGoal.status,"completed");
+  assert.notEqual(state().lastBoundedGoal.goal,aim);
   assert.equal(state().planner.active,null);
   assert.deepEqual(requests[0].tools,requests[1].tools);
   assert.deepEqual(requests[0].input[0],requests[1].input[0]);
-  assert.equal(requests.length,2);
+  assert.equal((await tick(env,true,options)).status,"ok");
+  assert.equal(requests.length,3);
+  assert.equal(seen.length,2,"cooldown must not replan on the next action");
 });
 
 
@@ -105,3 +108,78 @@ test("Sol parser refuses multiple functions, malformed replies and unsupported m
   assert.throws(()=>solPayload(input,"not-an-approved-planner"),/Only the two pinned trial models/);
   assert.throws(()=>solPayload({...input,outcomeEvidence:["x".repeat(12000)]}),/too large/);
 });
+
+test("a plan advances in order on distinct receipts, including any final tile constraint",async()=>{
+  const plan={...draft,criteria:{outcomes:["finish_sketch","hang_art","hang_art"],stopAfter:5,at:{x:4,y:5}}};
+  let state=await runReplayPlanner(()=>plan,input,undefined,when);
+  const step=(id,event,x=4)=>{
+    const {resolution,...next}=advancePlan(state,when,{id,event,position:{x,y:5}},7);
+    state={...state,...next};
+    return resolution;
+  };
+  assert.equal(step(1,"GALLERY_ARTWORK_HUNG"),undefined);
+  assert.deepEqual(state.receiptIds,[]);
+  assert.equal(step(2,"SKETCH_FINISHED"),undefined);
+  assert.equal(step(3,"GALLERY_ARTWORK_HUNG"),undefined);
+  assert.equal(step(3,"GALLERY_ARTWORK_HUNG"),undefined,"cannot reuse the same receipt");
+  assert.equal(step(4,"GALLERY_ARTWORK_HUNG",6),undefined,"wrong final tile");
+  assert.deepEqual(state.receiptIds,[2,3]);
+  assert.deepEqual(step(5,"GALLERY_ARTWORK_HUNG")?.evidence,[2,3,5]);
+  assert.equal(state.active,null);
+});
+
+const {GALLERY_WALL}=await importTypeScript(new URL("../../shared/world-model/gallery-wall.ts",import.meta.url));
+const {TERMINAL}=await importTypeScript(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+
+for(const scenario of ["failed_hang","successful_hang","terminal_walk","terminal_save"]) {
+  test("real Worker: plan retirement depends on a committed receipt ("+scenario+")",async t=>{
+    t.mock.timers.enable({apis:["Date"],now:when});
+    const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+    const coding=scenario.startsWith("terminal");
+    const target=coding?TERMINAL:GALLERY_WALL;
+    const plan={...draft,goal:coding?"Save a private garden clock draft":"Put one finished drawing on the wall",
+      criteria:{outcomes:[coding?"code_draft":"hang_art"],stopAfter:5,at:null}};
+    const prior=await runReplayPlanner(()=>plan,input,undefined,when);
+    sqlite.prepare("UPDATE world SET state=json_set(state,'$.planner',json(?))").run(JSON.stringify(prior));
+    sqlite.prepare("UPDATE world_position SET x=?,y=?").run(target.x,target.y+(scenario==="terminal_walk"?2:1));
+    if(!coding)sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-14','fixture'); INSERT INTO nimo_sketches(title,intention,status,stroke_count,strokes_json) VALUES('Study','Hang','finished',1,'[]');");
+    const env={DB,OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",BOUNDED_GOALS:"true",
+      INTEGRATED_ACTION_QUEUE:"true",ACTION_SEQUENCES:"true",TERMINAL_ENABLED:"true",
+      WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
+    const expected=scenario==="successful_hang"||scenario==="terminal_save";
+    let plannerCalls=0;
+    const options={planner:()=>{plannerCalls++;return null;}};
+    const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+    const captions=[];
+    t.mock.method(globalThis,"fetch",async(_url,req)=>{
+      const payload=JSON.parse(req.body);
+      const json=payload.input.slice(payload.input.indexOf("\n\n")+2);
+      captions.push(JSON.parse(json).plan?.goal);
+      let now={action:"remember",text:"Pause to consider the next activity.",intentDisposition:"keep"};
+      if(captions.length===1) {
+        if(!coding) {
+          now={action:"hang_artwork",sketchId:1,goal:null,intentDisposition:"keep"};
+          if(scenario==="failed_hang")sqlite.exec("UPDATE nimo_sketches SET status='drawing' WHERE id=1");
+        }else if(scenario==="terminal_walk"){
+          now={action:"travel_to",x:target.x+1,y:target.y+2,goal:null,intentDisposition:"keep"};
+        }else{
+          now={action:"write_code_draft",slug:"garden-clock",indexHtml:"<h1>Garden clock</h1>",
+            readme:"A garden clock",stylesheet:null,script:null,goal:null,intentDisposition:"keep"};
+        }
+      }
+      return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now,next:[],doneWhen:null})}]});
+    });
+    const run=async()=>{
+      const result=await tick(env,true,options);
+      assert.equal(result.status,"ok",sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get()?.content);
+    };
+    await run();
+    assert.equal(state().planner.active?.goal,expected?undefined:plan.goal);
+    const event={failed_hang:"WRITE_ERROR",successful_hang:"GALLERY_ARTWORK_HUNG",terminal_walk:"TRAVEL_OK",terminal_save:"TERMINAL_DRAFT_SAVED"}[scenario];
+    assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action=?").get(event).n,1);
+    t.mock.timers.tick(2*60000);
+    await run();
+    assert.deepEqual(captions,[plan.goal,expected?undefined:plan.goal]);
+    assert.equal(plannerCalls,0,"retirement must not require a planner call inside the cooldown");
+  });
+}
