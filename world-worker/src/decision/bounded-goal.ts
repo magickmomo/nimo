@@ -19,7 +19,7 @@ export const boundedGoalField={anyOf:[{type:"null"},obj({
   stopAfter:{type:"integer",minimum:3,maximum:10},
   at:{anyOf:[{type:"null"},obj({x:{type:"integer"},y:{type:"integer"}})]},
 })]};
-export const boundedGoalGuidance="For a new or unbounded goal, set doneWhen: ordered outcomes (1–3), stopAfter (turns without progress), and at (optional final tile, one-based). Keep the goal small and choose outcomes that actually finish it. Travel or note edits alone do not count. Otherwise doneWhen=null. The world closes it on proof or sets it aside on a stall.";
+export const boundedGoalGuidance="For a new or unbounded goal, set doneWhen: ordered outcomes (1–3), stopAfter (turns without progress), and at (optional final tile, one-based; null for a Terminal draft). Keep the goal small and choose outcomes that actually finish it. Travel or note edits alone do not count. Otherwise doneWhen=null. The world closes it on proof or sets it aside on a stall.";
 
 export function parseContract(value:unknown):GoalContract|undefined {
   if(!value||typeof value!=="object")return;
@@ -29,7 +29,9 @@ export function parseContract(value:unknown):GoalContract|undefined {
     !outcomes.every(k=>typeof k==="string"&&Object.hasOwn(milestones,k))||
     !Number.isSafeInteger(stopAfter)||stopAfter<3||stopAfter>10||
     (at!==null&&(!at||!coord(at.x)||!coord(at.y))))return;
-  return {outcomes:[...outcomes],stopAfter,at:at===null?null:{x:at.x,y:at.y}};
+  // A saved-draft receipt already proves use of the one Terminal. Its
+  // interaction takes place adjacent to the object, never on its model tile.
+  return {outcomes:[...outcomes],stopAfter,at:at===null||outcomes.at(-1)==="code_draft"?null:{x:at.x,y:at.y}};
 }
 
 export function applyBoundedGoal(input:{
@@ -50,7 +52,7 @@ export function applyBoundedGoal(input:{
   }
   if(!active)return {goal,active};
   const i=active.evidence.length, wanted=active.contract.outcomes[i];
-  const at=i===active.contract.outcomes.length-1?active.contract.at:null;
+  const at=i===active.contract.outcomes.length-1&&wanted!=="code_draft"?active.contract.at:null;
   const matches=wanted&&receipt&&Number.isSafeInteger(receipt.id)&&receipt.id>0&&
     !active.evidence.includes(receipt.id)&&receipt.event===milestones[wanted]&&
     (!at||receipt.position.x===at.x&&receipt.position.y===at.y);

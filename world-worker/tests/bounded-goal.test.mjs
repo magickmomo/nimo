@@ -108,7 +108,7 @@ for(const confirmed of [true,false])test("real tick: only a confirmed Terminal s
   env.WORKSHOP_WRITER={fetch:async()=>{saves++;return Response.json({status:confirmed?"saved":"failed"});}};
   const goal="Save a private garden clock draft";
   mock(()=>{
-    if(++calls===1)return set(goal,{outcomes:["code_draft"],stopAfter:4,at:null});
+    if(++calls===1)return set(goal,{outcomes:["code_draft"],stopAfter:4,at:{x:TERMINAL.x+1,y:TERMINAL.y+1}});
     return {now:{action:"write_code_draft",slug:"garden-clock",indexHtml:"<h1>Garden clock</h1>",
       readme:"A garden clock",stylesheet:null,script:null,goal,intentDisposition:"keep"},next:[],doneWhen:null};
   });
