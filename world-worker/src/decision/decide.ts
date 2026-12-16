@@ -1,3 +1,4 @@
+import {planForLuna,planGuidance} from "./side-planner";
 import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
@@ -60,6 +61,7 @@ export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "conten
 export type DecisionContext = {
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
+  replayPlannerEnabled?:boolean;
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -86,7 +88,7 @@ export type DecisionContext = {
 export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
-  travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  travel,experimentalGoalReview,replayPlannerEnabled,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -236,7 +238,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
+  const replayPlan=boundedGoalEnabled&&replayPlannerEnabled?planForLuna(state.planner,new Date()):null;
   const workingContext={
+    ...(replayPlan?{plan:replayPlan}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
       at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
@@ -338,7 +342,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   if(boundedGoalEnabled){
     Object.assign(tools[0].parameters.properties,{doneWhen:boundedGoalField});
     tools[0].parameters.required.push("doneWhen");
-    messages[0].content+="\n"+boundedGoalGuidance;
+    messages[0].content+="\n"+boundedGoalGuidance+(replayPlan?"\n"+planGuidance:"");
   }
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))Object.assign(tools[0].parameters.properties,goalReviewFields);
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))tools[0].parameters.required.push("doneWhen","goalAssessment");
