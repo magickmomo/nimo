@@ -1,3 +1,4 @@
+import {activePlan,plannerStreak,plannerTrigger,runReplayPlanner,type ReplayPlanner,type PlannerInput} from "../decision/side-planner";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
@@ -10,7 +11,7 @@ import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
-import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
+import { actionEvidenceQuery,actionOutcomeFacts,eligibleEvent,rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import {travelOptions} from "../decision/travel-options";
 import { BudgetBlocked, nextPilotSlot } from "../api-budget";
 import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
@@ -69,7 +70,9 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-export async function tick(env: Env, experiment = false) {
+export async function tick(env: Env, experiment = false, options?:{planner?:ReplayPlanner}) {
+  // Only a replay may supply the scripted adapter. No live provider or budget path yet.
+  const replayPlanner=experiment&&env.BOUNDED_GOALS==="true"?options?.planner:undefined;
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
   // Sleep stops decisions *before* any model call or usage quota reservation.
@@ -327,7 +330,7 @@ export async function tick(env: Env, experiment = false) {
       }
     };
     try {
-      d=await decide(env,{experimentalGoalReview,
+      d=await decide(env,{experimentalGoalReview,replayPlannerEnabled:!!replayPlanner,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
@@ -578,6 +581,18 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   delete (next as BudgetWorldState).budgetPause;
+  const completed=next.lastBoundedGoal?.tick===next.tickCount?next.lastBoundedGoal:undefined;
+  const projectCompleted=committedEvent==="PROJECT_UPDATED"&&d.toolCall?.name==="update_project"&&d.toolCall.status==="completed";
+  const priorPlanner=state.planner;
+  const currentPlan=replayPlanner?activePlan(priorPlanner,now):null;
+  const retire=Boolean(currentPlan&&(completed?.goal===currentPlan.goal||
+    projectCompleted&&d.toolCall?.name==="update_project"&&currentPlan.projectId===d.toolCall.projectId));
+  const streak=replayPlanner?plannerStreak(state.currentGoal,next.currentGoal,priorPlanner?.noProgress??0,
+    !toolFailed?committedEvent:undefined,next.boundedGoal?.withoutProgress):0;
+  if(replayPlanner&&priorPlanner&&!pendingMessage){
+    next.planner={...priorPlanner,noProgress:streak,active:retire?null:currentPlan,seen:priorPlanner.seen||
+      (currentPlan!==null&&[state.currentGoal,next.currentGoal,completed?.goal].includes(currentPlan.goal))};
+  }
   const saved=JSON.stringify(next);
   if (d.reflectionCommitment) {
     const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);
@@ -591,6 +606,29 @@ export async function tick(env: Env, experiment = false) {
       WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
       ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
   } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
+  if(replayPlanner&&!experimentalGoalReview&&!pendingMessage){
+    const why=plannerTrigger({now,prior:next.planner,resolution:completed,projectCompleted,
+      streak,previousStreak:priorPlanner?.noProgress??0});
+    if(why){
+      try{
+        const [recent,projectsNow,money]=await Promise.all([events(env.DB,24),projectList(env.DB),vendingSnapshot(env.DB)]);
+        const outcomeEvidence=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
+          menu,garden,vending:money,needs:["fullness","coins"],goal:next.currentGoal,mealsOnly:false,
+        })).catch(()=>[]);
+        const input:PlannerInput={trigger:why,goal:next.currentGoal,previousGoal:completed??next.lastBoundedGoal??null,
+          fullness:Math.round(100*fullnessFromHunger(next.emotions.hunger)),coins:money.coins,
+          projects:projectsNow.filter(p=>p.status==="active").slice(0,3)
+            .map(p=>({id:p.id,title:p.title.slice(0,100),objective:p.objective.slice(0,160),nextStep:p.next_step.slice(0,120)})),
+          receipts:recent.filter(e=>e.kind==="tool"&&e.action!==null&&eligibleEvent({...e,action:e.action})).slice(0,6)
+            .map(e=>({id:e.id,event:e.action??"TOOL",outcome:e.content.slice(0,120)})),
+          outcomeEvidence,lastOutcome:actionOutcome??null,
+          previousPlan:priorPlanner?.active?{goal:priorPlanner.active.goal,observedUse:next.planner?.seen?"seen":"not_seen"}:null};
+        const planned=await runReplayPlanner(replayPlanner,input,next.planner,now,retire);
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.planner',json(?)) WHERE id=1 AND next_tick=? AND json_extract(state,'$.tickCount')=?")
+          .bind(JSON.stringify(planned),leaseUntil,next.tickCount).run();
+      }catch{console.warn("Replay planner unavailable; committed action preserved");}
+    }
+  }
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");
   }
