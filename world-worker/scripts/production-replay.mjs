@@ -17,7 +17,8 @@ function settings(config=readFileSync(new URL("../wrangler.toml",import.meta.url
     if(!match)throw Error("Unsupported Worker variable syntax");
     vars[match[1]]=JSON.parse(match[2]);
   }
-  if(vars.OPENAI_MODEL!=="gpt-6-luna"||vars.STABLE_TRAVEL_PILOT!=="true"||
+  const supported=vars.STABLE_TRAVEL_PILOT==="true"||(vars.LEAN_WORLD_PROMPT==="true"&&vars.WORLD_PROMPT_CACHE_PILOT==="true"&&vars.FAST_ACTION_QUEUE==="true");
+  if(vars.OPENAI_MODEL!=="gpt-6-luna"||!supported||
     vars.API_BUDGET_ENABLED!=="true")throw Error("Review replay budget hooks before changing model or pilot");
   return vars;
 }
@@ -60,7 +61,7 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
@@ -79,7 +80,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[];
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
-  const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",
+  const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",REPLAY_TRACE:"true",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
   busy=true;
   try{
@@ -127,6 +128,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         usage:{input_tokens:0,output_tokens:0}});
     };
     const initial=state();
+    // Advance only virtual time to the next scheduled wake, never override manual pause.
+    const ukHour=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",hour:"2-digit",hourCycle:"h23"});
+    if(resumeAwake){
+      while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
+    }
+    const resumedAt=new Date(ms).toISOString();
     let waits=0;
     while(!stop&&ms-start<86400000){
       const before=state();
@@ -162,7 +169,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const finished=!stop&&requests.length===decisions;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
-      initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,
+      initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,microGBP:budget?.total??null,
@@ -197,10 +204,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "paid-cap-pence":{type:"string"},compare:{type:"string"},
+      "paid-cap-pence":{type:"string"},compare:{type:"string"},"resume-awake":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
-      decisions:Number(values.decisions),paidCapPence:values["paid-cap-pence"]===undefined?
+      decisions:Number(values.decisions),resumeAwake:values["resume-awake"],paidCapPence:values["paid-cap-pence"]===undefined?
         undefined:Number(values["paid-cap-pence"])};
     const report=values.compare?await compare(opts,values.compare):await replay(opts);
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
