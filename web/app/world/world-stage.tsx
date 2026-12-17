@@ -30,7 +30,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
     { label: "Curiosity", value: state.emotions.curiosity ?? 0.35, tone: "curiosity", inactive:false },
-    { label: "Energy", value: data.energy ?? 1, tone: "energy", inactive:false },
+    ...(typeof data.energy==="number"&&!data.offline ? [{ label: "Energy", value: data.energy, tone: "energy", inactive:false }] : []),
   ] : [];
   return <>
         {state && <div className="world-map-hud">
@@ -45,7 +45,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
                       <span className="world-status-percent">{Math.round(value * 100)}%</span>
                     </div>
                     <div className="world-status-bar" role="progressbar"
-                      aria-label={item.tone==="energy"?"Energy (visual placeholder)":item.label} aria-valuenow={Math.round(value * 100)}
+                      aria-label={item.label} aria-valuenow={Math.round(value * 100)}
                       aria-valuemin={0} aria-valuemax={100}>
                       <div className={`world-status-fill ${item.tone}`}
                         style={{ width: `${value * 100}%` }} />
