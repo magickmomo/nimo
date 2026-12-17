@@ -30,7 +30,7 @@ const sql=fixture();
 const testConfig=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")
   .replace(/^STABLE_TRAVEL_PILOT\s*=.*$/m,'STABLE_TRAVEL_PILOT = "true"')
   .replace(/^WORLD_PROMPT_CACHE_PILOT\s*=.*$/m,'WORLD_PROMPT_CACHE_PILOT = "false"');
-test("non-pilot replay configuration still fails closed",async()=>{
+test("unsupported non-pilot replay configuration still fails closed",async()=>{
   await assert.rejects(replay({sql,capturedAt,testConfig:testConfig.replace(
     'STABLE_TRAVEL_PILOT = "true"','STABLE_TRAVEL_PILOT = "false"')}),/Review replay budget hooks/);
 });
@@ -130,4 +130,19 @@ test("simulated provider receives the unchanged request and settles within a sha
   assert.equal(sent[0].payload.model,"gpt-6-luna");
   assert.ok(sent[0].payload.input.includes("private sentinel"));
   assert.ok(!JSON.stringify(report).includes("private sentinel"));
+});
+
+
+test("current lean production config replays without the travel pilot or artificial meters",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:2,respond:payload=>{
+    const context=JSON.parse(payload.input.findLast(message=>message.role==="user").content);
+    assert.equal(Object.hasOwn(context.needsPercent,"curiosity"),false);
+    assert.equal(Object.hasOwn(context.needsPercent,"energy"),false);
+    assert.ok(!JSON.stringify(payload.tools).includes('"rest"'));
+    return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+  }});
+  assert.equal(report.stop,"complete");
+  assert.equal(report.decisions,2);
+  assert.equal(report.accepted,2);
 });
