@@ -27,25 +27,31 @@ const realDate=Date,send=fetch;
 const output={log:console.log,warn:console.warn,error:console.error};
 const clock=new DatabaseSync(":memory:");
 const start=Date.parse(capturedAt),windowMs=20*60000,cadenceMs=120000,cap=100000;
-const arms=[],samples={};
+const arms=[],samples={},schemas=new Map();
+const levels=[.72,.25,.50,.95],locations=["nook","away"];
+const variants=[["original",false,false],["lean_prefix",true,false],["context_only",false,true],["combined",true,true]];
 let now=start,spent=0,held=0,stop=null,phase="init";
 const productive=new Set(["SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","TERMINAL_DRAFT_SAVED","HARVEST_CROP_OK","WATER_PLOT_OK","PLANT_SEED_OK","ORACLE_ASK","WRITE_OK","PROJECT_CREATED","PROJECT_UPDATED"]);
 
-async function run(name,timed,energy,startingEnergy,leanPrefix,leanContext,scene){
+async function run(name,timed,energy,startingEnergy,leanPrefix,leanContext,scene,location){
+  now=start;
   const db=synthetic?isolatedWorld().sqlite:importSnapshot(bytes.toString("utf8"));
   if(synthetic) {
     const nook=db.prepare("SELECT id FROM world_position WHERE id=1").get();
     assert.ok(nook);
-    const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
+    const {WORLD_OBJECTS,START_POSITION,isWalkable}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
     const bench=WORLD_OBJECTS.find(o=>o.id==="garden_nook_001");
-    db.prepare("UPDATE world_position SET x=?,y=? WHERE id=1").run(bench.x,bench.y+1);
+    const position=location==="nook"?{x:bench.x,y:bench.y+1}:START_POSITION;
+    assert.ok(isWalkable(position));
+    db.prepare("UPDATE world_position SET x=?,y=? WHERE id=1").run(position.x,position.y);
+    db.prepare("UPDATE events SET created_at=?").run(new Date(start-240000).toISOString());
     db.prepare("UPDATE world_settings SET hunger_rate=0").run();
-    db.prepare("UPDATE world SET next_tick=?,state=json_set(state,'$.lastTick',?,'$.currentGoal',?,'$.emotions.hunger',0.4) WHERE id=1").run(new Date(start).toISOString(),new Date(start-120000).toISOString(),scene==="post_meal"?"Address critical hunger with the amber fruit already gathered.":"Recover energy near the nook.");
-    if(scene==="post_meal")db.prepare("INSERT INTO events(kind,action,content,created_at) VALUES(?,?,?,?)").run("tool","EAT_OK","Amber fruit raised fullness by 35 points.",new Date(start-120000).toISOString());
+    db.prepare("UPDATE world SET next_tick=?,state=json_set(state,'$.lastTick',?,'$.currentGoal',?,'$.emotions.hunger',0.4) WHERE id=1").run(new Date(start).toISOString(),new Date(start-120000).toISOString(),"Address critical hunger with the amber fruit already gathered.");
+    db.prepare("INSERT INTO events(kind,action,content,created_at) VALUES(?,?,?,?)").run("tool","EAT_OK","Amber fruit raised fullness by 35 points.",new Date(start-120000).toISOString());
   }
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
   db.prepare("UPDATE world SET state=json_set(state,'$.emotions.energy',?) WHERE id=1").run(startingEnergy);
-  if(scene==="post_meal")db.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.57) WHERE id=1").run();
+  db.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.57) WHERE id=1").run();
   const before=state(),rows=[],calls=[];
   const position=db.prepare("SELECT x,y FROM world_position WHERE id=1").get();
   const initial={tick:before.tickCount,event:db.prepare("SELECT max(id) AS id FROM events").get().id,
@@ -94,13 +100,24 @@ async function run(name,timed,energy,startingEnergy,leanPrefix,leanContext,scene
         payload.reasoning?.effort!=="low" || payload.tools?.length<1){
         stop="wrong_prompt_or_model";throw Error("Replay variant did not match");
       }
-      if(leanContext&&(Object.hasOwn(context.rest??{},"expectedEnergyAfter")||Object.hasOwn(context.rest??{},"expectedFullnessAfter"))) {stop="rest_forecast_present";throw Error("A removed rest forecast is still present");}
-      if((!!context.rest)!==timed||Object.hasOwn(context.rest??{},"energyPercent")!==(energy&&!leanContext)){
+      if(leanContext&&Object.hasOwn(context,"rest")) {stop="rest_context_present";throw Error("Dedicated rest context is still present");}
+      if((!!context.rest)!==(timed&&!leanContext)||Object.hasOwn(context.rest??{},"energyPercent")!==(energy&&!leanContext)){
         stop="wrong_arm"; throw Error("Replay flag mismatch");
+      }
+      const requestEnergy=context.needsPercent?.energy??context.rest?.energyPercent??null;
+      if(calls.length===0){
+        const schema=JSON.stringify(payload.tools);
+        if(schemas.has(scene))assert.equal(schema,schemas.get(scene),"Matched arms must retain the same schema");
+        else schemas.set(scene,schema);
+        assert.equal(requestEnergy,Math.round(startingEnergy*100));
+      }
+      if(leanPrefix){
+        assert.ok(prefix.includes("Energy ranges from 0 to 100. Actions can consume energy; resting restores it."));
+        assert.doesNotMatch(payload.input[1].content,/Rest lasts|Rest starts|nook restores|pause without another decision/i);
       }
       held=reserve.reserved;
       request={id:reserve.id,seconds:(now-start)/1000,hash:hash(init.body),hasGoal:!!context.currentIntention,
-        hasContract:!!context.goalLimit,restFeedback:!!context.rest?.blockedReason,energy:context.rest?.energyPercent??null,
+        hasContract:!!context.goalLimit,restFeedback:!!context.rest?.blockedReason,energy:requestEnergy,restAvailable:context.availability?.availableHere?.includes("rest")??false,
         recent:context.recentExperiences?.[0]?.action??null,priorRestAttempts:context.intentionProgress?.attempts?.filter(a=>a.action==="rest").length??0};
       calls.push(request);
       if(paid){
@@ -113,9 +130,9 @@ async function run(name,timed,energy,startingEnergy,leanPrefix,leanContext,scene
         }
         return response;
       }
-      const choice=calls.length===1?{choice:{action:"rest"},goal:context.currentIntention,intentDisposition:"keep"}:
+      const choice=calls.length===1&&context.availability?.availableHere?.includes("rest")?{choice:{action:"rest"},goal:context.currentIntention,intentDisposition:"keep"}:
         {action:"remember",text:"Offline harness probe",intentDisposition:"keep"};
-      return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:choice,next:[],doneWhen:null})}],usage:{input_tokens:6900,output_tokens:80}});
+      return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:choice,next:[],doneWhen:null})}],usage:{input_tokens:4000,input_tokens_details:{cached_tokens:1800},output_tokens:80}});
     };
     console.log=(tag,raw)=>{if(tag==="NIMO_DECISION_OUTCOME")outcome=JSON.parse(raw);};
     console.warn=console.error=()=>{};
@@ -168,10 +185,11 @@ async function run(name,timed,energy,startingEnergy,leanPrefix,leanContext,scene
 }
 globalThis.Date=class extends realDate{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}};
 try{
-  for(const [scene,level] of [["post_meal",.72],["low_energy",.25]]){
-    for(const [name,prefix,context] of [["original",false,false],["lean_prefix",true,false],["combined",true,true]]){
+  for(const level of levels)for(const location of locations){
+    const scene=location+"_"+Math.round(level*100);
+    for(const [name,prefix,context] of variants){
       if(stop)break;
-      phase=scene+":"+name;arms.push(await run(name,true,true,level,prefix,context,scene));
+      phase=scene+":"+name;arms.push(await run(name,true,true,level,prefix,context,scene,location));
     }
   }
 }catch(e){
@@ -187,5 +205,5 @@ if(paid&&Object.keys(samples).length){
   const wrapped=publicEncrypt({key:process.env.NIMO_RESULTS_PUBLIC_KEY,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:"sha256"},key);
   writeFileSync(process.env.NIMO_CAPTURE_PATH,JSON.stringify({key:b(wrapped),iv:b(iv),tag:b(enc.getAuthTag()),payload:b(ct)}),{mode:0o600});
 }
-if(stop||arms.length!==6||(paid&&Object.keys(samples).length!==3)||arms.some(a=>!a.finished))process.exitCode=2;
+if(stop||arms.length!==levels.length*locations.length*variants.length||(paid&&Object.keys(samples).length!==variants.length)||arms.some(a=>!a.finished))process.exitCode=2;
 
