@@ -82,6 +82,7 @@ export async function tick(env: Env, experiment = false) {
   const world = await getWorld(env.DB);
   const paused=budgetPause(world.state);
   const allowRest=env.REST_ACTION_ENABLED!=="false";
+  const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
   const timedRest=allowRest&&restEnabled(env), spendsEnergy=allowRest&&energyEnabled(env);
   const activeRest=timedRest?world.state.restPause:undefined;
   let restInterruptedByVisitor=false,restInterruptedByHunger=false;
@@ -184,10 +185,10 @@ export async function tick(env: Env, experiment = false) {
   const foundNewPlace=earlierRewards.some(r=>r.action==="explore_tile"&&r.points>0);
   const researchCompleted=earlierRewards.some(r=>r.action==="oracle_answered");
   const asyncNovelty=(foundNewPlace?0.16:0)+(researchCompleted?0.16:0);
-  emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
+  if(curiosityEnabled)emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
-    curiosityActionHistory: actionHistory, tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
+    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
   if(!allowRest){
     delete state.restPause;
     delete state.lastRestRecap;
@@ -494,7 +495,7 @@ export async function tick(env: Env, experiment = false) {
       catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
     }
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, ...(curiosityEnabled?{curiosity:state.emotions.curiosity}:{}), usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -519,11 +520,11 @@ export async function tick(env: Env, experiment = false) {
   // Only verified outcomes can create novelty. Persist the exact milestone
   // keys so repeating a sale, note, drawing or garden step cannot farm relief.
   // Queued research and travel starts never count as discoveries.
-  const novelty=d.action==="REPLY" || toolFailed
+  const novelty=d.action==="REPLY" || toolFailed || !curiosityEnabled
     ? {novelty:"none" as const,keys:state.curiosityNoveltyKeys??[]}
     : noveltyAssessment(noveltyEvidence,state.curiosityNoveltyKeys??[]);
   // Replies and failed actions cannot satisfy curiosity.
-  const curiosity=d.action==="REPLY" || toolFailed ? null :
+  const curiosity=d.action==="REPLY" || toolFailed || !curiosityEnabled ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
@@ -534,8 +535,7 @@ export async function tick(env: Env, experiment = false) {
     ...(d.toolCall?.name===TERMINAL_ACTION?{lastTerminalAttemptDay:day(now),...(!toolFailed?{lastTerminalDraftDay:day(now)}:{})}:{}),
     ...(invitedDay?{lastSocialInvitationDay:invitedDay}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
-    curiosityActionHistory:curiosity?.history??actionHistory,
-    curiosityNoveltyKeys:novelty.keys,
+    ...(curiosityEnabled?{curiosityActionHistory:curiosity?.history??actionHistory,curiosityNoveltyKeys:novelty.keys}:{}),
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
     currentActivity: enteredRest?"resting":pendingMessage||(timedRest&&toolFailed&&d.toolCall?.name==="rest") ? state.currentActivity : d.activity,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (!timedRest||menu.restAtNook?now.toISOString():null)
