@@ -155,9 +155,12 @@ test("lean prompt preserves the stable schema and avoids reading the private arc
   assert.equal((await tick(env,true)).status,"ok");
   assert.deepEqual(requests[0].tools,requests[1].tools);
   const prompt=requests[1].input[0].content[0].text;
-  assert.match(prompt,/You are Nimo, an autonomous character/);
+  assert.match(prompt,/You are Nimo, a character/);
+  assert.match(prompt,/The Oracle provides knowledge/);
+  assert.doesNotMatch(prompt,/\b(rest|pause|quiet|productive|entertain)\b/i);
   assert.doesNotMatch(prompt,/Energy, happiness and boredom are currently paused/);
-  assert.match(requests[1].input[1].content,/Energy is active/);
+  assert.match(requests[1].input[1].content,/Some actions consume energy; rest restores energy/);
+  assert.doesNotMatch(requests[1].input[1].content,/keep or resume useful work|rest starts a ten-minute pause/i);
   assert.deepEqual(requests[1].input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
 });
 
@@ -170,7 +173,7 @@ test("lean context forecasts actual ordinary rest and keeps current availability
     assert.equal(x.rest.expectedEnergyAfter,92);
     assert.equal(x.rest.expectedFullnessAfter,43); // Fixture decay is zero.
     assert.ok(x.availability.availableHere.includes("rest"));
-    assert.match(p.input[1].content,/Rest forecasts assume an uninterrupted ten minutes/);
+    assert.match(p.input[1].content,/Forecasts assume the full action duration without interruption/);
     return reply(remember);
   });
   assert.equal((await tick(env,true)).status,"ok");
