@@ -23,9 +23,9 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
   const coins=data?.garden?.coins??data?.vending?.coins;
   const rest=data.activeRest;
   const activeRest=!data.offline&&!data.scheduledAsleep&&data.autonomousEnabled!==false&&rest&&Date.parse(rest.until)>clock?rest:undefined;
-  const activityLabel=activeRest?(activeRest.atNook?"Nimo is resting on the bench":"Nimo is resting"):worldActivityLabel({
+  const activityLabel=worldActivityLabel({
     events:data.events??[],now:clock,lastTick:state.lastTick,offline:data.offline,
-    asleep:data.scheduledAsleep,paused:data.autonomousEnabled===false,budgetBenchRest,
+    asleep:data.scheduledAsleep,paused:data.autonomousEnabled===false,budgetBenchRest,activeRest,
   });
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
