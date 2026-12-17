@@ -22,7 +22,7 @@ const {tick}=await loadWorldWorker();
 const realDate=Date,send=fetch;
 const output={log:console.log,warn:console.warn,error:console.error};
 const clock=new DatabaseSync(":memory:");
-const start=Date.parse(capturedAt),windowMs=30*60000,cap=100000;
+const start=Date.parse(capturedAt),windowMs=30*60000,cadenceMs=120000,cap=100000;
 const arms=[];
 let now=start,spent=0,held=0,stop=null,phase="init";
 const productive=new Set(["SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","TERMINAL_DRAFT_SAVED","HARVEST_CROP_OK","WATER_PLOT_OK","PLANT_SEED_OK","ORACLE_ASK","WRITE_OK","PROJECT_CREATED","PROJECT_UPDATED"]);
@@ -37,8 +37,17 @@ async function run(name,timed,energy){
     hasGoal:!!before.currentGoal,hasContract:!!before.boundedGoal,position};
   assert.equal(db.prepare("SELECT autonomous_enabled FROM world_control WHERE id=1").get().autonomous_enabled,1);
   assert.ok(!before.restPause,"Live input must not already have experimental rest state");
+  assert.equal(db.prepare("SELECT count(*) n FROM api_budget_stop").get().n,0,"Do not replay past an active safety stop");
+  // A trial has its own approved 10p, not the production money already spent.
+  // Reset only copied accounting and a paced wait; all three starts are identical.
+  db.exec("DELETE FROM api_budget_calls WHERE purpose='cognition'; DELETE FROM api_budget_totals WHERE purpose='cognition';");
+  const budgetPause=before.budgetPause;
+  if(budgetPause?.status==="paced"){
+    db.prepare("UPDATE world SET state=json_remove(state,'$.budgetPause'),next_tick=? WHERE id=1")
+      .run(new Date(start).toISOString());
+  } else assert.ok(!budgetPause,"Unexpected budget pause");
   now=start;
-  let request=null, outcome=null, pauseSeconds=0, budgetWaits=0;
+  let request=null, outcome=null, pauseSeconds=0, budgetWaits=0,nextModelAt=start;
   try{
     for(const fn of ["strftime","datetime","date","time","unixepoch","julianday"]){
       const offset=fn==="strftime"?1:0;
@@ -81,6 +90,12 @@ async function run(name,timed,energy){
     let i=0;
     for(;i<2000&&now<start+windowMs&&!stop;i++){
       const pre=state();
+      // Preserve the observed two-minute live decision rhythm. Journeys, queue
+      // steps, and rest interruptions still run on their own clock.
+      if(!pre.actionSequence&&now<nextModelAt){
+        db.prepare("UPDATE world SET next_tick=? WHERE id=1 AND next_tick<?")
+          .run(new Date(nextModelAt).toISOString(),new Date(nextModelAt).toISOString());
+      }
       const last=db.prepare("SELECT max(id) AS id FROM events").get().id;
       request=outcome=null;
       const result=await tick(env,false);
@@ -89,6 +104,7 @@ async function run(name,timed,energy){
       const events=db.prepare("SELECT action FROM events WHERE id>? AND kind='tool' ORDER BY id").all(last).map(e=>e.action)
         .filter(x=>typeof x==="string"&&/^[A-Z_]{1,45}$/.test(x));
       if(request){
+        nextModelAt=now+cadenceMs;
         const charge=db.prepare("SELECT charged,status FROM api_budget_calls WHERE id=?").get(request.id);
         delete request.id;
         request.result=result.status;
@@ -109,7 +125,7 @@ async function run(name,timed,energy){
     }
     const first=rows.findIndex(r=>r.events.includes("RESTED")||r.events.includes("REST_BLOCKED"));
     const followed=first<0?null:rows.slice(first+1).find(r=>r.events.some(e=>productive.has(e)));
-    return {name,initial,seconds:(now-start)/1000,finished:now>=start+windowMs&&!stop,calls:calls.length,
+    return {name,initial,seconds:(now-start)/1000,finished:now>=start+windowMs&&calls.length>0&&!stop,calls:calls.length,
       charge:calls.reduce((a,c)=>a+(c.micropounds??0),0),budgetWaits,pauseSeconds,
       restAttempts:rows.filter(r=>r.action==="rest").length,rests:rows.filter(r=>r.events.includes("RESTED")).length,
       refused:rows.filter(r=>r.events.includes("REST_BLOCKED")).length,closures:rows.filter(r=>r.done==="completed").length,
@@ -128,5 +144,5 @@ try{
   stop??="runner_error";
   if(!paid)console.error(e);
 }finally{globalThis.Date=realDate;clock.close();}
-process.stdout.write("NIMO_REST_REPLAY "+JSON.stringify({mode:paid?"paid":"offline",capturedAt,snapshot:hash(bytes),cap,spent,held,phase,stop,arms})+"\n");
+process.stdout.write("NIMO_REST_REPLAY "+JSON.stringify({mode:paid?"paid":"offline",capturedAt,snapshot:hash(bytes),cadenceMs,cap,spent,held,phase,stop,arms})+"\n");
 if(stop||arms.length!==3||arms.some(a=>!a.finished))process.exitCode=2;

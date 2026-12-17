@@ -52,7 +52,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node world-worker/scripts/timed-rest-prompt-transfer.mjs
-      - name: Run three isolated arms under one 10p cap
+      - name: Run three sandbox-ledger arms under one 10p cap
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
