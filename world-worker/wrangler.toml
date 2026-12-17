@@ -52,6 +52,8 @@ REFLECTION_FOLLOW_THROUGH = "true"
 ACTION_OUTCOME_RECORDING = "true"
 ACTION_OUTCOME_RECALL = "meals"
 INTENTION_PROGRESS = "true"
+# Keep individual attempts in receipts, not in the compact decision prompt.
+AGGREGATE_GOAL_PROGRESS = "true"
 # Verify chosen goal finish lines on committed outcomes; no side planner.
 BOUNDED_GOALS = "true"
 COMPACT_CONTEXT = "true"
