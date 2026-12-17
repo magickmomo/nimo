@@ -1,0 +1,79 @@
+name: Nimo revised lean prompt comparison
+on:
+  push:
+    branches: [experiment/lean-prompt-revised-20261217]
+    paths: [.github/workflows/nimo-lean-prompt-replay.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-lean-prompt-revised-20261217
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Create one-use input key
+        id: transfer
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/nimo-rest-private"
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/rest-transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/rest-transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/rest-transfer.der"
+          echo "token=$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/rest-transfer.der")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lean-input-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/rest-transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Receive pinned baseline prompt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node world-worker/scripts/lean-prompt-transfer.mjs
+      - name: Check matched replay offline before any paid calls
+        run: |
+          node world-worker/scripts/lean-prompt-replay.mjs --offline-fixture "$RUNNER_TEMP/nimo-rest-private/prompt.txt" 2026-12-17T12:00:00.000Z > "$RUNNER_TEMP/lean-preflight.jsonl" || { tail -1 "$RUNNER_TEMP/lean-preflight.jsonl" | cut -c1-450; exit 1; }
+      - name: Run six matched scenarios under one 10p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NIMO_CAPTURE_PATH: ${{ runner.temp }}/lean-captures.sealed.json
+          NIMO_RESULTS_PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp9ipwNZDkyv5RQKbIzSQ
+            MtEH0GOH9UkVy++kjpDBxFiV1JYUhKxwcHiBm+K6MfR4rVDH21lD/QYOGS6JOaVW
+            tYdM06UHy2V+UztFV7ldfu8iDKhaq4qBOMbajSiiS2bgPvVI9LjB/KCre+St8D59
+            DbGpLVKbFGmsFT5Ny3AK+VHnuNXUx4FuilAvSoJmZnJuT7UzcJ5aXc9m62MmsD7B
+            0Hv2b3NwY9Pb/4XTrSE5u21+mN2fvWCWormSD+7rYfeDoK4HZHoXR/jJYLtdU8MK
+            ZQ0iuMmeub5d9OjGZZl7BcgaBHxVS04QV8Oz1JlxuVOgTm+6yg6PGwArX6IzXwiv
+            AM/avMDTqu9aL2g/vvFib+BbjPh+anGJE8dkqWz48jOYzIl7m/wYSV8MmRhF2RO6
+            hFZySg5jKdU0+XHt3ZoVogRiLwDH9QGrPq46PAIxVYKE7+rB0gc6vhs9+5v5wPck
+            dOs2rzNXrvHQ6InMnOH+bftIAtz4a0QQ67QxMgSqR5PJAgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          umask 077
+          node world-worker/scripts/lean-prompt-replay.mjs --offline-fixture "$RUNNER_TEMP/nimo-rest-private/prompt.txt" 2026-12-17T12:00:00.000Z --paid > "$RUNNER_TEMP/lean-metrics.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lean-replay-results
+          path: |
+            ${{ runner.temp }}/lean-metrics.jsonl
+            ${{ runner.temp }}/lean-captures.sealed.json
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Report measurements
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/lean-metrics.jsonl" ]; then tail -1 "$RUNNER_TEMP/lean-metrics.jsonl"; fi
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nimo-rest-private" "$RUNNER_TEMP/rest-transfer.key"
