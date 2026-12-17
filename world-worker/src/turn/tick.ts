@@ -505,7 +505,7 @@ export async function tick(env: Env, experiment = false) {
     ? {novelty:"none" as const,keys:state.curiosityNoveltyKeys??[]}
     : noveltyAssessment(noveltyEvidence,state.curiosityNoveltyKeys??[]);
   // Replies and failed actions cannot satisfy curiosity.
-  const curiosity=d.action==="REPLY" || toolFailed || stayedSeated ? null :
+  const curiosity=stayedSeated ? null : d.action==="REPLY" || toolFailed ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const next: WorldState = {
