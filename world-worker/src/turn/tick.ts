@@ -81,7 +81,8 @@ export async function tick(env: Env, experiment = false) {
   // No AI decisions occur while the physical action remains in progress.
   const world = await getWorld(env.DB);
   const paused=budgetPause(world.state);
-  const timedRest=restEnabled(env), spendsEnergy=energyEnabled(env);
+  const allowRest=env.REST_ACTION_ENABLED!=="false";
+  const timedRest=allowRest&&restEnabled(env), spendsEnergy=allowRest&&energyEnabled(env);
   const activeRest=timedRest?world.state.restPause:undefined;
   let restInterruptedByVisitor=false,restInterruptedByHunger=false;
   if(activeRest&&hasRestTime(activeRest,now)){
@@ -186,7 +187,15 @@ export async function tick(env: Env, experiment = false) {
   emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
-    curiosityActionHistory: actionHistory, tools: [...AVAILABLE_TOOLS] };
+    curiosityActionHistory: actionHistory, tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
+  if(!allowRest){
+    delete state.restPause;
+    delete state.lastRestRecap;
+    if(state.boundedGoal?.contract.outcomes.slice(state.boundedGoal.evidence.length).includes("rest")){
+      state.boundedGoal=null;
+      state.currentGoal=null;
+    }
+  }
   // Update curiosity only after a completed decision; errors and rejected actions
   // must not mutate the meter or the ten-choice history.
   const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
@@ -257,7 +266,8 @@ export async function tick(env: Env, experiment = false) {
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+     allowRest&&nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
     baseMenu.tools.push("rest");
