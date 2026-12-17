@@ -1,4 +1,4 @@
-name: Nimo revised lean prompt comparison
+name: Nimo 32-scenario rest comparison
 on:
   push:
     branches: [experiment/lean-prompt-revised-20261217]
@@ -13,7 +13,7 @@ jobs:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +42,7 @@ jobs:
       - name: Check matched replay offline before any paid calls
         run: |
           node world-worker/scripts/lean-prompt-replay.mjs --offline-fixture "$RUNNER_TEMP/nimo-rest-private/prompt.txt" 2026-12-17T12:00:00.000Z > "$RUNNER_TEMP/lean-preflight.jsonl" || { tail -1 "$RUNNER_TEMP/lean-preflight.jsonl" | cut -c1-450; exit 1; }
-      - name: Run six matched scenarios under one 10p cap
+      - name: Run 32 matched scenarios under one 10p cap
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           NIMO_CAPTURE_PATH: ${{ runner.temp }}/lean-captures.sealed.json
