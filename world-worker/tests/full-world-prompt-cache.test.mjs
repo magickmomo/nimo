@@ -142,3 +142,36 @@ test("bounded goals use the full-prompt schema with or without a fuller garden c
   const size=p=>Buffer.byteLength(JSON.stringify({input:p.input,tools:p.tools}));
   console.log("Bounded goal request bytes (baseline/candidate)",requests.map(size));
 });
+
+
+test("lean prompt preserves the stable schema and avoids reading the private archived prose",async t=>{
+  const {env}=setup(t,{TIMED_REST:"true",WORK_ENERGY:"true"});
+  archive(t,env);
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{requests.push(JSON.parse(req.body));return reply(remember);});
+  assert.equal((await tick(env,true)).status,"ok");
+  env.LEAN_WORLD_PROMPT="true";
+  env.ARCHIVES.get=async()=>assert.fail("lean prompt must not read the pinned prose");
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(requests[0].tools,requests[1].tools);
+  const prompt=requests[1].input[0].content[0].text;
+  assert.match(prompt,/You are Nimo, an autonomous character/);
+  assert.doesNotMatch(prompt,/Energy, happiness and boredom are currently paused/);
+  assert.match(requests[1].input[1].content,/Energy is active/);
+  assert.deepEqual(requests[1].input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
+});
+
+test("lean context forecasts actual ordinary rest and keeps current availability",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"true",TIMED_REST:"true",WORK_ENERGY:"true"});
+  sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.energy',0.72,'$.emotions.hunger',0.57)");
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
+    assert.equal(x.needsPercent.energy,72);
+    assert.equal(x.rest.expectedEnergyAfter,92);
+    assert.equal(x.rest.expectedFullnessAfter,43); // Fixture decay is zero.
+    assert.ok(x.availability.availableHere.includes("rest"));
+    assert.match(p.input[1].content,/Rest forecasts assume an uninterrupted ten minutes/);
+    return reply(remember);
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+});
