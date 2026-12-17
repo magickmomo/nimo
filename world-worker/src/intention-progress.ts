@@ -70,6 +70,15 @@ export function progressView(goal:string|null, progress:IntentionProgress) {
     familiarExplorationAttempts,...(familiarExplorationAttempts>=6?{reviewSuggested:true}:{})};
 }
 
+// This is the model-facing view only. Keep individual attempts in state for
+// proof, diagnosis and journey reconciliation, not as examples to complete.
+export function aggregateProgressView(view:ReturnType<typeof progressView>) {
+  const {attempts,...summary}=view;
+  const counts=new Map<string,number>();
+  for(const {action} of attempts)counts.set(action,(counts.get(action)??0)+1);
+  return {...summary,recentAttempts:{count:attempts.length,byAction:Object.fromEntries(counts)}};
+}
+
 export function recordProgress(
   prior:IntentionProgress, before:string|null, after:string|null, tick:number,
   attempt:Omit<Attempt,"tick"|"intentionSince">|null, update:IntentionUpdate|undefined,

@@ -15,7 +15,7 @@ import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
-import {intentionFields,validateIntention,progressAt,progressView,type IntentionUpdate} from "../intention-progress";
+import {intentionFields,validateIntention,progressAt,progressView,aggregateProgressView,type IntentionUpdate} from "../intention-progress";
 import {actionEvidenceQuery,actionOutcomeFacts,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
 import {reflectionFields, reflectionIntention, resolveReflection, type ReflectionCommitment} from "../reflection-commitment";
@@ -50,6 +50,7 @@ type DecisionEnv = BudgetEnv & {
   REFLECTION_COMMITMENTS?: string;
   REFLECTION_FOLLOW_THROUGH?: string;
   INTENTION_PROGRESS?: string;
+  AGGREGATE_GOAL_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
   ACTION_OUTCOME_MEMORY?: string;
@@ -211,6 +212,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const progressContext=progress&&!(compact&&sketchFeedback&&!state.currentGoal)
     ? progressView(state.currentGoal,progress) : null;
   const shownAttempts=criticalNeed ? progressContext?.attempts.slice(-2) : progressContext?.attempts;
+  // Same evidence gate in both arms. Only the model-facing attempt list is replaced.
+  const aggregateGoalProgress=compact&&env.AGGREGATE_GOAL_PROGRESS==="true";
   const priorGoalReview=(state as WorldState&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;
   const verifiedReceiptId=experimentalGoalReview&&priorGoalReview?.completionReceipt?.outcome==="verified"
     ?priorGoalReview.completionReceipt.eventId:null;
@@ -254,7 +257,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
-    ...(progressContext&&shownAttempts?{intentionProgress:{...progressContext,attempts:shownAttempts.map(a=>{
+    ...(progressContext&&shownAttempts?{intentionProgress:aggregateGoalProgress?aggregateProgressView(progressContext):{...progressContext,attempts:shownAttempts.map(a=>{
       if(compact&&a.eventId!==null&&offeredExperienceIds.has(a.eventId))return {...a,outcome:null};
       if(a.action==="eat_fruit"&&a.status==="observed"&&a.outcome)return {...a,outcome:mealOutcomeForDecision(a.outcome)};
       return compact&&a.status==="unverified"&&a.outcome ? {...a,outcome:a.outcome.slice(0,64)} : a;

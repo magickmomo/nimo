@@ -23,6 +23,7 @@ export type Env = BudgetEnv & {
   REFLECTION_FOLLOW_THROUGH?: string;
   SOCIAL_DRAFTS_ENABLED?: string;
   INTENTION_PROGRESS?: string;
+  AGGREGATE_GOAL_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
   ACTION_OUTCOME_MEMORY?: string;
