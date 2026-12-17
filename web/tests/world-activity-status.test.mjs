@@ -67,3 +67,11 @@ test("session gates only tile diagnostics; map controls and coins stay public",(
   assert.match(map,/three.active&&three.status!=="ready"&&<div className="nimo-renderer-choice">/);
   assert.match(stage,/world-map-hud[\s\S]+?world-floating-meters[\s\S]+?<\/section>\s*<div className="nimo-coin-counter"/);
 });
+
+test("a long timed rest stays current, distinct from sleeping or an old action",()=>{
+ const view={events:[event("tool","RESTED")],now:now+5*60000,lastTick,activeRest:{atNook:true}};
+ assert.equal(worldActivityLabel(view),"Nimo is resting on the bench");
+ assert.equal(worldActivityLabel({...view,activeRest:{atNook:false}}),"Nimo is resting");
+ assert.equal(worldActivityLabel({...view,asleep:true}),"Nimo is sleeping");
+ assert.equal(worldActivityLabel({...view,offline:true}),"Last seen: resting");
+});

@@ -46,8 +46,8 @@ test("real cached Worker request changes only the five duplicate attempts into c
       attempts.push({tick:i+10,action:"rest",status:"observed",eventId:Number(r.lastInsertRowid),outcome,intentionSince:10});
     }
     const progress={since:10,attempts,lastTransition:null,familiarExplorationAttempts:0};
-    sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.tickCount',15,'$.intentionProgress',json(?)),next_tick=?")
-      .run(goal,JSON.stringify(progress),"2026-12-17T09:59:00Z");
+    sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.tickCount',15,'$.intentionProgress',json(?),'$.lastTick',?),next_tick=?")
+      .run(goal,JSON.stringify(progress),"2026-12-17T09:59:00Z","2026-12-17T09:59:00Z");
     sqlite.exec("UPDATE world_settings SET hunger_rate=0");
     const env={DB,OPENAI_MODEL:"gpt-6-luna",OPENAI_API_KEY:"offline",BOUNDED_GOALS:"true",
       ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",

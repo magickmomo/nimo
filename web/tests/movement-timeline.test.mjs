@@ -127,3 +127,12 @@ test("standing on either side is separate from sitting via Rest",()=>{
   assert.equal(movementFrame({position,now:t+100,lastRestedAt:start}).seated,true);
  }
 });
+
+test("timed nook rest remains seated beyond the legacy pose timer without moving an off-bench rest",()=>{
+ const nearby={x:4,y:12}, now=t+5*60000;
+ const restUntil=new Date(t+10*60000).toISOString();
+ const frame=movementFrame({position:nearby,now,lastRestedAt:start,restUntil});
+ assert.equal(frame.seated,true);
+ assert.equal(movementFrame({position:nearby,now:t+10*60000,lastRestedAt:start,restUntil}).seated,false);
+ assert.equal(movementFrame({position:p,now,lastRestedAt:start,restUntil}).seated,false);
+});
