@@ -1,0 +1,68 @@
+name: Nimo duplicate-history behavioural comparison
+on:
+  push:
+    branches: [experiment/aggregate-goal-progress-trial-20261217]
+    paths: [.github/workflows/nimo-goal-progress-trial.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-goal-progress-trial-20261217
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate a one-use prompt receiver key
+        id: transfer
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/nimo-goal-progress-private"
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/goal-progress-transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/goal-progress-transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/goal-progress-transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/goal-progress-transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goal-progress-transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/goal-progress-transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Receive the verified pinned prompt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node world-worker/scripts/goal-progress-prompt-transfer.mjs
+      - name: Verify all six isolated paths before paid calls
+        run: |
+          umask 077
+          node world-worker/scripts/goal-progress-replay.mjs "$RUNNER_TEMP/nimo-goal-progress-private/prompt.txt" > "$RUNNER_TEMP/nimo-goal-progress-dry.jsonl"
+      - name: Run matched Luna decisions under one 10p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node world-worker/scripts/goal-progress-replay.mjs "$RUNNER_TEMP/nimo-goal-progress-private/prompt.txt" --paid > "$RUNNER_TEMP/nimo-goal-progress-redacted.jsonl"
+      - name: Report redacted results
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/nimo-goal-progress-redacted.jsonl" ]; then
+            node -e 'const s=require("node:fs").readFileSync(process.argv[1],"utf8"); const {arms,...meta}=JSON.parse(s.split("NIMO_AGG_TRIAL ").at(-1));console.log("NIMO_AGG_TOTAL "+JSON.stringify(meta));for(const a of arms)console.log("NIMO_AGG_ARM "+JSON.stringify(a));' "$RUNNER_TEMP/nimo-goal-progress-redacted.jsonl"
+          fi
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nimo-goal-progress-private" "$RUNNER_TEMP/goal-progress-transfer.key" "$RUNNER_TEMP/nimo-goal-progress-dry.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nimo-goal-progress-redacted
+          path: ${{ runner.temp }}/nimo-goal-progress-redacted.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
