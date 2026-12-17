@@ -1,3 +1,4 @@
+import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
@@ -80,6 +81,18 @@ export async function tick(env: Env, experiment = false) {
   // No AI decisions occur while the physical action remains in progress.
   const world = await getWorld(env.DB);
   const paused=budgetPause(world.state);
+  const timedRest=restEnabled(env), spendsEnergy=energyEnabled(env);
+  const activeRest=timedRest?world.state.restPause:undefined;
+  let restInterruptedByVisitor=false,restInterruptedByHunger=false;
+  if(activeRest&&hasRestTime(activeRest,now)){
+    const [visitor,rate]=await Promise.all([pendingVisitorMessage(env.DB),hungerRate(env.DB)]);
+    const last=world.state.lastTick?Date.parse(world.state.lastTick):NaN;
+    const elapsed=Number.isFinite(last)?awakeElapsedSeconds(new Date(last),now):0;
+    restInterruptedByVisitor=!!visitor;
+    restInterruptedByHunger=isCriticalFullness(fullnessFromHunger(
+      updateEmotions(world.state.emotions,elapsed,now.getUTCHours(),false,rate).hunger));
+    if(!restInterruptedByVisitor&&!restInterruptedByHunger)return {status:"resting" as const};
+  }
   const benchWalk=!experiment&&env.API_BUDGET_ENABLED==="true"&&isBudgetBenchRestDue(paused,now);
   const journey = await advanceJourney(env.DB, now, !benchWalk);
   if (journey.status === "travelling" || journey.status === "paused")
@@ -105,6 +118,16 @@ export async function tick(env: Env, experiment = false) {
     "UPDATE world SET next_tick=? WHERE id=1 AND next_tick=?"
   ).bind(leaseUntil, world.next_tick).run();
   if (claimed.meta.changes !== 1) return { status: "already_claimed" };
+  if(activeRest){
+    const settled=finishRest(activeRest,now,world.state.emotions.energy,spendsEnergy,restInterruptedByVisitor,restInterruptedByHunger);
+    const stored=await env.DB.prepare("UPDATE world SET state=json_set(json_remove(state,'$.restPause'),'$.emotions.energy',?,'$.lastRestRecap',json(?),'$.lastRestedAt',NULL) WHERE id=1 AND next_tick=?")
+      .bind(settled.energy,JSON.stringify(settled.recap),leaseUntil).run();
+    if(stored.meta.changes!==1)return {status:"already_claimed"};
+    delete world.state.restPause;
+    world.state.emotions.energy=settled.energy;
+    world.state.lastRestRecap=settled.recap;
+    world.state.lastRestedAt=null;
+  }
   let invitedDay:string|undefined;
   let nextPaidAt=pilotPacing?nextPilotSlot(now):0;
   const releaseDecisionSlot = async (runAt=Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)) => {
@@ -235,6 +258,10 @@ export async function tick(env: Env, experiment = false) {
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
+    baseMenu.restAnywhere=true;
+    baseMenu.tools.push("rest");
+  }
   if(!pendingMessage&&edibleItems.length){
     baseMenu.edibleItems=edibleItems;
     baseMenu.tools.push("eat_item");
@@ -430,7 +457,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
@@ -489,6 +516,7 @@ export async function tick(env: Env, experiment = false) {
   const curiosity=d.action==="REPLY" || toolFailed ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
+  const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
@@ -499,14 +527,21 @@ export async function tick(env: Env, experiment = false) {
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
-    currentActivity: pendingMessage ? state.currentActivity : d.activity,
-    lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
+    currentActivity: enteredRest?"resting":pendingMessage||(timedRest&&toolFailed&&d.toolCall?.name==="rest") ? state.currentActivity : d.activity,
+    lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (!timedRest||menu.restAtNook?now.toISOString():null)
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,
     pendingIntent:nextVisitorIntent(state.pendingIntent,pendingMessage?.id??null,d.replyIntent,
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  delete next.lastRestRecap;
+  if(enteredRest)next.restPause=startRest(new Date(),menu.restAtNook);
+  else delete next.restPause;
+  if(spendsEnergy){
+    const cost=workCost({action:d.toolCall?.name??d.action,event:committedEvent,failed:toolFailed,walkedSteps,drawMarks});
+    next.emotions={...next.emotions,energy:Math.max(0,next.emotions.energy-cost)};
+  }
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
   // Queued steps share the persisted contract, not the original model reply.
@@ -573,7 +608,7 @@ export async function tick(env: Env, experiment = false) {
   const mayCarry=newSaleQuote
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
-  if(!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(!enteredRest&&!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)};
   }

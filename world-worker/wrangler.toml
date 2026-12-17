@@ -56,6 +56,9 @@ INTENTION_PROGRESS = "true"
 AGGREGATE_GOAL_PROGRESS = "true"
 # Verify chosen goal finish lines on committed outcomes; no side planner.
 BOUNDED_GOALS = "true"
+# Prototype variants: both off in production. WORK_ENERGY also requires TIMED_REST.
+TIMED_REST = "false"
+WORK_ENERGY = "false"
 COMPACT_CONTEXT = "true"
 
 # Private outbox only. No external publishing connection.

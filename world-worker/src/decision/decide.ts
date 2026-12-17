@@ -1,3 +1,4 @@
+import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
@@ -42,6 +43,8 @@ type DecisionEnv = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   WORLD_PROMPT_CACHE_PILOT?: string;
   BOUNDED_GOALS?: string;
+  TIMED_REST?: string;
+  WORK_ENERGY?: string;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   EXPERIMENT_ACCESS?: string;
@@ -240,6 +243,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
   const workingContext={
+    ...(restEnabled(env)?{rest:{durationMinutes:10,lastPause:state.lastRestRecap??null,availableHere:menu.tools.includes("rest"),
+      ...(energyEnabled(env)?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5,
+        ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{})}:{})}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
       at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
@@ -347,6 +353,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))Object.assign(tools[0].parameters.properties,goalReviewFields);
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))tools[0].parameters.required.push("doneWhen","goalAssessment");
   if(goalReviewEnabled)messages[0].content+="\nSet finite doneWhen for new goals or missing criteria, else null. Assess the existing goal when reviewDue, else goalAssessment may be null. met requires cited successful outcomes against stored criteria. Set dependsOnAction=false if already met before this turn: this closes the goal even alongside another action. If completion depends on this tool succeeding, set dependsOnAction=true to await its result. Never cite proposed actions. For unmet/uncertain name missing evidence and seek it. Use update_intention to revise or abandon. Project notes concern only their objective. No existing goal: null assessment.";
+  if(restEnabled(env))messages[0].content+="\nRest starts a ten-minute pause without another decision. A visitor or critical hunger can interrupt it. You can rest where you are; keep or resume useful work as you choose."+(energyEnabled(env)?" Energy is active in this trial: work uses energy, rest restores it, and the garden nook restores it 1.5 times as fast. Happiness and boredom remain paused.":"");
   const splitInput=fixedWorldPrompt?[
     {role:"developer",content:[{type:"input_text",text:fixedWorldPrompt+
       "\nDocuments use lowercase .txt paths, max 2,000 characters and 100 files. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",

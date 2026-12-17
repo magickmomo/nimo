@@ -31,10 +31,10 @@ export function eligibleJourneyReplay(journey:TimelineJourney|undefined,now:numb
   return elapsed>=0&&elapsed<=REPLAY_GRACE_MS;
 }
 export function movementFrame({
- position,journey,now,sleeping=false,lastRestedAt,replay,budgetBenchRest=false
+ position,journey,now,sleeping=false,lastRestedAt,restUntil,replay,budgetBenchRest=false
 }:{
  position:Point;journey?:TimelineJourney;now:number;sleeping?:boolean;
- lastRestedAt?:string|null;replay?:JourneyReplay|null;budgetBenchRest?:boolean;
+ lastRestedAt?:string|null;restUntil?:string;replay?:JourneyReplay|null;budgetBenchRest?:boolean;
 }):{
  position:Point;walking:boolean;seated:boolean;progress:number;
  legSwing:number;bodyBob:number;replaying:boolean;
@@ -71,7 +71,7 @@ export function movementFrame({
  const bodyBob=walking?(1-Math.cos(phase))*1.5:0;
  const restStarted=validTime(lastRestedAt);
  const byBench=isBesideObject(standing,"garden_nook_001");
- const voluntaryRest=!sleeping&&restStarted!==null&&now-restStarted>=0&&now-restStarted<REST_POSE_MS;
+ const voluntaryRest=!sleeping&&restStarted!==null&&now-restStarted>=0&&now<(validTime(restUntil)??restStarted+REST_POSE_MS);
  const seated=byBench&&!walking&&!replaying&&journey?.status!=="travelling"&&journey?.status!=="paused"
    &&(budgetBenchRest||voluntaryRest);
  return {position:current,walking,seated,progress,legSwing,bodyBob,replaying};
