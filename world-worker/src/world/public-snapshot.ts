@@ -15,7 +15,7 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false):Promise<Record<string,unknown>> {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false) {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
   delete world.state.lastSocialInvitationDay;
