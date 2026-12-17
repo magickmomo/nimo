@@ -21,11 +21,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Generate a one-use prompt receiver key
+        id: transfer
+        run: |
+          umask 077
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/rest-transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/rest-transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/rest-transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/rest-transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rest-transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/rest-transfer.der
+          retention-days: 1
       - run: npm install --prefix world-worker --no-audit --no-fund
-      - name: Read one live snapshot and the pinned instructions
+      - name: Read one live snapshot
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_R2_READ_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_WORLD_004_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: world-worker
         run: |
@@ -35,8 +47,11 @@ jobs:
           npx --no-install wrangler d1 export nimo-world --remote --output="$dir/world.sql" > "$dir/d1.log" 2>&1 || { echo "::error::Read-only snapshot export failed"; exit 1; }
           date -u +%Y-%m-%dT%H:%M:%S.000Z > "$dir/captured-at"
           test -s "$dir/world.sql"
-          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_R2_READ_TOKEN" npx --no-install wrangler r2 object get nimo-daily-archives/config/world-prompt-20261215-v2.txt --remote --file="$dir/prompt.txt" > "$dir/r2.log" 2>&1 || { echo "::error::Pinned prompt download failed"; exit 1; }
-          echo "Private snapshot and pinned instructions obtained; neither will be uploaded."
+          echo "Private snapshot copied; it will not be uploaded."
+      - name: Receive the verified pinned prompt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node world-worker/scripts/timed-rest-prompt-transfer.mjs
       - name: Run three isolated arms under one 10p cap
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -52,7 +67,7 @@ jobs:
           fi
       - name: Remove private inputs
         if: always()
-        run: rm -rf "$RUNNER_TEMP/nimo-rest-private"
+        run: rm -rf "$RUNNER_TEMP/nimo-rest-private" "$RUNNER_TEMP/rest-transfer.key"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
