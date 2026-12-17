@@ -146,3 +146,16 @@ test("current lean production config replays without the travel pilot or artific
   assert.equal(report.decisions,2);
   assert.equal(report.accepted,2);
 });
+
+
+test("resume-copy reawakens only a copied manual pause and paused journey",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const paused=sql+"\nUPDATE world_control SET autonomous_enabled=0 WHERE id=1; UPDATE world_journey SET status='paused',path='[{\"x\":4,\"y\":4},{\"x\":4,\"y\":5}]',step_index=0,started_at='2026-12-15T12:00:00.000Z',paused_at='2026-12-15T12:00:00.000Z' WHERE id=1;";
+  const report=await replay({testConfig:current,sql:paused,capturedAt,decisions:2,resumeAwake:true,resumeCopy:true});
+  assert.equal(report.initialJourney,"paused");
+  assert.equal(report.initiallyEnabled,false);
+  assert.equal(report.resumedManualCopy,true);
+  assert.equal(report.stop,"complete");
+  const unchanged=await replay({testConfig:current,sql:paused,capturedAt,decisions:2});
+  assert.equal(unchanged.stop,"sleeping");
+});
