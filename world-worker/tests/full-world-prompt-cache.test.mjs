@@ -164,16 +164,20 @@ test("lean prompt preserves the stable schema and avoids reading the private arc
   assert.deepEqual(requests[1].input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
 });
 
-test("lean context forecasts actual ordinary rest and keeps current availability",async t=>{
+test("lean context presents energy with needs without forecasts or cost examples",async t=>{
   const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"true",TIMED_REST:"true",WORK_ENERGY:"true"});
   sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.energy',0.72,'$.emotions.hunger',0.57)");
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
     assert.equal(x.needsPercent.energy,72);
-    assert.equal(x.rest.expectedEnergyAfter,92);
-    assert.equal(x.rest.expectedFullnessAfter,43); // Fixture decay is zero.
+    assert.equal(x.needsPercent.fullness,43);
+    assert.equal(x.rest.energyPercent,undefined);
+    assert.equal(x.rest.nookRecoveryMultiplier,undefined);
+    assert.equal(x.rest.expectedEnergyAfter,undefined);
+    assert.equal(x.rest.expectedFullnessAfter,undefined);
     assert.ok(x.availability.availableHere.includes("rest"));
-    assert.match(p.input[1].content,/Forecasts assume the full action duration without interruption/);
+    assert.doesNotMatch(p.input[1].content,/Forecasts assume|Typical energy costs|expectedEnergyAfter/);
+    assert.match(p.input[1].content,/Some actions consume energy; rest restores energy/);
     return reply(remember);
   });
   assert.equal((await tick(env,true)).status,"ok");
