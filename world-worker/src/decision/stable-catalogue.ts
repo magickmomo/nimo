@@ -9,7 +9,7 @@ const object=(properties:Record<string,unknown>)=>({
 // The catalogue describes capabilities. The current menu still validates every argument.
 export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],fixedTravelSchema=false,restrictToCurrentMenu=false){
   type Variant={properties?:Record<string,{type:string;enum?:string[]}>};
-  const variants=(catalogue:boolean)=>decisionResponseFormat({...menu,restAtNook:catalogue||menu.restAtNook},false,catalogue)
+  const variants=(catalogue:boolean)=>decisionResponseFormat({...menu,restAtNook:!menu.restDisabled&&(catalogue||menu.restAtNook)},false,catalogue)
     .json_schema.schema.properties.toolCall as {anyOf:Variant[]};
   const offered=restrictToCurrentMenu?new Map(variants(false).anyOf.map(
     ({properties})=>[properties?.name?.enum?.[0],properties])):null;
