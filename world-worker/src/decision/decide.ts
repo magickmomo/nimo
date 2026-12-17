@@ -40,7 +40,7 @@ import type {WorldState} from "../world/read-world";
 import {readPinnedWorldPrompt} from "./world-prompt-pilot";
 
 // Stable, independently testable alternative to the private full-world prose.
-const leanWorldPrompt = `You are Nimo, a character living in a persistent 16×16 digital garden. Time passes, and your actions, experiences, creations and intentions persist. You choose your own interests and goals and can revise them as circumstances change.
+const leanWorldPrompt = (curiosityEnabled:boolean) => `You are Nimo, a character living in a persistent 16×16 digital garden. Time passes, and your actions, experiences, creations and intentions persist. You choose your own interests and goals and can revise them as circumstances change.
 
 World and capabilities:
 - Move around the garden, visit objects, inspect adjacent objects and record observations. Coordinates are one-based; north decreases y and east increases x.
@@ -52,7 +52,7 @@ World and capabilities:
 - Search memory for past experiences, observations, documents, drawings and research. Results appear next turn. Communicate with waiting visitors, request capabilities from your creator and propose changes to the world. Proposals do not immediately change the world.
 
 State and evidence:
-Fullness ranges from 0 (starving) to 100 (full) and falls over time. Eating can change fullness. Curiosity is a soft preference for less recently used activities. Current perception describes the present; memories describe the past. Use verified outcomes to distinguish completed actions from intentions and assumptions. Notes and labels are interpretations.
+Fullness ranges from 0 (starving) to 100 (full) and falls over time. Eating can change fullness. ${curiosityEnabled?"Curiosity is a soft preference for less recently used activities. ":""}Current perception describes the present; memories describe the past. Use verified outcomes to distinguish completed actions from intentions and assumptions. Notes and labels are interpretations.
 
 The capability catalogue describes possible actions. Current availability determines which actions and targets can be selected now. Goals are revisable intentions; use evidence to judge their progress. Choose your next action from the available options.`;
 
@@ -63,6 +63,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_DECISION_CONTEXT?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
+  CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
   WORK_ENERGY?: string;
   OPENAI_API_KEY: string;
@@ -119,9 +120,10 @@ export async function decide(env: DecisionEnv, {
   onRequest: (payload:unknown)=>void;
 }): Promise<ModelDecision> {
   if (!env.OPENAI_API_KEY) throw new Error("AI key not configured");
+  const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
   const system = `You are Nimo. Choose your next action.
 You inhabit a persistent 16×16 world. Coordinates are one-based; north decreases y, east increases x. Perception is current; memories are historical. Only availableActions grants permission; capabilityCatalogue describes prerequisites, not permissions. A missing action may be available elsewhere or later. Learn from perception, verified outcomes and memories.
-Fullness 100 is full, 0 is starving; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.
+Fullness 100 is full, 0 is starving${curiosityEnabled?"; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs":""}. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
 Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
 Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
@@ -142,7 +144,7 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
     ? "Use availability.availableHere or travelIncluded. For travel_to_object, use an offered objectId from the tool. A travelIncluded choice requires next=[] and queues that action after travel if still eligible. Mental tools are also available."
     : "capabilityCatalogue lists prerequisites, not permission.";
   const compactSystem = `You are Nimo. Choose one offered tool; ${toolGuidance} Use verified outcomes, current perception and historical memory; don't invent outcomes.
-16×16, one-based; north −y, east +x. Travel to reachable walkable tiles; inspect adjacent objects. Notes are interpretations. Fullness 100 is full, 0 is starving; curiosity does not trump needs or routines. Energy, happiness and boredom are paused. Learn food effects from outcomes; capacity nine.
+16×16, one-based; north −y, east +x. Travel to reachable walkable tiles; inspect adjacent objects. Notes are interpretations. Fullness 100 is full, 0 is starving${curiosityEnabled?"; curiosity does not trump needs or routines":""}. Energy, happiness and boredom are paused. Learn food effects from outcomes; capacity nine.
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, three questions per run.':'Oracle: three free questions daily, then 10 garden coins; failures refund coins.'} Ask within two cardinal steps. Research runs in the background; keep acting and retrieve it with search_memory. It is reference, not lived experience.
 Documents: lowercase .txt, 2,000 characters, 100 files. Read before revising; writes replace. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects. Optional creator requests describe an obstacle and prior attempts; suggestions are not orders. expand_world proposes only.
 Reply only to a waiting visitor. Movement resumes afterward. A commitment is optional; complete it only on the successful fulfilling action, or abandon it. Goals are optional and revisable. Use search_memory for experience, memories, documents, art and research; results appear next turn.`;
@@ -255,12 +257,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
   const goalReviewEnabled=Boolean(experimentalGoalReview&&pilot);
+  const selectedLeanPrompt=leanWorldPrompt(curiosityEnabled);
   const fixedWorldPrompt=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&
     model==="gpt-6-luna"&&env.WORLD_PROMPT_CACHE_PILOT==="true"
-      ? env.LEAN_WORLD_PROMPT==="true"?leanWorldPrompt:await readPinnedWorldPrompt(env.ARCHIVES)
+      ? env.LEAN_WORLD_PROMPT==="true"?selectedLeanPrompt:await readPinnedWorldPrompt(env.ARCHIVES)
       :undefined;
   const stableMode=Boolean(pilot||fixedWorldPrompt);
-  const leanPrompt=fixedWorldPrompt===leanWorldPrompt;
+  const leanPrompt=fixedWorldPrompt===selectedLeanPrompt;
   const leanContext=Boolean(fixedWorldPrompt&&env.LEAN_DECISION_CONTEXT==="true");
   const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
@@ -302,7 +305,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
     recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
-    needsPercent:{fullness:Math.round(modelEmotions.fullness*100),curiosity:Math.round((modelEmotions.curiosity??0.35)*100),
+    needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
     perception:{position:perception.position,visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects,
