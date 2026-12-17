@@ -178,7 +178,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const [world,position,journey,enabled] = await Promise.all([
           getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
         ]);
-        world.state = { ...world.state, tools: [...AVAILABLE_TOOLS] };
+        world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest") };
         delete world.state.saleQuote;
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
@@ -245,14 +245,14 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const cached=age>=0&&age<11*60_000&&recent?.snapshot.environmentMemory?recent.snapshot:undefined;
-        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER);
+        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,snapshot));
         const publicSnapshot={...snapshot,...restAndEnergy(env,snapshot.world.state,new Date())};
         if(!owner)return json({...publicSnapshot,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});
+        return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest"),hungerRate:rate,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
