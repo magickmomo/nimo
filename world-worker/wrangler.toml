@@ -60,6 +60,7 @@ AGGREGATE_GOAL_PROGRESS = "true"
 BOUNDED_GOALS = "true"
 # Retire autonomous rest and work energy for now; keep legacy code for future experiments.
 REST_ACTION_ENABLED = "false"
+CURIOSITY_ENABLED = "false"
 TIMED_REST = "false"
 WORK_ENERGY = "false"
 COMPACT_CONTEXT = "true"
