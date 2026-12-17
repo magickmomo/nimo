@@ -1,0 +1,50 @@
+name: Nimo history-free next-choice replay
+on:
+  push:
+    branches: [experiment/no-history-first-choice-20261217]
+    paths: [.github/workflows/nimo-no-history-first-choice.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-no-history-first-choice-20261217
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate one-use receiver key
+        id: transfer
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/nimo-no-history-private"
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/no-history-transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/no-history-transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/no-history-transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/no-history-transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: no-history-transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/no-history-transfer.der
+          retention-days: 1
+      - name: Receive encrypted replay requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node world-worker/scripts/no-history-prompt-transfer.mjs
+      - name: Verify all matched inputs before any paid calls
+        run: node world-worker/scripts/no-history-first-choice.mjs "$RUNNER_TEMP/nimo-no-history-private/requests.json"
+      - name: Make 27 isolated choices under one 10p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/no-history-first-choice.mjs "$RUNNER_TEMP/nimo-no-history-private/requests.json" --paid
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nimo-no-history-private" "$RUNNER_TEMP/no-history-transfer.key"
