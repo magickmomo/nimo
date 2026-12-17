@@ -1,3 +1,4 @@
+import {occupyBench,seatedRestEnabled,stillOnBench,type BenchWakeReason} from "./seated-rest";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
@@ -41,7 +42,7 @@ import { events, INTENTION_RATIONALE, journalDecisionFailure } from "../journal/
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
 import { decisionEnvironmentMemory } from "../world/environment-memory";
-import { getWalkablePosition } from "../world/position";
+import { getWalkablePosition, getPosition } from "../world/position";
 import { getWorld, type WorldState } from "../world/read-world";
 import { autonomousEnabled, manualAutonomousEnabled } from "../world/world-control";
 import type { Env } from "../bindings";
@@ -98,6 +99,17 @@ export async function tick(env: Env, experiment = false) {
   if (!experiment && !(fastQueue&&world.state.actionSequence) && Number.isFinite(lastDecision) && now.getTime() < lastDecision + DECISION_INTERVAL_MS)
     return { status: "not_due" };
 
+  const benchSeat=seatedRestEnabled(env)?world.state.benchSeat:undefined;
+  let benchWake:BenchWakeReason|undefined;
+  if(benchSeat&&stillOnBench(benchSeat,await getPosition(env.DB))){
+    const [message,rate]=await Promise.all([pendingVisitorMessage(env.DB),hungerRate(env.DB)]);
+    const through=paused?new Date(Math.min(now.getTime(),Date.parse(paused.startedAt))):now;
+    const elapsed=Number.isFinite(lastDecision)?awakeElapsedSeconds(new Date(lastDecision),through):0;
+    const fullness=fullnessFromHunger(updateEmotions(world.state.emotions,elapsed,now.getUTCHours(),false,rate).hunger);
+    benchWake=message?"visitor":isCriticalFullness(fullness)?"critical_hunger":
+      now.getTime()<Date.parse(benchSeat.reconsiderAt)?undefined:"check_in";
+    if(!benchWake)return {status:"seated_rest" as const};
+  }
   // Atomically reserve a lease longer than a typical model call, so simultaneous
   // cron invocations or manual ticks cannot start a second request.
   const leaseUntil = new Date(now.getTime() + DECISION_CLAIM_LEASE_MS).toISOString();
@@ -164,6 +176,11 @@ export async function tick(env: Env, experiment = false) {
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
     curiosityActionHistory: actionHistory, tools: [...AVAILABLE_TOOLS] };
+  if(!benchSeat||!stillOnBench(benchSeat,position)){
+    if(state.benchSeat)state.lastRestedAt=null;
+    delete state.benchSeat;
+    benchWake=undefined;
+  }
   // Update curiosity only after a completed decision; errors and rejected actions
   // must not mutate the meter or the ten-choice history.
   const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
@@ -327,7 +344,7 @@ export async function tick(env: Env, experiment = false) {
       }
     };
     try {
-      d=await decide(env,{experimentalGoalReview,
+      d=await decide(env,{experimentalGoalReview,benchWake,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
@@ -482,11 +499,13 @@ export async function tick(env: Env, experiment = false) {
   // Only verified outcomes can create novelty. Persist the exact milestone
   // keys so repeating a sale, note, drawing or garden step cannot farm relief.
   // Queued research and travel starts never count as discoveries.
-  const novelty=d.action==="REPLY" || toolFailed
+  const restSelected=seatedRestEnabled(env)&&!toolFailed&&d.toolCall?.name==="rest";
+  const stayedSeated=restSelected&&!!state.benchSeat;
+  const novelty=d.action==="REPLY" || toolFailed || stayedSeated
     ? {novelty:"none" as const,keys:state.curiosityNoveltyKeys??[]}
     : noveltyAssessment(noveltyEvidence,state.curiosityNoveltyKeys??[]);
   // Replies and failed actions cannot satisfy curiosity.
-  const curiosity=d.action==="REPLY" || toolFailed ? null :
+  const curiosity=d.action==="REPLY" || toolFailed || stayedSeated ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const next: WorldState = {
@@ -499,14 +518,19 @@ export async function tick(env: Env, experiment = false) {
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
-    currentActivity: pendingMessage ? state.currentActivity : d.activity,
-    lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? now.toISOString()
+    currentActivity: restSelected?"resting":pendingMessage ? state.currentActivity : d.activity,
+    lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (stayedSeated?state.lastRestedAt??null:now.toISOString())
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,
     pendingIntent:nextVisitorIntent(state.pendingIntent,pendingMessage?.id??null,d.replyIntent,
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  if(restSelected){
+    // A repeated choice deliberately continues this same seat; never refresh
+    // the original sit timestamp or create another completion receipt.
+    next.benchSeat=occupyBench(position,new Date());
+  }else if(d.toolCall&&!toolFailed)delete next.benchSeat;
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
   // Queued steps share the persisted contract, not the original model reply.
@@ -548,7 +572,7 @@ export async function tick(env: Env, experiment = false) {
   }
   if(env.INTENTION_PROGRESS==="true"){
     const prior=progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history);
-    const outcomeStatus=toolFailed?"failed"
+    const outcomeStatus=toolFailed?"failed":stayedSeated?"unchanged"
       : (effect?.kind==="inspection"&&effect.comparison==="unchanged")||
         (effect?.kind==="position"&&effect.destination==="already_there")?"unchanged"
       : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote?"pending"
@@ -573,7 +597,7 @@ export async function tick(env: Env, experiment = false) {
   const mayCarry=newSaleQuote
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
-  if(!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(!restSelected&&!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)};
   }

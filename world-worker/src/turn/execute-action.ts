@@ -1,4 +1,5 @@
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
+import {seatedRestEnabled,stillOnBench} from "./seated-rest";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
@@ -189,8 +190,12 @@ export async function executeAction(env: Env, {
       } else if (call.name === "rest") {
         // Rest is a place-specific, observable action, not a meter refill.
         if(!menu.restAtNook)throw Error("Rest is available only beside the quiet garden nook");
-        toolOutcome=restAtGardenNook(position);
-        await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
+        if(seatedRestEnabled(env)&&stillOnBench(state.benchSeat,position)){
+          toolOutcome="Already seated. The same quiet pause continues; no new rest was recorded.";
+        }else{
+          toolOutcome=restAtGardenNook(position);
+          await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
+        }
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);

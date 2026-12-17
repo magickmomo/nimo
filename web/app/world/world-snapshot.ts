@@ -16,6 +16,7 @@ export type TraceRecord = {
 };
 export type Snapshot = {
   offline?:boolean;
+  voluntaryBenchRest?:boolean;
   cachedAt?:string;
   objects?: ObjectRecord[];
   galleryWall?:GalleryArtwork|null;

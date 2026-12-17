@@ -15,6 +15,7 @@ import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
 import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} from "../action-menu";
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
+import type {BenchWakeReason} from "../turn/seated-rest";
 import {intentionFields,validateIntention,progressAt,progressView,aggregateProgressView,type IntentionUpdate} from "../intention-progress";
 import {actionEvidenceQuery,actionOutcomeFacts,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext} from "../navigation";
@@ -61,6 +62,7 @@ export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "conten
 export type DecisionContext = {
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
+  benchWake?:BenchWakeReason;
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -87,7 +89,7 @@ export type DecisionContext = {
 export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
-  travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  travel,experimentalGoalReview,benchWake,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -240,6 +242,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
   const workingContext={
+    ...(benchWake?{benchRest:{alreadySeated:true,reconsiderBecause:benchWake,
+      restChoice:"Rest continues this pause without a new action outcome. Other offered actions remain available."}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
       at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),

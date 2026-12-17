@@ -54,6 +54,8 @@ ACTION_OUTCOME_RECALL = "meals"
 INTENTION_PROGRESS = "true"
 # Keep individual attempts in receipts, not in the compact decision prompt.
 AGGREGATE_GOAL_PROGRESS = "true"
+# Isolated bench-state prototype; does not enable energy.
+SEATED_REST = "false"
 # Verify chosen goal finish lines on committed outcomes; no side planner.
 BOUNDED_GOALS = "true"
 COMPACT_CONTEXT = "true"

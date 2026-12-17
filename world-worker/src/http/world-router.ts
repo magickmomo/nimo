@@ -1,3 +1,4 @@
+import {seatedRestEnabled,stillOnBench} from "../turn/seated-rest";
 import {affectHistory} from "../affect/live";
 import {ownerMarker,reviewMarker} from "../world/discovery-marker";
 import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
@@ -176,7 +177,9 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
-        return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        const voluntaryBenchRest=seatedRestEnabled(env)&&stillOnBench(world.state.benchSeat,position);
+        delete world.state.benchSeat;
+        return json({world,position,journey,...(voluntaryBenchRest?{voluntaryBenchRest:true}:{}),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
@@ -237,7 +240,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const recent=await cachedWorldSnapshot(env.ARCHIVES,false);
         const age=recent?Date.now()-Date.parse(recent.capturedAt):Infinity;
         const cached=age>=0&&age<11*60_000&&recent?.snapshot.environmentMemory?recent.snapshot:undefined;
-        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER);
+        const publicSnapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,seatedRestEnabled(env));
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));

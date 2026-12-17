@@ -1,3 +1,4 @@
+import {stillOnBench} from "../turn/seated-rest";
 import {readMarker,visibleMarker} from "./discovery-marker";
 import { AVAILABLE_TOOLS } from "./available-tools";
 import { getWorld } from "./read-world";
@@ -15,7 +16,7 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false):Promise<Record<string,unknown>> {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,seatEnabled=false):Promise<Record<string,unknown>> {
   const world=await getWorld(db);
   world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
   delete world.state.lastSocialInvitationDay;
@@ -27,10 +28,14 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
   delete world.state.actionSequence;
   delete world.state.lastActionPlan;
   delete world.state.actionQueueStats;
+  const position=await getPosition(db);
+  const voluntaryBenchRest=seatEnabled&&stillOnBench(world.state.benchSeat,position);
+  delete world.state.benchSeat;
   return {
+    ...(voluntaryBenchRest?{voluntaryBenchRest:true}:{}),
     ...(markerEnabled?{discoveryMarker:visibleMarker(await readMarker(db))}:{}),
     terminal:{enabled:terminalEnabled,savedToday:savedTerminalToday,usedToday:usedTerminalToday},
-    world,events:await publicEvents(db),position:await getPosition(db),
+    world,events:await publicEvents(db),position,
     galleryWall:await galleryWallSnapshot(db),
     gardenMilestone:cached ? cached.gardenMilestone??null : await readGardenMilestone(db),
     journey:await journeySnapshot(db),environmentMemory:cached?.environmentMemory??await environmentMemory(db),

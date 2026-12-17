@@ -1,3 +1,4 @@
+import {seatedRestEnabled} from "./turn/seated-rest";
 import {runLiveAffect} from "./affect/live";
 import { consolidatePersonalExperiences } from "./memory";
 import { BudgetBlocked } from "./api-budget";
@@ -25,7 +26,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       let interval = 10000;
       try {
         const result = await tick(env);
-        if (result.status === "sleeping" || result.status === "budget_wait") break;
+        if (result.status === "sleeping" || result.status === "budget_wait" || result.status === "seated_rest") break;
         if ("queuedNext" in result && result.queuedNext) interval = QUEUED_STEP_INTERVAL_MS;
         else if (result.status === "action_in_progress") interval = 2000;
       } catch (e) {
@@ -36,7 +37,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
   })());
   // Store a public, last-known world view every ten minutes independently of visitors.
   if(env.ARCHIVES && new Date().getUTCMinutes()%10===0) {
-    ctx.waitUntil(publicWorldSnapshot(env.DB,undefined,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER)
+    ctx.waitUntil(publicWorldSnapshot(env.DB,undefined,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,seatedRestEnabled(env))
       .then(snapshot=>saveWorldSnapshot(env.ARCHIVES,snapshot,true))
       .catch(error=>console.error("World snapshot cache refresh failed",error)));
   }
