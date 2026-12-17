@@ -39,12 +39,13 @@ function restAndEnergy(env:Env,state:WorldState,now:Date) {
   const activeRest=pause&&hasRestTime(pause,now)?{until:pause.until,atNook:pause.atNook}:null;
   const energy=energyEnabled(env)?pause
     ?finishRest(pause,now,state.emotions.energy,true,false,false).energy:state.emotions.energy:null;
-  return {activeRest,energy};
+  const curiosity=env.CURIOSITY_ENABLED==="false"?null:state.emotions.curiosity??0.35;
+  return {activeRest,energy,curiosity};
 }
 async function offlineWorldSnapshot(env:Env):Promise<Response> {
   const cached=await cachedWorldSnapshot(env.ARCHIVES);
   if(!cached)return json({error:"World database unavailable and no saved snapshot exists yet"},503);
-  return json({...cached.snapshot,activeRest:null,energy:null,offline:true,cachedAt:cached.capturedAt});
+  return json({...cached.snapshot,activeRest:null,energy:null,curiosity:null,offline:true,cachedAt:cached.capturedAt});
 }
 
 export async function routeWorldRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
