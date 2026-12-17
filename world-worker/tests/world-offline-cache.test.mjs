@@ -8,7 +8,7 @@ test('public snapshot is stored independently from owner data',()=>{
  assert.ok(section.includes('environmentMemory(db)'));
  assert.ok(!section.includes('documents(db)'));
  assert.ok(!section.includes('recentTrace(db)'));
- assert.ok(worker.includes('saveWorldSnapshot(env.ARCHIVES,publicSnapshot)'));
+ assert.ok(worker.includes('saveWorldSnapshot(env.ARCHIVES,snapshot)'));
 });
 test('offline fallback uses R2 archives without D1 access',()=>{
  assert.ok(cache.includes('archivedWorldSnapshot(bucket)'));
