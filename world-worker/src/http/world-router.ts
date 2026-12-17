@@ -24,7 +24,7 @@ import { documents } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
 import { getPosition } from "../world/position";
 import { publicWorldSnapshot } from "../world/public-snapshot";
-import { getWorld } from "../world/read-world";
+import { getWorld, type WorldState } from "../world/read-world";
 import { autonomousEnabled, manualAutonomousEnabled } from "../world/world-control";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
@@ -34,11 +34,17 @@ import { json } from "./json-response";
 
 import { utcDay as day } from "../utc-day";
 
-/** Single public projection used by live responses and R2 offline copies. */
+function restAndEnergy(env:Env,state:WorldState,now:Date) {
+  const pause=restEnabled(env)?state.restPause:undefined;
+  const activeRest=pause&&hasRestTime(pause,now)?{until:pause.until,atNook:pause.atNook}:null;
+  const energy=energyEnabled(env)?pause
+    ?finishRest(pause,now,state.emotions.energy,true,false,false).energy:state.emotions.energy:null;
+  return {activeRest,energy};
+}
 async function offlineWorldSnapshot(env:Env):Promise<Response> {
   const cached=await cachedWorldSnapshot(env.ARCHIVES);
   if(!cached)return json({error:"World database unavailable and no saved snapshot exists yet"},503);
-  return json({...cached.snapshot,offline:true,cachedAt:cached.capturedAt});
+  return json({...cached.snapshot,activeRest:null,energy:null,offline:true,cachedAt:cached.capturedAt});
 }
 
 export async function routeWorldRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -178,11 +184,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
         const now=new Date();
-        const pause=restEnabled(env)?world.state.restPause:undefined;
-        const activeRest=pause&&hasRestTime(pause,now)?{until:pause.until,atNook:pause.atNook}:undefined;
-        const energy=energyEnabled(env)?pause
-          ?finishRest(pause,now,world.state.emotions.energy,true,false,false).energy:world.state.emotions.energy:undefined;
-        return json({world,position,journey,activeRest,energy,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        return json({world,position,journey,...restAndEnergy(env,world.state,now),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
@@ -247,9 +249,10 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,publicSnapshot));
-        if(!owner)return json({...publicSnapshot,offline:false});
+        const status=restAndEnergy(env,publicSnapshot.world.state,new Date());
+        if(!owner)return json({...publicSnapshot,...status,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});
+        return json({...publicSnapshot,...status,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
