@@ -6,7 +6,7 @@ import {importTypeScript} from "./import-typescript.mjs";
 const {finishRest,startRest,workCost}=await importTypeScript(new URL("../src/turn/rest-energy.ts",import.meta.url));
 const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 const {beginSketch}=await importTypeScript(new URL("../src/sketchbook.ts",import.meta.url));
-const {tick}=await loadWorldWorker();
+const {tick,default:worker}=await loadWorldWorker();
 const now=new Date("2026-12-17T10:00:00Z");
 const after=ms=>new Date(now.getTime()+ms);
 const goal="Draw the trees by the nook";
@@ -221,4 +221,35 @@ test("timed rest without the energy experiment still works at full energy",async
   assert.equal((await f.tick()).status,"ok");
   assert.ok(f.state().restPause);
   assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='RESTED'").get().n,1);
+});
+
+test("full, owner and live snapshots report the same current energy",async t=>{
+  const f=fixture(t,{atNook:true});
+  f.env.WORLD_INTERNAL_SECRET="test-world";
+  f.env.ARCHIVES=undefined;
+  const routes=["/snapshot","/snapshot/owner","/snapshot/live"];
+  const read=async path=>{
+    const response=await worker.fetch(new Request("https://world.invalid"+path,{
+      headers:{Authorization:"Bearer test-world"},
+    }),f.env,{waitUntil(){}});
+    assert.equal(response.status,200,path);
+    return response.json();
+  };
+  for(const route of routes){
+    const snapshot=await read(route);
+    approximately(snapshot.energy,.25);
+    assert.equal(snapshot.activeRest,null,route);
+  }
+  const pause=startRest(now,true);
+  f.sqlite.prepare("UPDATE world SET state=json_set(state,'$.restPause',json(?))").run(JSON.stringify(pause));
+  t.mock.timers.tick(120000);
+  for(const route of routes){
+    const snapshot=await read(route);
+    approximately(snapshot.energy,finishRest(pause,after(120000),.25,true,false,false).energy);
+    assert.deepEqual(snapshot.activeRest,{until:pause.until,atNook:true},route);
+  }
+  t.mock.timers.tick(480000);
+  for(const route of routes) assert.equal((await read(route)).activeRest,null,route);
+  f.env.WORK_ENERGY="false";
+  for(const route of routes) assert.equal((await read(route)).energy,null,route);
 });
