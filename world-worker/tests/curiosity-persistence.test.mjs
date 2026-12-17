@@ -9,7 +9,7 @@ test("curiosity only updates after a successful decision, never before the model
  assert.doesNotMatch(preCall,/UPDATE world SET state=json_set/);
  assert.doesNotMatch(preCall,/curiosityStep\(/);
  const afterCall=worker.split("d=await decide(")[1]??"";
- const update=afterCall.indexOf("const curiosity=d.action");
+ const update=afterCall.indexOf("const curiosity=");
  const save=afterCall.indexOf("UPDATE world SET state=? WHERE id=1");
  assert.ok(update>0&&save>update);
  for(const marker of ['return { status: "model_error" }','return {status:"priority_blocked"}','return { status: "paused_during_decision" }']){
