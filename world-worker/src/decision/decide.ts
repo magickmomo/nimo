@@ -1,5 +1,5 @@
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
-import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
+import {boundedGoalSchema,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
 import {stableQueueTool,unpackStableChoice} from "./stable-catalogue";
@@ -62,6 +62,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_WORLD_PROMPT?: string;
   LEAN_DECISION_CONTEXT?: string;
   BOUNDED_GOALS?: string;
+  REST_ACTION_ENABLED?: string;
   TIMED_REST?: string;
   WORK_ENERGY?: string;
   OPENAI_API_KEY: string;
@@ -370,7 +371,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
 
   }
   if(boundedGoalEnabled){
-    Object.assign(tools[0].parameters.properties,{doneWhen:boundedGoalField});
+    Object.assign(tools[0].parameters.properties,{doneWhen:boundedGoalSchema(!menu.restDisabled)});
     tools[0].parameters.required.push("doneWhen");
     messages[0].content+="\n"+boundedGoalGuidance+" Leave doneWhen null when no listed outcome fits, or when an urgent need takes priority.";
   }
@@ -539,7 +540,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
         }
       }
     }
-    const goalContract=boundedGoalEnabled?parseContract(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")).doneWhen):undefined;
+    const goalContract=boundedGoalEnabled?parseContract(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")).doneWhen,!menu.restDisabled):undefined;
     const bounded=boundedGoalEnabled?{boundedGoalEnabled:true as const,...(goalContract?{goalContract}:{})}:{};
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
