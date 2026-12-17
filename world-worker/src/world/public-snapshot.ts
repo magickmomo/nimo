@@ -15,9 +15,9 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false) {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true) {
   const world=await getWorld(db);
-  world.state={...world.state,tools:[...AVAILABLE_TOOLS]};
+  world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest")};
   delete world.state.lastSocialInvitationDay;
   const savedTerminalToday=world.state.lastTerminalDraftDay===new Date().toISOString().slice(0,10);
   const usedTerminalToday=world.state.lastTerminalAttemptDay===new Date().toISOString().slice(0,10);
