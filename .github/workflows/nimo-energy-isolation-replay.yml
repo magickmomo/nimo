@@ -1,0 +1,83 @@
+name: Nimo four-arm energy isolation replay
+on:
+  push:
+    branches: [experiment/energy-isolation-replay]
+    paths: [.github/workflows/nimo-energy-isolation-replay.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nimo-energy-isolation-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate a one-use prompt receiver key
+        id: transfer
+        run: |
+          umask 077
+          openssl genpkey -algorithm X25519 -out "$RUNNER_TEMP/rest-transfer.key"
+          openssl pkey -in "$RUNNER_TEMP/rest-transfer.key" -pubout -outform DER -out "$RUNNER_TEMP/rest-transfer.der"
+          TOKEN="$(node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]).toString("base64url"))' "$RUNNER_TEMP/rest-transfer.der")"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rest-transfer-key-${{ steps.transfer.outputs.token }}
+          path: ${{ runner.temp }}/rest-transfer.der
+          retention-days: 1
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Read one live snapshot
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: world-worker
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/nimo-rest-private"
+          mkdir "$dir"
+          npx --no-install wrangler d1 export nimo-world --remote --output="$dir/world.sql" > "$dir/d1.log" 2>&1 || { echo "::error::Read-only snapshot export failed"; exit 1; }
+          date -u +%Y-%m-%dT%H:%M:%S.000Z > "$dir/captured-at"
+          test -s "$dir/world.sql"
+          echo "Private snapshot copied; it will not be uploaded."
+      - name: Receive the verified pinned prompt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node world-worker/scripts/timed-rest-prompt-transfer.mjs
+      - name: Preflight the same snapshot with mocked model responses
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/nimo-rest-private"
+          node world-worker/scripts/energy-isolation-replay.mjs "$dir/world.sql" "$dir/prompt.txt" "$(cat "$dir/captured-at")" > "$dir/preflight.jsonl"
+          node -e 'const j=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8").split("NIMO_REST_REPLAY ").at(-1)); if(j.arms.length!==4||j.arms.some(a=>!a.finished))process.exit(1);console.log("All four copied worlds completed offline preflight.")' "$dir/preflight.jsonl"
+      - name: Run four matched arms under one 10p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/nimo-rest-private"
+          node world-worker/scripts/energy-isolation-replay.mjs "$dir/world.sql" "$dir/prompt.txt" "$(cat "$dir/captured-at")" --paid > "$RUNNER_TEMP/nimo-rest-results.jsonl"
+      - name: Report redacted measurements
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/nimo-rest-results.jsonl" ]; then
+            node -e 'const s=require("node:fs").readFileSync(process.argv[1],"utf8");const {arms,...meta}=JSON.parse(s.split("NIMO_REST_REPLAY ").at(-1));console.log("NIMO_REST_TOTAL "+JSON.stringify(meta));for(const {rows,requests,...a} of arms)console.log("NIMO_REST_ARM "+JSON.stringify({...a,sequence:rows.map(r=>[r.seconds,r.action,r.events,r.done,r.hasGoal,r.energy])}));' "$RUNNER_TEMP/nimo-rest-results.jsonl"
+          fi
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nimo-rest-private" "$RUNNER_TEMP/rest-transfer.key"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nimo-energy-isolation-redacted
+          path: ${{ runner.temp }}/nimo-rest-results.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
