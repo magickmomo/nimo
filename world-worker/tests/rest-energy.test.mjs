@@ -251,5 +251,12 @@ test("full, owner and live snapshots report the same current energy",async t=>{
   t.mock.timers.tick(480000);
   for(const route of routes) assert.equal((await read(route)).activeRest,null,route);
   f.env.WORK_ENERGY="false";
-  for(const route of routes) assert.equal((await read(route)).energy,null,route);
+  f.env.CURIOSITY_ENABLED="false";
+  for(const route of routes){
+    const snapshot=await read(route);
+    assert.equal(snapshot.energy,null,route);
+    assert.equal(snapshot.curiosity,null,route);
+  }
+  f.env.CURIOSITY_ENABLED="true";
+  for(const route of routes) assert.equal(typeof (await read(route)).curiosity,"number",route);
 });
