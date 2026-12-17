@@ -18,6 +18,7 @@ export type Snapshot = {
   offline?:boolean;
   activeRest?:{until:string;atNook:boolean}|null;
   energy?:number|null;
+  curiosity?:number|null;
   cachedAt?:string;
   objects?: ObjectRecord[];
   galleryWall?:GalleryArtwork|null;
