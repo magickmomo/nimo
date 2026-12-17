@@ -48,7 +48,7 @@ jobs:
       - name: Verify copied world with zero-cost scripted decisions
         run: |
           umask 077
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 2 --resume-awake > "$RUNNER_TEMP/offline-replay.json"
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 2 --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
       - name: Run on isolated SQLite
         env:
           CAP: ${{ inputs.cap }}
@@ -57,7 +57,7 @@ jobs:
           OPENAI_API_KEY: ${{ inputs.cap != '0' && secrets.OPENAI_API_KEY || '' }}
         run: |
           umask 077
-          args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions "$DECISIONS" --resume-awake)
+          args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions "$DECISIONS" --resume-awake --resume-copy)
           if [[ "$CAP" != 0 ]]; then args+=(--paid-cap-pence "$CAP"); fi
           if [[ "$COMPARISON" != control ]]; then args+=(--compare "$COMPARISON"); fi
           node world-worker/scripts/production-replay.mjs "${args[@]}" > "$RUNNER_TEMP/replay.json"
