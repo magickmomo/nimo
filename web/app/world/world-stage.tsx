@@ -29,7 +29,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
   });
   const meters = state ? [
     { label: "Fullness", value: 1 - (state.emotions.hunger ?? 0.15), tone: "fullness", inactive:false },
-    { label: "Curiosity", value: state.emotions.curiosity ?? 0.35, tone: "curiosity", inactive:false },
+    ...(typeof data.curiosity==="number"&&!data.offline ? [{ label: "Curiosity", value: data.curiosity, tone: "curiosity", inactive:false }] : []),
     ...(typeof data.energy==="number"&&!data.offline ? [{ label: "Energy", value: data.energy, tone: "energy", inactive:false }] : []),
   ] : [];
   return <>
