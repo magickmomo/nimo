@@ -252,7 +252,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const status=restAndEnergy(env,publicSnapshot.world.state,new Date());
         if(!owner)return json({...publicSnapshot,...status,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,...status,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,offline:false});
+        return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:[...AVAILABLE_TOOLS],hungerRate:rate,...status,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
