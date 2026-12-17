@@ -1,4 +1,4 @@
-import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE,startRest,finishRest,REST_WINDOW_MS} from "../turn/rest-energy";
+import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
@@ -265,17 +265,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
-  // Forecast from the same recovery function as the executor, not guessed thresholds.
-  const restForecast=leanContext&&energyEnabled(env)?(()=>{
-    const start=new Date(0);
-    const end=new Date(REST_WINDOW_MS);
-    return {expectedEnergyAfter:energyPercent(finishRest(startRest(start,menu.restAtNook),end,state.emotions.energy,true,false,false).energy),
-      expectedFullnessAfter:Math.max(0,Math.round(modelEmotions.fullness*100-rate*REST_WINDOW_MS/1000))};
-  })():undefined;
   const workingContext={
     ...(restEnabled(env)?{rest:{durationMinutes:10,lastPause:state.lastRestRecap??null,availableHere:menu.tools.includes("rest"),
-      ...(energyEnabled(env)?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5,
-        ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{}),...(restForecast??{})}:{})}}:{}),
+      ...(energyEnabled(env)?{...(!leanContext?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5}:{}),
+        ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{})}:{})}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
       at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
@@ -394,7 +387,6 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     {role:"developer",content:"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. " +
       (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
       " Ask within two cardinal steps. " + (leanPrompt?"Mental actions such as think, search_memory and update_intention may also be used when permitted by the schema and turn rules. Goals can end when the evidence shows their purpose has been met. ":"") + messages[0].content.slice(compactSystem.length) +
-      (leanContext&&energyEnabled(env)?"\nForecasts assume the full action duration without interruption. Typical energy costs in percentage points: walking 0.25 per step, picking fruit 1.25, thinking 0.3, saving a code draft 7.5. Other actions vary; failed work costs nothing.":"") +
       (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
