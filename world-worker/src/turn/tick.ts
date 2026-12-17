@@ -527,7 +527,7 @@ export async function tick(env: Env, experiment = false) {
     curiosityActionHistory:curiosity?.history??actionHistory,
     curiosityNoveltyKeys:novelty.keys,
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
-    currentActivity: enteredRest?"resting":pendingMessage ? state.currentActivity : d.activity,
+    currentActivity: enteredRest?"resting":pendingMessage||(timedRest&&toolFailed&&d.toolCall?.name==="rest") ? state.currentActivity : d.activity,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (!timedRest||menu.restAtNook?now.toISOString():null)
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,

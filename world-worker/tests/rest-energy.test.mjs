@@ -151,3 +151,74 @@ test("legacy control still asks for a decision during the same 10-minute window"
   assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='RESTED'").get().n,2);
   assert.equal(f.state().emotions.energy,.25);
 });
+
+for(const atNook of [false,true])test(`full energy refuses a rest without closing its goal (nook=${atNook})`,async t=>{
+  const f=fixture(t,{atNook});
+  f.env.BOUNDED_GOALS="true";
+  const restGoal="Take a quiet rest";
+  f.sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.emotions.energy',1,'$.currentActivity','drawing')").run(restGoal);
+  const feedback="You are well rested. Perhaps you can do something else.";
+  f.mock((i,x)=>{
+    assert.equal(x.rest.energyPercent,100);
+    assert.equal(x.rest.blockedReason,feedback);
+    assert.equal(x.currentIntention,restGoal);
+    return i===1?{
+      now:{choice:{action:"rest"},goal:restGoal,intentDisposition:"complete"},
+      next:[],doneWhen:{outcomes:["rest"],stopAfter:5,at:null},
+    }:mental("remember","I can do something else.");
+  });
+  const turn=await f.tick();
+  assert.equal(turn.status,"ok");
+  assert.equal(turn.toolOutcome,feedback);
+  assert.equal(f.state().emotions.energy,1);
+  assert.equal(f.state().restPause,undefined);
+  assert.equal(f.state().currentActivity,"drawing");
+  assert.equal(f.state().currentGoal,restGoal);
+  assert.equal(f.state().lastBoundedGoal,undefined);
+  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='RESTED'").get().n,0);
+  assert.equal(f.sqlite.prepare("SELECT content FROM events WHERE action='REST_BLOCKED'").get().content,feedback);
+  t.mock.timers.tick(60000);
+  assert.equal((await f.tick()).status,"ok");
+  assert.equal(f.requests.length,2,"blocked rest did not start a ten-minute wait");
+});
+
+test("a real rest satisfies its goal once and the next decision sees it closed",async t=>{
+  const f=fixture(t,{atNook:true});
+  f.env.BOUNDED_GOALS="true";
+  const restGoal="Take a quiet rest";
+  f.sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.emotions.energy',.985)").run(restGoal);
+  f.mock((i,x)=>{
+    if(i===1){
+      assert.equal(x.rest.blockedReason,undefined);
+      return {...args({action:"rest"},restGoal),doneWhen:{outcomes:["rest"],stopAfter:5,at:null}};
+    }
+    assert.equal(x.currentIntention,null);
+    assert.equal(x.lastGoalResult.status,"completed");
+    assert.equal(x.rest.energyPercent,100);
+    assert.equal(x.rest.lastPause.endedBy,"elapsed");
+    return args({action:"rest"},null); // A second rest at full energy is blocked.
+  });
+  assert.equal((await f.tick()).status,"ok");
+  const receipt=f.sqlite.prepare("SELECT id FROM events WHERE action='RESTED'").get();
+  assert.equal(f.state().lastBoundedGoal.status,"completed");
+  assert.deepEqual(f.state().lastBoundedGoal.evidence,[receipt.id]);
+  assert.equal(f.state().currentGoal,null);
+  t.mock.timers.tick(600000);
+  assert.equal((await f.tick()).toolOutcome,"You are well rested. Perhaps you can do something else.");
+  assert.equal(f.state().emotions.energy,1);
+  assert.equal(f.state().restPause,undefined);
+  assert.deepEqual(f.state().lastBoundedGoal.evidence,[receipt.id]);
+  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='RESTED'").get().n,1);
+});
+
+test("timed rest without the energy experiment still works at full energy",async t=>{
+  const f=fixture(t,{energy:false});
+  f.sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.energy',1)").run();
+  f.mock((i,x)=>{
+    assert.equal(x.rest.blockedReason,undefined);
+    return args({action:"rest"});
+  });
+  assert.equal((await f.tick()).status,"ok");
+  assert.ok(f.state().restPause);
+  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='RESTED'").get().n,1);
+});

@@ -1,5 +1,6 @@
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
+import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -191,8 +192,14 @@ export async function executeAction(env: Env, {
           `${found.objectId}: ${found.comparison}`);
       } else if (call.name === "rest") {
         if(!menu.restAtNook&&!menu.restAnywhere)throw Error("Rest is available only beside the quiet garden nook");
-        toolOutcome=menu.restAtNook?restAtGardenNook(position):"RESTED: Paused quietly where I am.";
-        await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
+        if(energyEnabled(env)&&isWellRested(state.emotions.energy)){
+          toolFailed=true;
+          toolOutcome=WELL_RESTED_MESSAGE;
+          await recordToolEvent(env.DB,"tool",toolOutcome,"REST_BLOCKED");
+        } else {
+          toolOutcome=menu.restAtNook?restAtGardenNook(position):"RESTED: Paused quietly where I am.";
+          await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
+        }
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);

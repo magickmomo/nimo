@@ -1,5 +1,10 @@
 export const REST_WINDOW_MS=10*60_000;
 export const NOOK_RECOVERY_MULTIPLIER=1.5;
+export const WELL_RESTED_MESSAGE="You are well rested. Perhaps you can do something else.";
+// Align with the whole percentage Nimo sees. The recovery curve otherwise
+// approaches full energy without ever quite reaching it.
+export const energyPercent=(energy:number)=>Math.round(energy*100);
+export const isWellRested=(energy:number)=>energyPercent(energy)>=100;
 export type RestPause={startedAt:string;until:string;atNook:boolean};
 export type RestRecap={minutes:number;recoveredPoints:number;atNook:boolean;endedBy:"elapsed"|"visitor"|"hunger"};
 
@@ -20,8 +25,10 @@ export function finishRest(pause:RestPause,now:Date,energy:number,restore:boolea
   // to one equal-length pause. The nook runs the same curve 1.5 times faster.
   const multiplier=pause.atNook?NOOK_RECOVERY_MULTIPLIER:1;
   const recovered=restore?(1-energy)*(-Math.expm1(-0.12*multiplier*(minutes||0))):0;
-  return {energy:Math.min(1,energy+recovered),recap:{minutes:Math.round((minutes||0)*10)/10,
-    recoveredPoints:Math.round(recovered*1000)/10,atNook:pause.atNook,endedBy} satisfies RestRecap};
+  const after=energy+recovered;
+  const settled=recovered>0&&isWellRested(after)?1:Math.min(1,after);
+  return {energy:settled,recap:{minutes:Math.round((minutes||0)*10)/10,
+    recoveredPoints:Math.round((settled-energy)*1000)/10,atNook:pause.atNook,endedBy} satisfies RestRecap};
 }
 
 export function workCost({action,event,failed,walkedSteps=0,drawMarks=0}:{

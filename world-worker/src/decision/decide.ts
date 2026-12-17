@@ -1,4 +1,4 @@
-import {restEnabled,energyEnabled} from "../turn/rest-energy";
+import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalField,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {TERMINAL_ACTION} from "../action-menu";
@@ -241,7 +241,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const lastBound=state.lastBoundedGoal;
   const workingContext={
     ...(restEnabled(env)?{rest:{durationMinutes:10,lastPause:state.lastRestRecap??null,availableHere:menu.tools.includes("rest"),
-      ...(energyEnabled(env)?{energyPercent:Math.round(state.emotions.energy*100),nookRecoveryMultiplier:1.5}:{})}}:{}),
+      ...(energyEnabled(env)?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5,
+        ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{})}:{})}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
       at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
