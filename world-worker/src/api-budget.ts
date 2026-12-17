@@ -5,6 +5,7 @@ export type BudgetEnv={
  DB:D1Database;
  API_BUDGET_ENABLED?:string;
  STABLE_TRAVEL_PILOT?:string;
+ REPLAY_TRACE?:string;
  MEMORY_DAILY_LIMIT_MICROPOUNDS?:string;
  MEMORY_MONTHLY_LIMIT_MICROPOUNDS?:string;
 };
@@ -135,7 +136,7 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
     ?memoryRetry(now,snapshot.monthlyMicropounds,reserve,limits,snapshot.stopped)
     :budgetRetry(now,snapshot.dailyMicropounds,snapshot.monthlyMicropounds,reserve,snapshot.stopped,pilot);
  }
- if(pilot)console.log("NIMO_PILOT_RESERVATION",JSON.stringify({id,at:now.toISOString(),reserve}));
+ if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_RESERVATION",JSON.stringify({id,at:now.toISOString(),reserve}));
  // Unknown charges, transport failures and crashes retain the full reservation.
  const response=await fetch(url,init);
  if(response.ok){
@@ -150,7 +151,7 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
     env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='overrun',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id)
    ]);
    else await env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='settled',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id).run();
-   if(pilot)console.log("NIMO_PILOT_CHARGE",JSON.stringify({
+   if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_CHARGE",JSON.stringify({
      id,at:now.toISOString(),chargedMicropounds:actual,input,output,
      cached:data?.usage?.input_tokens_details?.cached_tokens??0,status:actual>reserve?"overrun":"settled",
    }));
