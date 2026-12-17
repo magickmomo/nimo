@@ -1,3 +1,4 @@
+import {energyEnabled,finishRest,hasRestTime,restEnabled} from "../turn/rest-energy";
 import {affectHistory} from "../affect/live";
 import {ownerMarker,reviewMarker} from "../world/discovery-marker";
 import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
@@ -176,7 +177,12 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
-        return json({world,position,journey,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        const now=new Date();
+        const pause=restEnabled(env)?world.state.restPause:undefined;
+        const activeRest=pause&&hasRestTime(pause,now)?{until:pause.until,atNook:pause.atNook}:undefined;
+        const energy=energyEnabled(env)?pause
+          ?finishRest(pause,now,world.state.emotions.energy,true,false,false).energy:world.state.emotions.energy:undefined;
+        return json({world,position,journey,activeRest,energy,events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);

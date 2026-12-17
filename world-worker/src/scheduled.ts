@@ -25,7 +25,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
       let interval = 10000;
       try {
         const result = await tick(env);
-        if (result.status === "sleeping" || result.status === "budget_wait") break;
+        if (result.status === "sleeping" || result.status === "budget_wait" || result.status === "resting") break;
         if ("queuedNext" in result && result.queuedNext) interval = QUEUED_STEP_INTERVAL_MS;
         else if (result.status === "action_in_progress") interval = 2000;
       } catch (e) {

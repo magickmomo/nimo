@@ -158,8 +158,8 @@ function ThoughtMark(){
  </g>;
 }
 
-function SeatedCharacter({helmet=false,sleeping=false,thinking=false}:{helmet?:boolean;sleeping?:boolean;thinking?:boolean}){
- return <g className="nimo-character-seated" aria-label={sleeping?"Nimo asleep on the bench":"Nimo sitting quietly on the bench"}>
+function SeatedCharacter({helmet=false,sleeping=false,thinking=false,ground=false}:{helmet?:boolean;sleeping?:boolean;thinking?:boolean;ground?:boolean}){
+ return <g className="nimo-character-seated" aria-label={ground?"Nimo resting quietly":sleeping?"Nimo asleep on the bench":"Nimo sitting quietly on the bench"}>
   <ellipse cy="-2" rx="10" ry="4" fill="#33463d" opacity=".17"/>
   <path d="M-8 -10 L-10 -1 H-3 M8 -10 L10 -1 H3" fill="none" stroke="#514964" strokeWidth="4" strokeLinecap="round"/>
   <rect x="-12" y="-33" width="24" height="24" rx="9" fill="#f5e8c7" stroke="#534762" strokeWidth="2.5"/>
@@ -198,14 +198,14 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, restUntil, groundRest=false, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   galleryWall?:GalleryArtwork|null;
   wearsMiningHelmet?:boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;x:number;y:number;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
+  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;x:number;y:number;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; restUntil?:string; groundRest?:boolean; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
@@ -266,8 +266,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
       &&Date.now()<startsAt+(journey.path.length-1)*journey.stepMs;
     const replaying=replayDeadline>Date.now();
     const restStarted=lastRestedAt?Date.parse(lastRestedAt):NaN;
+    const requestedEnd=restUntil?Date.parse(restUntil):NaN;
+    const restEnd=Number.isFinite(requestedEnd)?requestedEnd:restStarted+REST_POSE_MS;
     const resting=!sleeping&&Number.isFinite(restStarted)
-      &&Date.now()>=restStarted&&Date.now()<restStarted+REST_POSE_MS;
+      &&Date.now()>=restStarted&&Date.now()<restEnd;
     // Synchronize the rendered frame even when the journey already expired
     // between polls. Otherwise an old clock can keep the sprite mid-walk.
     setClock(Date.now());
@@ -276,17 +278,18 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
       const now=Date.now();
       setClock(now);
       const travelActive=travelling&&now<startsAt+(journey!.path.length-1)*journey!.stepMs;
-      if(!travelActive&&now>=replayDeadline&&(!resting||now>=restStarted+REST_POSE_MS))
+      if(!travelActive&&now>=replayDeadline&&(!resting||now>=restEnd))
         window.clearInterval(timer);
     },travelling||replaying?50:250);
     return ()=>window.clearInterval(timer);
-  },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length,replayDeadline,lastRestedAt,sleeping]);
+  },[journeyStart,journey?.status,journey?.stepMs,journey?.path?.length,replayDeadline,lastRestedAt,restUntil,sleeping]);
 
   // D1 owns the route and arrival; presentation alone interpolates the shared timeline.
   const authoritative=position??START_POSITION;
-  const frame=movementFrame({position:authoritative,journey,now:clock,sleeping,lastRestedAt,budgetBenchRest,
+  const frame=movementFrame({position:authoritative,journey,now:clock,sleeping,lastRestedAt,restUntil,budgetBenchRest,
     replay:replayIsCurrent?replay:null});
   const {walking:moving,seated}=frame;
+  const restingOnGround=groundRest&&!moving&&!sleeping&&!seated;
   const current=frame.position;
   const route=journey?.path??[];
   const heading=nimoHeading(route,frame.progress,moving);
@@ -428,7 +431,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             data-three-x={three.active?sprite.x:undefined}
             data-three-z={three.active?sprite.y:undefined}
             data-three-nimo-helmet={three.active&&sprite.kind==="nimo"&&wearsMiningHelmet?true:undefined}
-            data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":thinking?"think":"idle"):undefined}
+            data-three-nimo={three.active&&sprite.kind==="nimo"?(sleeping?"sleep":moving?"walk":restingOnGround?"ground-rest":thinking?"think":"idle"):undefined}
             data-three-stride={three.active&&sprite.kind==="nimo"&&moving?frame.legSwing:undefined}
             data-three-lift={three.active&&sprite.kind==="nimo"&&moving?frame.bodyBob:undefined}
             data-three-heading={three.active&&sprite.kind==="nimo"?heading:undefined}
@@ -456,7 +459,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             onPointerLeave={objectTrigger?stopPress:undefined}
             onKeyDown={inventoryTrigger||selectable?event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}else if(objectTrigger&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onSelectObject?.(sprite.id,true);}}:undefined}
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
-            {sprite.kind === "nimo" ? <Character helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
+            {sprite.kind === "nimo" ? restingOnGround?<SeatedCharacter ground helmet={wearsMiningHelmet}/>:<Character helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               <g data-map-hover-art="" id={`garden-art-${hoverId}-${sprite.id}`}>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
                 <path d="M-14 1 L-10 -5 L10 -5 L15 1 L8 6 L-9 6Z" fill="#727970" stroke="#434a42"/>

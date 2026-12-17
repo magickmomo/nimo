@@ -31,18 +31,18 @@ test("garden nook at (6,13) is a discoverable, non-walkable bench landmark",()=>
  for(const p of [{x:4,y:12},{x:6,y:12},{x:5,y:10},{x:5,y:13}])
   assert.equal(world.isWalkable(p),true,"The surrounding grass remains accessible");
 });
-test("rest is offered only at a cardinally adjacent tile and validated again by Worker",()=>{
+test("legacy rest remains nook-only unless the timed rest menu opts in",()=>{
  const worker=read("../src/turn/tick.ts"),menu=read("../src/action-menu.ts"),schema=read("../src/decision-schema.ts");
  assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\);/);
  assert.match(menu,/if\(restAtNook\)tools\.push\("rest"\)/);
- assert.match(menu,/if\(menu\.restAtNook\)variants\.push\(obj\(\{name:/);
+ assert.match(menu,/if\(menu\.restAtNook\|\|menu\.restAnywhere\)variants\.push\(obj\(\{name:/);
  assert.match(schema,/toolCall=\{name:"rest"\}/);
- assert.match(actionSource,/if\(!menu\.restAtNook\)/);
- assert.match(actionSource,/toolOutcome=restAtGardenNook\(position\)/);
+ assert.match(actionSource,/if\(!menu\.restAtNook&&!menu\.restAnywhere\)/);
+ assert.match(actionSource,/toolOutcome=menu\.restAtNook\?restAtGardenNook\(position\)/);
  assert.match(read("../src/turn/bench-rest.ts"),/if\(!nearObject\(position,NOOK\)\)/);
  assert.match(actionSource,/await recordToolEvent\(env\.DB,"tool",toolOutcome,RESTED_EVENT\)/);
 });
-test("rest is passive and does not change curiosity; Worker records no meter adjustment",()=>{
+test("rest is passive and does not change curiosity",()=>{
  const {activityFor,curiosityStep}=curiosity;
  assert.equal(activityFor("rest").phase,"passive");
  const result=curiosityStep(0.91,["drawing","drawing"],"rest");

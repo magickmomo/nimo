@@ -65,6 +65,7 @@ export async function executeAction(env: Env, {
   let noveltyEvidence:NoveltyEvidence=null;
   // Unsuccessful attempts remain in the journal, but do not satisfy curiosity.
   let toolFailed=false;
+  let walkedSteps=0,drawMarks=0;
   let movementEffect:ObservableEffect|undefined;
   let outcomeEventId:number|null=null;
   let toolEventId:number|null=null;
@@ -126,6 +127,7 @@ export async function executeAction(env: Env, {
           await beginJourney(env.DB,from,to);
           const arrival=await advanceJourney(env.DB,new Date(),true);
           if(arrival.status!=="completed")throw Error("Object journey did not complete during this turn");
+          walkedSteps=(arrival.route?.length??1)-1;
         }
         const effect=await observedPosition(env.DB,from,to,call.objectId);
         movementEffect=effect;
@@ -156,6 +158,7 @@ export async function executeAction(env: Env, {
           if(arrival.status==="completed"&&arrival.position&&arrival.arrivalEventId){
             const effect=await observedPosition(env.DB,from,arrival.position,objectId??undefined);
             movementEffect=effect;
+            walkedSteps=(arrival.route?.length??1)-1;
             outcomeEventId=toolEventId=arrival.arrivalEventId;
             toolOutcome=`TRAVEL OK: arrived at (${effect.to.x}, ${effect.to.y}); ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
           }
@@ -187,9 +190,8 @@ export async function executeAction(env: Env, {
         await recordReward(env.DB,decisionKey,"inspect",inspectScore(found.comparison),
           `${found.objectId}: ${found.comparison}`);
       } else if (call.name === "rest") {
-        // Rest is a place-specific, observable action, not a meter refill.
-        if(!menu.restAtNook)throw Error("Rest is available only beside the quiet garden nook");
-        toolOutcome=restAtGardenNook(position);
+        if(!menu.restAtNook&&!menu.restAnywhere)throw Error("Rest is available only beside the quiet garden nook");
+        toolOutcome=menu.restAtNook?restAtGardenNook(position):"RESTED: Paused quietly where I am.";
         await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
@@ -300,6 +302,7 @@ export async function executeAction(env: Env, {
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
         toolOutcome=await drawStrokes(env.DB,call.sketchId,call.strokes);
+        drawMarks=call.strokes.length;
         if(call.recovery?.corrected)toolOutcome+=` Normalized colour format on ${call.recovery.corrected} mark(s).`;
         if(call.recovery?.skipped)toolOutcome+=` Skipped ${call.recovery.skipped} invalid mark(s); only valid marks were saved.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
@@ -398,6 +401,6 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    committedEvent:toolFailed?undefined:committedEvent,
+    walkedSteps,drawMarks,committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

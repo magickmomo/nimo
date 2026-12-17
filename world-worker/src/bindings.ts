@@ -31,6 +31,8 @@ export type Env = BudgetEnv & {
   EVIDENCE_IDS_IN_CONTEXT?: string;
   EXPERIMENT_GOAL_REVIEW?: string;
   BOUNDED_GOALS?: string;
+  TIMED_REST?: string;
+  WORK_ENERGY?: string;
   GOAL_REVIEW_PILOT_UNTIL?: string;
   FAST_ACTION_QUEUE?: string;
   DISCOVERY_MARKER_ENABLED?: string;
