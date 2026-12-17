@@ -159,25 +159,24 @@ test("lean prompt preserves the stable schema and avoids reading the private arc
   assert.match(prompt,/The Oracle provides knowledge/);
   assert.doesNotMatch(prompt,/\b(rest|pause|quiet|productive|entertain)\b/i);
   assert.doesNotMatch(prompt,/Energy, happiness and boredom are currently paused/);
-  assert.match(requests[1].input[1].content,/Some actions consume energy; rest restores energy/);
+  assert.match(prompt,/Energy ranges from 0 to 100\. Actions can consume energy; resting restores it\./);
+  assert.doesNotMatch(requests[1].input[1].content,/\b(rest|resting|pause|energy)\b/i);
   assert.doesNotMatch(requests[1].input[1].content,/keep or resume useful work|rest starts a ten-minute pause/i);
   assert.deepEqual(requests[1].input[0].content[0].prompt_cache_breakpoint,{mode:"explicit",ttl:"30m"});
 });
 
-test("lean context presents energy with needs without forecasts or cost examples",async t=>{
+test("lean context presents energy with needs, not a dedicated rest object",async t=>{
   const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"true",TIMED_REST:"true",WORK_ENERGY:"true"});
   sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.energy',0.72,'$.emotions.hunger',0.57)");
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
     assert.equal(x.needsPercent.energy,72);
     assert.equal(x.needsPercent.fullness,43);
-    assert.equal(x.rest.energyPercent,undefined);
-    assert.equal(x.rest.nookRecoveryMultiplier,undefined);
-    assert.equal(x.rest.expectedEnergyAfter,undefined);
-    assert.equal(x.rest.expectedFullnessAfter,undefined);
+    assert.equal(Object.hasOwn(x,"rest"),false);
     assert.ok(x.availability.availableHere.includes("rest"));
     assert.doesNotMatch(p.input[1].content,/Forecasts assume|Typical energy costs|expectedEnergyAfter/);
-    assert.match(p.input[1].content,/Some actions consume energy; rest restores energy/);
+    assert.match(p.input[0].content[0].text,/Energy ranges from 0 to 100\. Actions can consume energy; resting restores it\./);
+    assert.doesNotMatch(p.input[1].content,/\b(rest|resting|pause|energy)\b/i);
     return reply(remember);
   });
   assert.equal((await tick(env,true)).status,"ok");
