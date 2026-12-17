@@ -182,9 +182,9 @@ test("lean context presents energy with needs, not a dedicated rest object",asyn
   assert.equal((await tick(env,true)).status,"ok");
 });
 
-test("production lean prefix disables voluntary rest and energy, even beside the nook",async t=>{
-  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"false",REST_ACTION_ENABLED:"false",TIMED_REST:"false",WORK_ENERGY:"false",BOUNDED_GOALS:"true"});
-  sqlite.exec("UPDATE world_position SET x=5,y=13; UPDATE world SET state=json_set(state,'$.emotions.energy',0.25)");
+test("production lean prefix disables voluntary rest, energy and curiosity, even beside the nook",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"false",REST_ACTION_ENABLED:"false",TIMED_REST:"false",WORK_ENERGY:"false",CURIOSITY_ENABLED:"false",BOUNDED_GOALS:"true"});
+  sqlite.exec("UPDATE world_position SET x=5,y=13; UPDATE world SET state=json_set(state,'$.emotions.energy',0.25,'$.emotions.curiosity',0.65,'$.curiosityActionHistory',json('[\"travel_to\"]'),'$.curiosityNoveltyKeys',json('[\"old-key\"]'))");
   const pause={startedAt:new Date().toISOString(),until:new Date(Date.now()+600000).toISOString(),atNook:true};
   sqlite.prepare("UPDATE world SET state=json_set(state,'$.restPause',json(?))").run(JSON.stringify(pause));
   let calls=0;
@@ -195,6 +195,8 @@ test("production lean prefix disables voluntary rest and energy, even beside the
     assert.doesNotMatch(p.input[1].content,/\b(rest|resting|energy|pause)\b/i);
     assert.equal(Object.hasOwn(x,"rest"),false);
     assert.equal(Object.hasOwn(x.needsPercent,"energy"),false);
+    assert.equal(Object.hasOwn(x.needsPercent,"curiosity"),false);
+    assert.doesNotMatch(p.input[0].content[0].text,/\bcuriosity\b/i);
     assert.ok(!x.availability.availableHere.includes("rest"));
     assert.ok(!JSON.stringify(p.tools).includes('"rest"'));
     assert.ok(JSON.stringify(p.tools).includes('"write_document"'));
@@ -204,6 +206,9 @@ test("production lean prefix disables voluntary rest and energy, even beside the
   assert.equal(calls,1);
   const state=JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
   assert.equal(state.emotions.energy,0.25);
+  assert.equal(state.emotions.curiosity,0.65);
+  assert.deepEqual(state.curiosityActionHistory,["travel_to"]);
+  assert.deepEqual(state.curiosityNoveltyKeys,["old-key"]);
   assert.equal(state.restPause,undefined);
   assert.ok(!state.tools.includes("rest"));
 });
