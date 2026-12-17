@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/lean-decision-prompt') && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -45,6 +45,10 @@ jobs:
           ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
           test -s "$RUNNER_TEMP/world.sql"
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Verify copied world with zero-cost scripted decisions
+        run: |
+          umask 077
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 2 --resume-awake > "$RUNNER_TEMP/offline-replay.json"
       - name: Run on isolated SQLite
         env:
           CAP: ${{ inputs.cap }}
@@ -53,13 +57,13 @@ jobs:
           OPENAI_API_KEY: ${{ inputs.cap != '0' && secrets.OPENAI_API_KEY || '' }}
         run: |
           umask 077
-          args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions "$DECISIONS")
+          args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions "$DECISIONS" --resume-awake)
           if [[ "$CAP" != 0 ]]; then args+=(--paid-cap-pence "$CAP"); fi
           if [[ "$COMPARISON" != control ]]; then args+=(--compare "$COMPARISON"); fi
           node world-worker/scripts/production-replay.mjs "${args[@]}" > "$RUNNER_TEMP/replay.json"
       - name: Remove snapshot
         if: always()
-        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at"
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
