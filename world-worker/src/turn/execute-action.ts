@@ -191,6 +191,7 @@ export async function executeAction(env: Env, {
         await recordReward(env.DB,decisionKey,"inspect",inspectScore(found.comparison),
           `${found.objectId}: ${found.comparison}`);
       } else if (call.name === "rest") {
+        if(env.REST_ACTION_ENABLED==="false")throw Error("Rest is unavailable");
         if(!menu.restAtNook&&!menu.restAnywhere)throw Error("Rest is available only beside the quiet garden nook");
         if(energyEnabled(env)&&isWellRested(state.emotions.energy)){
           toolFailed=true;
