@@ -677,7 +677,7 @@ export async function tick(env: Env, experiment = false) {
   if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
-  if(pilot)console.log("NIMO_PILOT_STEP",JSON.stringify({
+  if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_STEP",JSON.stringify({
     at:now.toISOString(),action:d.toolCall?.name??d.action,accepted:!toolFailed,
     queued:modelTrace===undefined,insertedTravel:!!insertedDestination,
     catalogue:!!travel&&modelTrace!==undefined,
