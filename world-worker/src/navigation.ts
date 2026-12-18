@@ -65,3 +65,11 @@ export function objectTravelDestination(from:Point,id:string,perception:ReturnTy
  const route=candidates[0]; if(!route)throw new JourneyError("unreachable_object");
  return route[route.length-1];
 }
+
+/** A small observed window for coordinate travel, without exposing the whole map. */
+export function localNavigationContext(navigation:ReturnType<typeof navigationContext>,position:Point){
+  const {origin,rows,legend}=navigation.visibleTerrain;
+  const left=Math.max(0,position.x-origin.x-2), top=Math.max(0,position.y-origin.y-2);
+  const right=Math.min(rows[0].length,position.x-origin.x+3), bottom=Math.min(rows.length,position.y-origin.y+3);
+  return {localTerrain:{origin:{x:origin.x+left,y:origin.y+top},legend,rows:rows.slice(top,bottom).map(row=>row.slice(left,right))},recentFailures:navigation.recentFailures};
+}
