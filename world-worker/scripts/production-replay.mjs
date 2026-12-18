@@ -65,13 +65,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
+  if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
@@ -195,6 +196,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 export async function compare(options,gate){
   const tests={
     "repeated-meals":r=>r.highFullnessMeals>=2,
+    "compact-spatial":r=>r.decisions>0,
     "project-loop":r=>r.unchangedProjects+r.noteEdits>=2,
     "no-research-or-code":r=>r.milestones.oracleQueued+r.milestones.codeSaved===0&&r.accepted>0,
   };
@@ -205,7 +207,7 @@ export async function compare(options,gate){
   const remaining=options.paidCapPence===undefined?undefined:
     Math.floor((options.paidCapPence*10000-control.microGBP)/10000);
   if(remaining===0)return {gate,matched,control,stop:"cap"};
-  const candidate=await replay({...options,arm:"recall-off",paidCapPence:remaining});
+  const candidate=await replay({...options,arm:gate==="compact-spatial"?"compact-spatial":"recall-off",paidCapPence:remaining});
   return {gate,matched,control,candidate,comparable:candidate.stop==="complete"&&
     control.decisions===candidate.decisions&&control.mode==="model"};
 }
