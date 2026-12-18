@@ -267,7 +267,8 @@ export async function tick(env: Env, experiment = false) {
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     allowRest&&nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+     allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
+       ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
   if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
@@ -469,7 +470,7 @@ export async function tick(env: Env, experiment = false) {
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent,walkedSteps,drawMarks}=
-    await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
     await log(env.DB,"tool",`Travelled to ${insertedDestination} to ${purpose}.`,"TRAVEL_FOR_ACTION");
