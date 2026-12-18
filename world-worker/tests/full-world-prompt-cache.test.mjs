@@ -228,10 +228,11 @@ test("compact spatial context preserves actions, nearby movement and non-ID coor
   const [baseline,candidate]=requests.map(p=>JSON.parse(p.input[2].content));
   assert.deepEqual(requests[0].tools,requests[1].tools);
   assert.deepEqual(requests[0].input[0],requests[1].input[0]);
-  assert.deepEqual(baseline.availability,candidate.availability);
+  const flowerTargets=(baseline.perception.wildflowers??[]).filter(p=>!p.inReach).map(p=>p.id);
+  assert.deepEqual(candidate.availability,{...baseline.availability,travelObjectIds:[...baseline.availability.travelObjectIds,...flowerTargets]});
   assert.deepEqual(baseline.perception.position,candidate.perception.position);
   assert.deepEqual(baseline.perception.directions,candidate.perception.directions);
-  assert.deepEqual(baseline.perception.wildflowers,candidate.perception.wildflowers);
+  assert.deepEqual(candidate.perception.wildflowers,baseline.perception.wildflowers?.map(({id,blooms,inReach})=>({id,blooms,inReach})));
   assert.deepEqual(candidate.perception.coordinateOnlyObjects,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)));
   assert.equal(candidate.navigation.visibleTerrain,undefined);
   const {origin,rows}=candidate.navigation.localTerrain;
@@ -242,4 +243,29 @@ test("compact spatial context preserves actions, nearby movement and non-ID coor
   assert.deepEqual(candidate.garden.plots.map(({x,y,...p})=>p),baseline.garden.plots.map(({x,y,...p})=>p));
   assert.ok(JSON.stringify(requests[1]).length<JSON.stringify(requests[0]).length);
   console.log("Spatial comparison request bytes",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+
+
+test("compact flower IDs support verified travel and picking without exposing coordinates",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",BOUNDED_GOALS:"true"});
+  const id="fixture_flower";
+  sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('fixture_flower',6,4,3,0)");
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
+    const flower=x.perception.wildflowers.find(p=>p.id===id);
+    assert.deepEqual(flower,{id,blooms:3,inReach:calls>0});
+    if(calls++===0){
+      assert.ok(x.availability.travelObjectIds.includes(id));
+      return reply({now:{choice:{action:"travel_to_object",objectId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+    }
+    assert.ok(!x.availability.travelObjectIds.includes(id));
+    assert.ok(x.availability.localTargets.some(a=>a.name==="pick_flowers"&&a.patchIds.includes(id)));
+    return reply({now:{choice:{action:"pick_flowers",patchId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[6,4]);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id=?").get(id).blooms,2);
+  assert.equal(calls,2);
 });
