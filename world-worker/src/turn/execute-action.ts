@@ -8,7 +8,7 @@ import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
-import { resolveCoordinateTravel, objectTravelDestination, JourneyError } from "../navigation";
+import { resolveCoordinateTravel, objectTravelDestination, JourneyError, type NavigationPerception } from "../navigation";
 import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
@@ -23,7 +23,7 @@ import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
 import { beginJourney, advanceJourney } from "../journeys";
-import { destination, objectAt, displayPoint, type modelPerception, type Point, type Direction } from "../../../shared/world-model/world-map";
+import { destination, objectAt, displayPoint, type Point, type Direction } from "../../../shared/world-model/world-map";
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
@@ -44,7 +44,7 @@ type ActionInputs = {
   d: ModelDecision;
   state: WorldState;
   position: Point;
-  perception: ReturnType<typeof modelPerception>;
+  perception: NavigationPerception;
   menu: ActionMenu;
   food: Awaited<ReturnType<typeof foodView>>;
   vending: Awaited<ReturnType<typeof vendingSnapshot>>;
@@ -133,8 +133,9 @@ export async function executeAction(env: Env, {
         const effect=await observedPosition(env.DB,from,to,call.objectId);
         movementEffect=effect;
         const label=`${call.objectId} at (${effect.to.x}, ${effect.to.y})`;
-        toolOutcome=effect.destination==="already_there" ? `TRAVEL OK: already beside ${label}; no movement.`
-          : `TRAVEL OK: beside ${label}; ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
+        const relation=perception.wildflowers?.some(p=>p.id===call.objectId)?"at":"beside";
+        toolOutcome=effect.destination==="already_there" ? `TRAVEL OK: already ${relation} ${label}; no movement.`
+          : `TRAVEL OK: ${relation} ${label}; ${effect.destination==="first_visit"?"first visit to this tile":"previously visited tile"}.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"TRAVEL_OK");
       } else if (call.name === "travel_to") {
         const from = await getPosition(env.DB);
