@@ -401,7 +401,7 @@ export async function tick(env: Env, experiment = false) {
         : error instanceof Error ? error.message : String(error));
       const reasonCode=failureReason(error);
       const diagnostic=failureDiagnostic(error);
-      if(pilot)console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
+      if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
