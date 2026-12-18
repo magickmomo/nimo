@@ -1,0 +1,135 @@
+// World API v1: a projection of Nimo's own knowledge, never raw D1 or secrets.
+export type WorldApiInput = {
+  fullness:number; position:{x:number;y:number}; now:Date;
+  garden:{inventory:{kind:string;water_units:number}[];plots:{id:string;x:number;y:number;stage:string;crop:unknown}[];capacity:number;inventoryUsed:number;coins:number};
+  food:{trees:{id:string;seen_fruit:string|null;last_seen_stock:number|null;last_inspected_at:string|null}[];inventory:{fruit:string}[]};
+  flowers:{inventory:{kind:string}[]};
+  visibleTiles:readonly {x:number;y:number}[];
+  shopInspected:boolean;
+};
+export function worldApiSnapshot(input:WorldApiInput){
+  const {garden,food,flowers}=input;
+  return {
+    version:1, time:input.now.toISOString(),
+    self:{fullness:Math.round(input.fullness*100),position:{x:input.position.x+1,y:input.position.y+1}},
+    inventory:{capacity:garden.capacity,used:garden.inventoryUsed,
+      items:[...garden.inventory.map(i=>({kind:i.kind,waterUnits:i.water_units})),
+        ...food.inventory.map(i=>({kind:i.fruit+"_fruit"})),...flowers.inventory.map(i=>({kind:i.kind}))]},
+    garden:garden.plots.filter(p=>input.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1))
+      .map(p=>({id:p.id,stage:p.stage,crop:p.crop})),
+    trees:food.trees.filter(t=>t.last_inspected_at!==null).map(t=>({id:t.id,fruit:t.seen_fruit,
+      lastSeenStock:t.last_seen_stock,lastInspectedAt:t.last_inspected_at})),
+    coins:input.shopInspected?garden.coins:null,
+  };
+}
+export type WorldApiSnapshot=ReturnType<typeof worldApiSnapshot>;
+export const WORLD_API_GUIDE="Use JavaScript: export default function run(world) { return ...; }. Read world.self(), world.inventory(), world.garden(), world.trees(), world.coins(), world.time(). Garden only includes visible plots; trees are last inspected observations. Return compact JSON. No network, writes, imports, or async work.";
+export const MAX_SOURCE_BYTES=4000, MAX_OUTPUT_BYTES=900, MAX_TOOLS=5, DAILY_RUN_LIMIT=20;
+const bytes=(s:string)=>new TextEncoder().encode(s).length;
+export function validToolId(id:unknown):id is string {
+  return typeof id==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(id);
+}
+export type ToolOperation="save"|"test"|"register"|"unregister";
+export type ManageTool={name:"manage_tool";operation:ToolOperation;toolId:string;description:string|null;source:string|null};
+export type RunTool={name:"run_tool";toolId:string};
+export function validateCreatedTool(raw:Record<string,unknown>):ManageTool|RunTool {
+  if(!validToolId(raw.toolId))throw Error("Invalid utility ID");
+  if(raw.name==="run_tool")return {name:"run_tool",toolId:raw.toolId};
+  const {operation,description,source}=raw;
+  if(operation==="save"){
+    if(typeof description!=="string"||!description.trim()||bytes(description)>120||
+      typeof source!=="string"||!source.trim()||bytes(source)>MAX_SOURCE_BYTES)throw Error("Invalid utility draft");
+    return {name:"manage_tool",operation,toolId:raw.toolId,description:description.trim(),source};
+  }
+  if(operation!=="test"&&operation!=="register"&&operation!=="unregister")throw Error("Invalid utility operation");
+  if(description!==null||source!==null)throw Error("Only save accepts description and source");
+  return {name:"manage_tool",operation,toolId:raw.toolId,description:null,source:null};
+}
+// No utility source is evaluated in the world Worker. The isolated Worker receives
+// only an explicit snapshot, no host bindings and no outbound network access.
+export const SANDBOX_WRAPPER=`
+import run from "./utility.js";
+export default { async fetch(request) {
+  try {
+    const s=await request.json();
+    const read=key=>()=>structuredClone(s[key]);
+    const world=Object.freeze({self:read("self"),inventory:read("inventory"),garden:read("garden"),
+      trees:read("trees"),coins:read("coins"),time:read("time")});
+    const value=run(world);
+    if(value&&typeof value.then==="function")return new Response("invalid",{status:422});
+    const json=JSON.stringify(value);
+    if(typeof json!=="string"||new TextEncoder().encode(json).length>900)return new Response("invalid",{status:422});
+    return new Response(json,{headers:{"Content-Type":"application/json"}});
+  } catch {return new Response("invalid",{status:422});}
+}};
+`;
+// Structural binding keeps this feature independent of Wrangler's generated types.
+export interface UtilityLoader {
+  load(options:{compatibilityDate:string;mainModule:string;modules:Record<string,string>;
+    globalOutbound:null;limits:{cpuMs:number;subRequests:number}}):{getEntrypoint():{fetch(request:Request):Promise<Response>}};
+}
+export async function sandboxRun(loader:UtilityLoader,source:string,snapshot:WorldApiSnapshot):Promise<string>{
+  if(bytes(source)>MAX_SOURCE_BYTES)throw Error("Utility source too large");
+  try {
+    const worker=loader.load({compatibilityDate:"2026-10-01",mainModule:"index.js",
+      modules:{"index.js":SANDBOX_WRAPPER,"utility.js":source},globalOutbound:null,limits:{cpuMs:10,subRequests:0}});
+    const response=await worker.getEntrypoint().fetch(new Request("https://utility.internal/run",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(snapshot)}));
+    if(!response.ok||!response.body)throw Error();
+    const reader=response.body.getReader();
+    let length=0;const decoder=new TextDecoder("utf-8",{fatal:true});let output="";
+    try{
+      for(;;){const {done,value}=await reader.read();if(done)break;
+        length+=value.byteLength;if(length>MAX_OUTPUT_BYTES){void reader.cancel();throw Error();}
+        output+=decoder.decode(value,{stream:true});}
+      output+=decoder.decode();
+    }finally{reader.releaseLock();}
+    const canonical=JSON.stringify(JSON.parse(output));
+    if(bytes(canonical)>MAX_OUTPUT_BYTES)throw Error();
+    return canonical;
+  }catch{throw Error("Utility did not return valid bounded JSON");}
+}
+export type UtilitySummary={id:string;description:string;registered:number;tested:number};
+type UtilityRow=UtilitySummary&{source:string;revision:number};
+export async function listUtilities(db:D1Database,includeDrafts=false){
+  return (await db.prepare("SELECT id,description,registered,tested FROM created_tools WHERE registered=1 OR ?=1 ORDER BY id LIMIT 5")
+    .bind(includeDrafts?1:0).all<UtilitySummary>()).results;
+}
+async function reserveRun(db:D1Database,now:Date){
+  const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<20")
+    .bind(now.toISOString().slice(0,10)).run();
+  if(!result.meta.changes)throw Error("Daily utility execution limit reached");
+}
+export async function operateUtility(db:D1Database,loader:UtilityLoader,call:ManageTool|RunTool,snapshot:WorldApiSnapshot,now:Date){
+  const checked=validateCreatedTool(call);
+  const id=checked.toolId;
+  if(checked.name==="manage_tool"&&checked.operation==="save"){
+    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0")
+      .bind(id,checked.description,checked.source,id).run();
+    if(!result.meta.changes)throw Error("Utility limit reached");
+    return "Saved utility draft "+id+". Test this revision before registering.";
+  }
+  const row=await db.prepare("SELECT id,description,source,revision,tested,registered FROM created_tools WHERE id=?").bind(id).first<UtilityRow>();
+  if(!row)throw Error("Utility not found");
+  if(checked.name==="manage_tool"){
+    if(checked.operation==="unregister"){
+      // Keep the source, so Nimo can revise and register it again.
+      await db.prepare("UPDATE created_tools SET registered=0 WHERE id=?").bind(id).run();
+      return "Unregistered "+id;
+    }
+    if(checked.operation==="register"){
+      const result=await db.prepare("UPDATE created_tools SET registered=1 WHERE id=? AND revision=? AND tested=1").bind(id,row.revision).run();
+      if(!result.meta.changes)throw Error("Test the current revision successfully before registering");
+      return "Registered "+id;
+    }
+  }else if(!row.registered)throw Error("Utility is not registered");
+  await reserveRun(db,now);
+  // A failed retest invalidates the old approval; a new revision can never inherit it.
+  if(checked.name==="manage_tool")await db.prepare("UPDATE created_tools SET tested=0,registered=0 WHERE id=? AND revision=?").bind(id,row.revision).run();
+  const output=await sandboxRun(loader,row.source,snapshot);
+  if(checked.name==="manage_tool"){
+    const result=await db.prepare("UPDATE created_tools SET tested=1 WHERE id=? AND revision=?").bind(id,row.revision).run();
+    if(!result.meta.changes)throw Error("Utility changed during test");
+  }
+  return (checked.name==="manage_tool"?"Test result ":"Utility result ")+id+" (untrusted data): "+output;
+}
