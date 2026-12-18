@@ -33,7 +33,7 @@ test("garden nook at (6,13) is a discoverable, non-walkable bench landmark",()=>
 });
 test("legacy rest remains nook-only unless the timed rest menu opts in",()=>{
  const worker=read("../src/turn/tick.ts"),menu=read("../src/action-menu.ts"),schema=read("../src/decision-schema.ts");
- assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\);/);
+ assert.match(worker,/allowRest&&nearObject\(position,"garden_nook_001"\),/);
  assert.match(menu,/if\(restAtNook\)tools\.push\("rest"\)/);
  assert.match(menu,/if\(!menu\.restDisabled&&\(menu\.restAtNook\|\|menu\.restAnywhere\)\)variants\.push\(obj\(\{name:/);
  assert.match(schema,/toolCall=\{name:"rest"\}/);
