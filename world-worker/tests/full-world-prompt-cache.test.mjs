@@ -231,16 +231,16 @@ test("compact spatial context preserves actions, nearby movement and non-ID coor
   const flowerTargets=(baseline.perception.wildflowers??[]).filter(p=>!p.inReach).map(p=>p.id);
   assert.deepEqual(candidate.availability,{...baseline.availability,travelObjectIds:[...baseline.availability.travelObjectIds,...flowerTargets]});
   assert.deepEqual(baseline.perception.position,candidate.perception.position);
-  assert.deepEqual(baseline.perception.directions,candidate.perception.directions);
+  assert.deepEqual(candidate.perception.directions,baseline.perception.directions.map(({destination,...d})=>d));
   assert.deepEqual(candidate.perception.wildflowers,baseline.perception.wildflowers?.map(({id,blooms,inReach})=>({id,blooms,inReach})));
-  assert.deepEqual(candidate.perception.coordinateOnlyObjects,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)));
+  assert.deepEqual(candidate.perception.otherVisibleObjectIds,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)).map(o=>o.id));
   assert.equal(candidate.navigation.visibleTerrain,undefined);
   const {origin,rows}=candidate.navigation.localTerrain;
   const full=baseline.navigation.visibleTerrain;
   assert.ok(rows.length<=5&&rows.every(r=>r.length<=5));
   assert.deepEqual(rows,full.rows.slice(origin.y-full.origin.y,origin.y-full.origin.y+rows.length).map(r=>r.slice(origin.x-full.origin.x,origin.x-full.origin.x+rows[0].length)));
   assert.deepEqual(candidate.navigation.recentFailures,baseline.navigation.recentFailures);
-  assert.deepEqual(candidate.garden.plots.map(({x,y,...p})=>p),baseline.garden.plots.map(({x,y,...p})=>p));
+  assert.deepEqual(candidate.garden.plots,baseline.garden.plots.map(({x,y,...p})=>p));
   assert.ok(JSON.stringify(requests[1]).length<JSON.stringify(requests[0]).length);
   console.log("Spatial comparison request bytes",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
@@ -248,8 +248,8 @@ test("compact spatial context preserves actions, nearby movement and non-ID coor
 
 test("compact flower IDs support verified travel and picking without exposing coordinates",async t=>{
   const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",BOUNDED_GOALS:"true"});
-  const id="fixture_flower";
-  sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('fixture_flower',6,4,3,0)");
+  const id="wildflowers_7_5";
+  sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_7_5',6,4,3,0)");
   let calls=0;
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
