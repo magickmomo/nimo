@@ -17,7 +17,8 @@ function settings(config=readFileSync(new URL("../wrangler.toml",import.meta.url
     if(!match)throw Error("Unsupported Worker variable syntax");
     vars[match[1]]=JSON.parse(match[2]);
   }
-  if(vars.OPENAI_MODEL!=="gpt-6-luna"||vars.STABLE_TRAVEL_PILOT!=="true"||
+  const supported=vars.STABLE_TRAVEL_PILOT==="true"||(vars.LEAN_WORLD_PROMPT==="true"&&vars.WORLD_PROMPT_CACHE_PILOT==="true"&&vars.FAST_ACTION_QUEUE==="true");
+  if(vars.OPENAI_MODEL!=="gpt-6-luna"||!supported||
     vars.API_BUDGET_ENABLED!=="true")throw Error("Review replay budget hooks before changing model or pilot");
   return vars;
 }
@@ -60,7 +61,7 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
@@ -71,7 +72,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
-  const {tick}=await loadWorldWorker();
+  const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
   const RealDate=Date, send=globalThis.fetch;
@@ -79,7 +80,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[];
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
-  const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",
+  const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",REPLAY_TRACE:"true",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
   busy=true;
   try{
@@ -92,6 +93,11 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     console.log=(tag,raw)=>{
       if(tag==="NIMO_PILOT_STEP")step=JSON.parse(raw);
       if(tag==="NIMO_DECISION_OUTCOME")outcome=JSON.parse(raw);
+      // Fixed reason codes and schema-derived diagnostics only; no raw model arguments.
+      if(tag==="NIMO_PILOT_REJECTION"&&request){
+        const {reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount}=JSON.parse(raw);
+        request.rejection={reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount};
+      }
       if(tag==="NIMO_PILOT_RESERVATION")reservation=JSON.parse(raw);
       if(tag==="NIMO_PILOT_CHARGE")charge=JSON.parse(raw);
     };
@@ -127,6 +133,17 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         usage:{input_tokens:0,output_tokens:0}});
     };
     const initial=state();
+    const initiallyEnabled=db.prepare("SELECT autonomous_enabled FROM world_control WHERE id=1").get().autonomous_enabled===1;
+    const initialJourney=db.prepare("SELECT status FROM world_journey WHERE id=1").get().status;
+    // Resume only this isolated SQLite copy when explicitly requested.
+    if(resumeCopy&&!initiallyEnabled)db.prepare("UPDATE world_control SET autonomous_enabled=1 WHERE id=1").run();
+    // Advance virtual time to the next scheduled wake.
+    const ukHour=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",hour:"2-digit",hourCycle:"h23"});
+    if(resumeAwake){
+      while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
+    }
+    const resumedAt=new Date(ms).toISOString();
+    if((resumeAwake||resumeCopy)&&(initiallyEnabled||resumeCopy))await resumeJourney(env.DB,new Date(ms));
     let waits=0;
     while(!stop&&ms-start<86400000){
       const before=state();
@@ -162,7 +179,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const finished=!stop&&requests.length===decisions;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
-      initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,
+      initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,microGBP:budget?.total??null,
@@ -197,10 +214,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "paid-cap-pence":{type:"string"},compare:{type:"string"},
+      "paid-cap-pence":{type:"string"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
-      decisions:Number(values.decisions),paidCapPence:values["paid-cap-pence"]===undefined?
+      decisions:Number(values.decisions),resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
         undefined:Number(values["paid-cap-pence"])};
     const report=values.compare?await compare(opts,values.compare):await replay(opts);
     process.stdout.write(JSON.stringify(report,null,2)+"\n");

@@ -30,7 +30,7 @@ const sql=fixture();
 const testConfig=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")
   .replace(/^STABLE_TRAVEL_PILOT\s*=.*$/m,'STABLE_TRAVEL_PILOT = "true"')
   .replace(/^WORLD_PROMPT_CACHE_PILOT\s*=.*$/m,'WORLD_PROMPT_CACHE_PILOT = "false"');
-test("non-pilot replay configuration still fails closed",async()=>{
+test("unsupported non-pilot replay configuration still fails closed",async()=>{
   await assert.rejects(replay({sql,capturedAt,testConfig:testConfig.replace(
     'STABLE_TRAVEL_PILOT = "true"','STABLE_TRAVEL_PILOT = "false"')}),/Review replay budget hooks/);
 });
@@ -130,4 +130,47 @@ test("simulated provider receives the unchanged request and settles within a sha
   assert.equal(sent[0].payload.model,"gpt-6-luna");
   assert.ok(sent[0].payload.input.includes("private sentinel"));
   assert.ok(!JSON.stringify(report).includes("private sentinel"));
+});
+
+
+test("current lean production config replays without the travel pilot or artificial meters",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:2,respond:payload=>{
+    const context=JSON.parse(payload.input.findLast(message=>message.role==="user").content);
+    assert.equal(Object.hasOwn(context.needsPercent,"curiosity"),false);
+    assert.equal(Object.hasOwn(context.needsPercent,"energy"),false);
+    assert.ok(!JSON.stringify(payload.tools).includes('"rest"'));
+    return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+  }});
+  assert.equal(report.stop,"complete");
+  assert.equal(report.decisions,2);
+  assert.equal(report.accepted,2);
+});
+
+
+test("resume-copy reawakens only a copied manual pause and paused journey",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const paused=sql+"\nUPDATE world_control SET autonomous_enabled=0 WHERE id=1; UPDATE world_journey SET status='paused',path='[{\"x\":4,\"y\":4},{\"x\":4,\"y\":5}]',step_index=0,started_at='2026-12-15T12:00:00.000Z',paused_at='2026-12-15T12:00:00.000Z' WHERE id=1;";
+  const report=await replay({testConfig:current,sql:paused,capturedAt,decisions:2,resumeAwake:true,resumeCopy:true});
+  assert.equal(report.initialJourney,"paused");
+  assert.equal(report.initiallyEnabled,false);
+  assert.equal(report.resumedManualCopy,true);
+  assert.equal(report.stop,"complete");
+  const unchanged=await replay({testConfig:current,sql:paused,capturedAt,decisions:2});
+  assert.equal(unchanged.stop,"sleeping");
+});
+
+
+test("lean replay keeps safe rejection codes and recovers with the offered-action schema",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:3,respond:(payload,n)=>{
+    if(n===1)return {now:{choice:{action:"travel_to_object",objectId:"private-invalid-target"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+  }});
+  assert.equal(report.stop,"complete");
+  assert.equal(report.rejected,1);
+  assert.equal(report.requests[0].rejection.reasonCode,"plan_first_step_unavailable");
+  assert.equal(report.requests[0].rejection.attemptedAction,"travel_to_object");
+  assert.equal(report.requests[1].status,"ok");
+  assert.ok(!JSON.stringify(report).includes("private-invalid-target"));
 });

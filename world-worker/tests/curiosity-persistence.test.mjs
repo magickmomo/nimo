@@ -19,7 +19,7 @@ test("curiosity only updates after a successful decision, never before the model
 });
 
 test("replies do not change curiosity or action preferences",()=>{
- assert.match(worker,/d\.action==="REPLY" \|\| toolFailed \? null\s*:\s*curiosityStep/);
+ assert.match(worker,/d\.action==="REPLY" \|\| toolFailed \|\| !curiosityEnabled \? null\s*:\s*curiosityStep/);
  assert.match(worker,/curiosityActionHistory:curiosity\?\.history\?\?actionHistory/);
 });
 
@@ -27,7 +27,7 @@ test("failed tools and unsuccessful purchases cannot satisfy curiosity",()=>{
  assert.match(actionSource,/let toolFailed=false;/);
  assert.match(actionSource,/if\(!purchase\.success\)toolFailed=true;/);
  assert.match(actionSource,/catch \(err\) \{\s*toolFailed=true;/);
- assert.match(worker,/d\.action==="REPLY" \|\| toolFailed \? null\s*:\s*curiosityStep/);
+ assert.match(worker,/d\.action==="REPLY" \|\| toolFailed \|\| !curiosityEnabled \? null\s*:\s*curiosityStep/);
 });
 
 test("failed model calls do not double-apply elapsed hunger",()=>{

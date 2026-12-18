@@ -37,6 +37,7 @@ export type ActionMenu = {
   heldFlowerKinds: ("wildflower"|"flower_seed")[];
   restAtNook:boolean;
   restAnywhere?:boolean;
+  restDisabled?:boolean;
   socialDraftSketchIds?:readonly number[];
   travelObjectIds?:string[];
   discoveryMarker?:{status:"placed"|"awaiting_approval";at:{x:number;y:number}};
@@ -156,7 +157,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.tools.includes(INSPECT_MARKER))variants.push(obj({name:{type:"string",enum:[INSPECT_MARKER]}}));
     if(catalogue||menu.tools.includes("read_document"))variants.push(obj({name:{type:"string",enum:["read_document"]},path:string(44)}));
     if(catalogue||menu.tools.includes("search_memory"))variants.push(obj({name:{type:"string",enum:["search_memory"]},query:string(200)}));
-    if(menu.restAtNook||menu.restAnywhere)variants.push(obj({name:{type:"string",enum:["rest"]}}));
+    if(!menu.restDisabled&&(menu.restAtNook||menu.restAnywhere))variants.push(obj({name:{type:"string",enum:["rest"]}}));
     if(catalogue||menu.tools.includes("ask_oracle"))variants.push(obj({name:{type:"string",enum:["ask_oracle"]},question:string(500)}));
     if(catalogue||menu.tools.includes("expand_world"))variants.push(obj({name:{type:"string",enum:["expand_world"]},changeType:{type:"string",enum:["add","modify"]},title:string(100),target:string(120),description:string(700),reason:string(400)}));
     if(catalogue||menu.tools.includes("write_document"))variants.push(obj({

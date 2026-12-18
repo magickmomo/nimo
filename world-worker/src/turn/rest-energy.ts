@@ -12,8 +12,8 @@ export function startRest(now:Date,atNook:boolean):RestPause {
   return {startedAt:now.toISOString(),until:new Date(now.getTime()+REST_WINDOW_MS).toISOString(),atNook};
 }
 
-export const restEnabled=(env:{TIMED_REST?:string})=>env.TIMED_REST==="true";
-export const energyEnabled=(env:{TIMED_REST?:string;WORK_ENERGY?:string})=>restEnabled(env)&&env.WORK_ENERGY==="true";
+export const restEnabled=(env:{TIMED_REST?:string;REST_ACTION_ENABLED?:string})=>env.REST_ACTION_ENABLED!=="false"&&env.TIMED_REST==="true";
+export const energyEnabled=(env:{TIMED_REST?:string;WORK_ENERGY?:string;REST_ACTION_ENABLED?:string})=>restEnabled(env)&&env.WORK_ENERGY==="true";
 export const hasRestTime=(pause:RestPause,now:Date)=>now.getTime()<Date.parse(pause.until);
 
 export function finishRest(pause:RestPause,now:Date,energy:number,restore:boolean,visitor:boolean,hungry:boolean) {

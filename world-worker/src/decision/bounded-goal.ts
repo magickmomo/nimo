@@ -14,19 +14,20 @@ export type GoalResolution={goal:string;status:"completed"|"stalled";evidence:nu
 export type GoalReceipt={id:number;event:string;position:Tile};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
-export const boundedGoalField={anyOf:[{type:"null"},obj({
-  outcomes:{type:"array",items:{type:"string",enum:Object.keys(milestones)},minItems:1,maxItems:3},
+export const boundedGoalSchema=(allowRest=true)=>({anyOf:[{type:"null"},obj({
+  outcomes:{type:"array",items:{type:"string",enum:Object.keys(milestones).filter(k=>allowRest||k!=="rest")},minItems:1,maxItems:3},
   stopAfter:{type:"integer",minimum:3,maximum:10},
   at:{anyOf:[{type:"null"},obj({x:{type:"integer"},y:{type:"integer"}})]},
-})]};
+})]});
+export const boundedGoalField=boundedGoalSchema();
 export const boundedGoalGuidance="For a new or unbounded goal, set doneWhen: ordered outcomes (1–3), stopAfter (turns without progress), and at (optional final tile, one-based; null for a Terminal draft). Keep the goal small and choose outcomes that actually finish it. Travel or note edits alone do not count. Otherwise doneWhen=null. The world closes it on proof or sets it aside on a stall.";
 
-export function parseContract(value:unknown):GoalContract|undefined {
+export function parseContract(value:unknown,allowRest=true):GoalContract|undefined {
   if(!value||typeof value!=="object")return;
   const {outcomes,stopAfter,at}=value as GoalContract;
   const coord=(n:number)=>Number.isSafeInteger(n)&&n>=1&&n<=128;
   if(!Array.isArray(outcomes)||outcomes.length<1||outcomes.length>3||
-    !outcomes.every(k=>typeof k==="string"&&Object.hasOwn(milestones,k))||
+    !outcomes.every(k=>typeof k==="string"&&Object.hasOwn(milestones,k)&&(allowRest||k!=="rest"))||
     !Number.isSafeInteger(stopAfter)||stopAfter<3||stopAfter>10||
     (at!==null&&(!at||!coord(at.x)||!coord(at.y))))return;
   // A saved-draft receipt already proves use of the one Terminal. Its

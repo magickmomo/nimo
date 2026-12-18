@@ -206,7 +206,7 @@ test("Worker only grants novelty after verified action results",()=>{
  assert.ok(worker.includes('noveltyAssessment(noveltyEvidence'));
  assert.ok(actionSource.includes('noveltyEvidence=verifiedActivityEvidence(call.name'));
  assert.ok(worker.includes('curiosityNoveltyKeys:novelty.keys'));
- assert.ok(worker.includes('d.action==="REPLY" || toolFailed ? null'));
+ assert.ok(worker.includes('d.action==="REPLY" || toolFailed || !curiosityEnabled ? null'));
  assert.ok(worker.includes('curiosityStep(state.emotions.curiosity'));
 });
 

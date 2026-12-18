@@ -35,7 +35,7 @@ test("legacy rest remains nook-only unless the timed rest menu opts in",()=>{
  const worker=read("../src/turn/tick.ts"),menu=read("../src/action-menu.ts"),schema=read("../src/decision-schema.ts");
  assert.match(worker,/nearObject\(position,"garden_nook_001"\),perception\.visibleObjects\.map\(o=>o\.id\)\);/);
  assert.match(menu,/if\(restAtNook\)tools\.push\("rest"\)/);
- assert.match(menu,/if\(menu\.restAtNook\|\|menu\.restAnywhere\)variants\.push\(obj\(\{name:/);
+ assert.match(menu,/if\(!menu\.restDisabled&&\(menu\.restAtNook\|\|menu\.restAnywhere\)\)variants\.push\(obj\(\{name:/);
  assert.match(schema,/toolCall=\{name:"rest"\}/);
  assert.match(actionSource,/if\(!menu\.restAtNook&&!menu\.restAnywhere\)/);
  assert.match(actionSource,/toolOutcome=menu\.restAtNook\?restAtGardenNook\(position\)/);

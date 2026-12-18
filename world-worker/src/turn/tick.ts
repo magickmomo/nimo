@@ -81,7 +81,9 @@ export async function tick(env: Env, experiment = false) {
   // No AI decisions occur while the physical action remains in progress.
   const world = await getWorld(env.DB);
   const paused=budgetPause(world.state);
-  const timedRest=restEnabled(env), spendsEnergy=energyEnabled(env);
+  const allowRest=env.REST_ACTION_ENABLED!=="false";
+  const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
+  const timedRest=allowRest&&restEnabled(env), spendsEnergy=allowRest&&energyEnabled(env);
   const activeRest=timedRest?world.state.restPause:undefined;
   let restInterruptedByVisitor=false,restInterruptedByHunger=false;
   if(activeRest&&hasRestTime(activeRest,now)){
@@ -183,10 +185,18 @@ export async function tick(env: Env, experiment = false) {
   const foundNewPlace=earlierRewards.some(r=>r.action==="explore_tile"&&r.points>0);
   const researchCompleted=earlierRewards.some(r=>r.action==="oracle_answered");
   const asyncNovelty=(foundNewPlace?0.16:0)+(researchCompleted?0.16:0);
-  emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
+  if(curiosityEnabled)emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
-    curiosityActionHistory: actionHistory, tools: [...AVAILABLE_TOOLS] };
+    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
+  if(!allowRest){
+    delete state.restPause;
+    delete state.lastRestRecap;
+    if(state.boundedGoal?.contract.outcomes.slice(state.boundedGoal.evidence.length).includes("rest")){
+      state.boundedGoal=null;
+      state.currentGoal=null;
+    }
+  }
   // Update curiosity only after a completed decision; errors and rejected actions
   // must not mutate the meter or the ten-choice history.
   const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
@@ -257,7 +267,8 @@ export async function tick(env: Env, experiment = false) {
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+     allowRest&&nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+  if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
     baseMenu.tools.push("rest");
@@ -371,7 +382,7 @@ export async function tick(env: Env, experiment = false) {
       // A later trace-persistence error must never overwrite a selected R2
       // decision with a spurious model failure.
       if(error instanceof BudgetBlocked){
-        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:"full-v2",reasonCode:"budget_blocked"}:undefined);
+        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),reasonCode:"budget_blocked"}:undefined);
         const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
         const goToBench=!experiment&&error.status==="exhausted";
         const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status,
@@ -390,11 +401,11 @@ export async function tick(env: Env, experiment = false) {
         : error instanceof Error ? error.message : String(error));
       const reasonCode=failureReason(error);
       const diagnostic=failureDiagnostic(error);
-      if(pilot)console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
+      if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
@@ -420,7 +431,7 @@ export async function tick(env: Env, experiment = false) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"full-v2"}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{})}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -484,7 +495,7 @@ export async function tick(env: Env, experiment = false) {
       catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
     }
   }
-  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, curiosity:state.emotions.curiosity, usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
+  console.log("NIMO_DECISION_OUTCOME",JSON.stringify({decisionKey,action:d.action,tool:d.toolCall?.name??null,eventId:outcomeEventId,arguments:loggedTool??null,goal:d.goal??null,failed:toolFailed,outcome:toolOutcome?.slice(0,1000)??null,at:now.toISOString(), intention:state.currentGoal, fullness:decisionFullness, ...(curiosityEnabled?{curiosity:state.emotions.curiosity}:{}), usage,...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),...(carrySequence?{plannedRemaining:carrySequence.remaining.length,fromQueue:!!queued&&modelTrace===undefined}:{}), experience:verifiedExperience??null}));
   // Never allow experimental telemetry to interrupt Nimo's normal actions.
   // Records are persisted only AFTER verified outcomes, with idempotent keys.
   if(verifiedExperience) {
@@ -509,11 +520,11 @@ export async function tick(env: Env, experiment = false) {
   // Only verified outcomes can create novelty. Persist the exact milestone
   // keys so repeating a sale, note, drawing or garden step cannot farm relief.
   // Queued research and travel starts never count as discoveries.
-  const novelty=d.action==="REPLY" || toolFailed
+  const novelty=d.action==="REPLY" || toolFailed || !curiosityEnabled
     ? {novelty:"none" as const,keys:state.curiosityNoveltyKeys??[]}
     : noveltyAssessment(noveltyEvidence,state.curiosityNoveltyKeys??[]);
   // Replies and failed actions cannot satisfy curiosity.
-  const curiosity=d.action==="REPLY" || toolFailed ? null :
+  const curiosity=d.action==="REPLY" || toolFailed || !curiosityEnabled ? null :
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
@@ -524,8 +535,7 @@ export async function tick(env: Env, experiment = false) {
     ...(d.toolCall?.name===TERMINAL_ACTION?{lastTerminalAttemptDay:day(now),...(!toolFailed?{lastTerminalDraftDay:day(now)}:{})}:{}),
     ...(invitedDay?{lastSocialInvitationDay:invitedDay}:{}),
     emotions:curiosity?{...state.emotions,curiosity:curiosity.value}:state.emotions,
-    curiosityActionHistory:curiosity?.history??actionHistory,
-    curiosityNoveltyKeys:novelty.keys,
+    ...(curiosityEnabled?{curiosityActionHistory:curiosity?.history??actionHistory,curiosityNoveltyKeys:novelty.keys}:{}),
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
     currentActivity: enteredRest?"resting":pendingMessage||(timedRest&&toolFailed&&d.toolCall?.name==="rest") ? state.currentActivity : d.activity,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (!timedRest||menu.restAtNook?now.toISOString():null)
@@ -667,7 +677,7 @@ export async function tick(env: Env, experiment = false) {
   if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && env.API_BUDGET_ENABLED!=="true"){
     await consolidatePersonalExperiences(env).catch(error=>console.error("Personal memory consolidation unavailable",error));
   }
-  if(pilot)console.log("NIMO_PILOT_STEP",JSON.stringify({
+  if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_STEP",JSON.stringify({
     at:now.toISOString(),action:d.toolCall?.name??d.action,accepted:!toolFailed,
     queued:modelTrace===undefined,insertedTravel:!!insertedDestination,
     catalogue:!!travel&&modelTrace!==undefined,

@@ -3,6 +3,8 @@ import type { BudgetEnv } from "./api-budget";
 export type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   WORLD_PROMPT_CACHE_PILOT?: string;
+  LEAN_WORLD_PROMPT?: string;
+  LEAN_DECISION_CONTEXT?: string;
   TERMINAL_ENABLED?: string;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
@@ -32,6 +34,8 @@ export type Env = BudgetEnv & {
   EVIDENCE_IDS_IN_CONTEXT?: string;
   EXPERIMENT_GOAL_REVIEW?: string;
   BOUNDED_GOALS?: string;
+  REST_ACTION_ENABLED?: string;
+  CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
   WORK_ENERGY?: string;
   GOAL_REVIEW_PILOT_UNTIL?: string;
