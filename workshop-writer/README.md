@@ -1,7 +1,7 @@
 # Terminal draft writer
 
 This separate, service-binding-only Worker writes inert files to the fixed private
-`hello-nimo/nimo-workshop` repository. One branch per UTC date. It does not run,
+`hello-nimo/nimo-workshop` repository. One branch per UTC date, with multiple projects and same-day revisions recorded as non-force commits. It does not run,
 merge, deploy, publish, or invoke a model. It will refuse a public repository, a
 changed repository identity, or a base tree with GitHub Actions workflows.
 

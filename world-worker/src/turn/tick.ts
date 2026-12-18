@@ -287,7 +287,7 @@ export async function tick(env: Env, experiment = false) {
   const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
     ? sketchbook.drawings.filter(d=>d.status==="finished"&&d.stroke_count>0).slice(0,8).map(d=>d.id):undefined);
   const terminalAvailable=env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
-    !pendingMessage&&!urgentNeed&&state.lastTerminalAttemptDay!==day(now);
+    !pendingMessage&&!urgentNeed;
   const menu=withTerminalAction(socialMenu,position,terminalAvailable);
   if(env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
     const atTerminal=isByUtilityTerminal(position);

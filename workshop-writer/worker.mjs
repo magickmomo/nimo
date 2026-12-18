@@ -29,8 +29,8 @@ export async function saveDraft(api,date,project){
   if(repo.id!==expectedId||repo.full_name!==repository||repo.private!==true||repo.default_branch!=="main")throw Error("wrong_repo");
   const branch="workshop/terminal-"+date;
   const path=root+"/git/ref/heads/"+branch;
-  if(await api("GET",path,undefined,true))throw Error("daily_draft_exists");
-  const parent=sha((await api("GET",root+"/git/ref/heads/main")).object?.sha);
+  const existing=await api("GET",path,undefined,true);
+  const parent=sha((existing??await api("GET",root+"/git/ref/heads/main")).object?.sha);
   const tree=sha((await api("GET",root+"/git/commits/"+parent)).tree?.sha);
   const listing=await api("GET",root+"/git/trees/"+tree+"?recursive=1");
   if(listing.truncated!==false||!Array.isArray(listing.tree)||listing.tree.some(row=>{
@@ -38,12 +38,15 @@ export async function saveDraft(api,date,project){
     return p===".github/workflows"||p.startsWith(".github/workflows/");
   }))throw Error("unsafe_base");
   const folder="projects/"+slug+"-"+date;
-  if(listing.tree.some(x=>x.path===folder||String(x.path).startsWith(folder+"/")))throw Error("project_exists");
+  // Replace only this project’s allowed files; retain other drafts and Git history.
+  const allowed=new Set(["index.html","README.md","styles.css","app.js"]);
+  const removals=listing.tree.filter(x=>x.type==="blob"&&String(x.path).startsWith(folder+"/")&&allowed.has(x.path.slice(folder.length+1))&&!Object.hasOwn(files,x.path.slice(folder.length+1))).map(x=>({path:x.path,type:"blob",mode:"100644",sha:null}));
   const newTree=sha((await api("POST",root+"/git/trees",{base_tree:tree,tree:Object.entries(files).map(([name,content])=>({
     path:folder+"/"+name,type:"blob",mode:"100644",content,
-  }))})).sha);
+  })).concat(removals)})).sha);
   const commit=sha((await api("POST",root+"/git/commits",{message:"Private Terminal draft",tree:newTree,parents:[parent]})).sha);
-  await api("POST",root+"/git/refs",{ref:"refs/heads/"+branch,sha:commit});
+  if(existing)await api("PATCH",root+"/git/refs/heads/"+branch,{sha:commit,force:false});
+  else await api("POST",root+"/git/refs",{ref:"refs/heads/"+branch,sha:commit});
   const saved=await api("GET",path);
   if(saved.ref!=="refs/heads/"+branch||saved.object?.sha!==commit)throw Error("save_unverified");
   return {status:"saved"};
