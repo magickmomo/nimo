@@ -179,7 +179,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ? sketchRejectionContext(history) : null;
   // A rejection is not a world experience. Keep the latest actual outcome
   // visible during drawing recovery; the feedback lives with the active page.
-  const experience=buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&
+  const experience=buildExperienceContext(history.filter(e=>e.action!=="RETRIEVAL_OK"&&e.action!=="CREATED_TOOL_OK"&&e.action!=="CREATED_TOOL_FAILED"&&
     e.action!=="SELL_QUANTITY_REQUEST"&&!(structuredThinking&&e.kind==="system"&&
       e.action==="ERROR"&&(sketchFeedback||e.content.startsWith("Decision failed:")))));
   // Preserve the same recent-event window without backfilling omitted prose.
@@ -293,6 +293,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       localTargets:offeredActions.filter(action=>Object.keys(action).length>1),
     }:pilot&&pilot.availability}:{}),
     retrieved,
+    ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
