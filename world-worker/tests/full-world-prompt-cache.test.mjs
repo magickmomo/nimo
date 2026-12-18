@@ -212,3 +212,60 @@ test("production lean prefix disables voluntary rest, energy and curiosity, even
   assert.equal(state.restPause,undefined);
   assert.ok(!state.tools.includes("rest"));
 });
+
+
+test("compact spatial context preserves actions, nearby movement and non-ID coordinates",async t=>{
+  const requests=[];
+  for(const flag of ["false","true"]){
+    const {env}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:flag,BOUNDED_GOALS:"true"});
+    t.mock.method(globalThis,"fetch",async(_url,req)=>{
+      requests.push(JSON.parse(req.body));
+      return reply({now:remember.now,next:[],doneWhen:null});
+    });
+    assert.equal((await tick(env,true)).status,"ok");
+    t.mock.restoreAll();
+  }
+  const [baseline,candidate]=requests.map(p=>JSON.parse(p.input[2].content));
+  assert.deepEqual(requests[0].tools,requests[1].tools);
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  const flowerTargets=(baseline.perception.wildflowers??[]).filter(p=>!p.inReach).map(p=>p.id);
+  assert.deepEqual(candidate.availability,{...baseline.availability,travelObjectIds:[...baseline.availability.travelObjectIds,...flowerTargets]});
+  assert.deepEqual(baseline.perception.position,candidate.perception.position);
+  assert.deepEqual(candidate.perception.directions,baseline.perception.directions.map(({destination,...d})=>d));
+  assert.deepEqual(candidate.perception.wildflowers,baseline.perception.wildflowers?.map(({id,blooms,inReach})=>({id,blooms,inReach})));
+  assert.deepEqual(candidate.perception.otherVisibleObjectIds,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)).map(o=>o.id));
+  assert.equal(candidate.navigation.visibleTerrain,undefined);
+  const {origin,rows}=candidate.navigation.localTerrain;
+  const full=baseline.navigation.visibleTerrain;
+  assert.ok(rows.length<=5&&rows.every(r=>r.length<=5));
+  assert.deepEqual(rows,full.rows.slice(origin.y-full.origin.y,origin.y-full.origin.y+rows.length).map(r=>r.slice(origin.x-full.origin.x,origin.x-full.origin.x+rows[0].length)));
+  assert.deepEqual(candidate.navigation.recentFailures,baseline.navigation.recentFailures);
+  assert.deepEqual(candidate.garden.plots,baseline.garden.plots.map(({x,y,...p})=>p));
+  assert.ok(JSON.stringify(requests[1]).length<JSON.stringify(requests[0]).length);
+  console.log("Spatial comparison request bytes",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+
+
+test("compact flower IDs support verified travel and picking without exposing coordinates",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",BOUNDED_GOALS:"true"});
+  const id="wildflowers_7_5";
+  sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_7_5',6,4,3,0)");
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
+    const flower=x.perception.wildflowers.find(p=>p.id===id);
+    assert.deepEqual(flower,{id,blooms:3,inReach:calls>0});
+    if(calls++===0){
+      assert.ok(x.availability.travelObjectIds.includes(id));
+      return reply({now:{choice:{action:"travel_to_object",objectId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+    }
+    assert.ok(!x.availability.travelObjectIds.includes(id));
+    assert.ok(x.availability.localTargets.some(a=>a.name==="pick_flowers"&&a.patchIds.includes(id)));
+    return reply({now:{choice:{action:"pick_flowers",patchId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[6,4]);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id=?").get(id).blooms,2);
+  assert.equal(calls,2);
+});

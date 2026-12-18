@@ -8,9 +8,9 @@ on:
         required: true
         type: string
       comparison:
-        description: Control alone or require this symptom before disabling meal recall
+        description: Control, compact spatial context, or symptom-gated meal recall comparison
         type: choice
-        options: [control, repeated-meals, project-loop, no-research-or-code]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true

@@ -267,7 +267,8 @@ export async function tick(env: Env, experiment = false) {
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
-     allowRest&&nearObject(position,"garden_nook_001"),perception.visibleObjects.map(o=>o.id));
+     allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
+       ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
   if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
@@ -382,7 +383,7 @@ export async function tick(env: Env, experiment = false) {
       // A later trace-persistence error must never overwrite a selected R2
       // decision with a spurious model failure.
       if(error instanceof BudgetBlocked){
-        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),reasonCode:"budget_blocked"}:undefined);
+        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{}),reasonCode:"budget_blocked"}:undefined);
         const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
         const goToBench=!experiment&&error.status==="exhausted";
         const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status,
@@ -405,7 +406,7 @@ export async function tick(env: Env, experiment = false) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
@@ -431,7 +432,7 @@ export async function tick(env: Env, experiment = false) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{})}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }
@@ -469,7 +470,7 @@ export async function tick(env: Env, experiment = false) {
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent,walkedSteps,drawMarks}=
-    await executeAction(env,{d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
     await log(env.DB,"tool",`Travelled to ${insertedDestination} to ${purpose}.`,"TRAVEL_FOR_ACTION");
