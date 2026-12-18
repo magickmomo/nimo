@@ -3,6 +3,7 @@ import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/t
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
+import {executeWebsite} from "../website-projects";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -29,7 +30,7 @@ import { destination, objectAt, displayPoint, type Point, type Direction } from 
 import { writeDocument, type DocumentRow } from "../workspace/documents";
 import { getPosition } from "../world/position";
 import type { WorldState } from "../world/read-world";
-import { TERMINAL_ACTION,DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
+import { WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION, PROPOSE_MARKER, INSPECT_MARKER, type ActionMenu } from "../action-menu";
 import {saveSocialDraft} from "../social-drafts";
 import type { Env } from "../bindings";
 import { log } from "../journal/write-event";
@@ -93,6 +94,9 @@ export async function executeAction(env: Env, {
           (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
         toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
         await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+      } else if(call.name===WEBSITE_ACTION){
+        toolOutcome=await executeWebsite(env,position,menu,call,now);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_PROJECT_OK");
       } else if(call.name===TERMINAL_ACTION){
         await saveTerminalProject(env,position,menu,call,now);
         toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
@@ -412,6 +416,11 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
         return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
+      if(call.name===WEBSITE_ACTION){
+        toolOutcome="Website project action not confirmed; check the private result.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_PROJECT_FAILED");
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+      }
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
@@ -433,3 +442,4 @@ export async function executeAction(env: Env, {
     walkedSteps,drawMarks,flowerGoalTargets,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }
+

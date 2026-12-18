@@ -1,5 +1,5 @@
-// Service-binding only. All generated source stays inert and never leaves the
-// one private repository on a fixed draft branch. No model or deployment API.
+// Service-binding only. Private drafts and explicit static releases.
+import {operateProject} from "./projects.mjs";
 const repository="hello-nimo/nimo-workshop";
 const root="/repos/"+repository;
 const expectedId=1489904998;
@@ -52,8 +52,8 @@ export async function saveDraft(api,date,project){
   return {status:"saved"};
 }
 
-const github = token => async (method,path,body,missing=false) => {
-  if(path!=="/user"&&path!==root&&!path.startsWith(root+"/git/"))throw Error("outside_workshop");
+const github = (token,scope=root) => async (method,path,body,missing=false) => {
+  if(path!=="/user"&&path!==scope&&!path.startsWith(scope+"/git/"))throw Error("outside_workshop");
   const response=await globalThis.fetch("https://api.github.com"+path,{
     method,redirect:"manual",
     headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json",
@@ -67,7 +67,8 @@ const github = token => async (method,path,body,missing=false) => {
 
 export default {
   async fetch(request,env) {
-    if(request.method!=="POST"||new URL(request.url).pathname!=="/drafts")return new Response(null,{status:404});
+    const path=new URL(request.url).pathname;
+    if(request.method!=="POST"||!["/drafts","/projects"].includes(path))return new Response(null,{status:404});
     const token=env.WORKSHOP_GITHUB_TOKEN;
     if(typeof token!=="string"||!/^github_pat_[A-Za-z0-9_]+$/.test(token))return Response.json({status:"unavailable"},{status:503});
     try{
@@ -80,13 +81,25 @@ export default {
         const {done,value}=await reader.read();
         if(done)break;
         size+=value.byteLength;
-        if(size>16_000){await reader.cancel();throw Error("body_too_large");}
+        if(size>(path==="/projects"?100_000:16_000)){await reader.cancel();throw Error("body_too_large");}
         text+=decoder.decode(value,{stream:true});
       }
-      const {date,project}=JSON.parse(text+decoder.decode());
+      const input=JSON.parse(text+decoder.decode());
+      if(path==="/projects"){
+        const publishToken=env.WORKSHOP_PUBLISH_TOKEN;
+        const id=Number(env.WORKSHOP_PUBLISH_REPO_ID);
+        const publishing=env.WORKSHOP_PUBLISH_ENABLED==="true"&&typeof publishToken==="string"&&/^github_pat_[A-Za-z0-9_]+$/.test(publishToken)&&Number.isSafeInteger(id)&&id>0
+          ?{api:github(publishToken,"/repos/hello-nimo/creations"),id}:undefined;
+        return Response.json(await operateProject(github(token),input,publishing));
+      }
+      const {date,project}=input;
       if(date!==new Date().toISOString().slice(0,10))throw Error("date_mismatch");
       return Response.json(await saveDraft(github(token),date,project));
-    }catch{
+    }catch(error){
+      if(path==="/projects"){
+        const reason=error instanceof Error&&/^(invalid_[a-z]+|not_found|stale_revision|project_exists|publishing_disabled|pages_not_enabled|file_too_large|project_too_large|unsafe_base|unsafe_file|wrong_repo|commit_unverified)$/.test(error.message)?error.message:"unavailable";
+        return Response.json({status:"failed",reason},{status:409});
+      }
       return Response.json({status:"not_saved"},{status:409});
     }
   },
@@ -96,3 +109,4 @@ export default {
 export class WorkshopRun {
   fetch(){return new Response(null,{status:410});}
 }
+

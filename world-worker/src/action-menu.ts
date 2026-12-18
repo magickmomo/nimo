@@ -1,6 +1,7 @@
 import type { SaleQuote } from "./garden";
 import type { PriorityPolicy } from "./priority-policy";
 
+export const WEBSITE_ACTION="manage_website" as const;
 export const TERMINAL_ACTION="write_code_draft" as const;
 
 export const PROPOSE_MARKER="propose_discovery_marker";
@@ -12,6 +13,9 @@ type PerceivedDirection = {direction:Direction;canInspect:boolean;objectId:strin
 type MemObject = {id:string};
 export type ActionMenu = {
   tools: string[];
+  websiteProjects?:boolean;
+  websitePublishing?:boolean;
+  websiteResult?:Record<string,unknown>;
   createdTools?: readonly import('./created-tools').UtilitySummary[];
   inspectDirections: Direction[];
   noteObjectIds: string[];
@@ -159,6 +163,10 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("run_tool")))variants.push(obj({
       name:{type:"string",enum:["run_tool"]},toolId:string(32),
     }));
+    if(menu.websiteProjects&&(catalogue||menu.tools.includes(WEBSITE_ACTION)))variants.push(obj({
+      name:{type:"string",enum:[WEBSITE_ACTION]},operation:{type:"string",enum:["list","legacy","inspect","read","write","delete","import",...(menu.websitePublishing?["publish","unpublish"]:[])]},
+      slug:nullableString(40),file:nullableString(100),content:nullableString(7000),offset:{type:["integer","null"]},revision:nullableString(40),date:nullableString(10),files:{anyOf:[{type:"null"},{type:"array",items:string(100),maxItems:32}]},
+    }));
     if(catalogue||menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},
       slug:string(40),indexHtml:string(7000),readme:string(2000),stylesheet:nullableString(2000),script:nullableString(4000)}));
     if(catalogue||menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
@@ -238,3 +246,4 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
   });
   return {type:"json_schema",json_schema:{name:"nimo_decision",strict:true,schema}};
 }
+
