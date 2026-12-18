@@ -12,6 +12,7 @@ type PerceivedDirection = {direction:Direction;canInspect:boolean;objectId:strin
 type MemObject = {id:string};
 export type ActionMenu = {
   tools: string[];
+  createdTools?: readonly import('./created-tools').UtilitySummary[];
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];
@@ -151,6 +152,13 @@ const drawingStrokesSchema = {
 export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,catalogue=false,remoteHarvestIds?:readonly string[]) {
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
+    if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("manage_tool")))variants.push(obj({
+      name:{type:"string",enum:["manage_tool"]},operation:{type:"string",enum:["save","test","register","unregister"]},
+      toolId:string(32),description:nullableString(120),source:nullableString(4000),
+    }));
+    if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("run_tool")))variants.push(obj({
+      name:{type:"string",enum:["run_tool"]},toolId:string(32),
+    }));
     if(catalogue||menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},
       slug:string(40),indexHtml:string(7000),readme:string(2000),stylesheet:nullableString(2000),script:nullableString(4000)}));
     if(catalogue||menu.tools.includes(PROPOSE_MARKER))variants.push(obj({name:{type:"string",enum:[PROPOSE_MARKER]},note:string(180)}));
