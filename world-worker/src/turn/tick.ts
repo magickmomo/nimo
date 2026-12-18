@@ -1,3 +1,5 @@
+import {listUtilities,worldApiSnapshot} from "../created-tools";
+import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
@@ -287,6 +289,12 @@ export async function tick(env: Env, experiment = false) {
   const terminalAvailable=env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
     !pendingMessage&&!urgentNeed&&state.lastTerminalAttemptDay!==day(now);
   const menu=withTerminalAction(socialMenu,position,terminalAvailable);
+  if(env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
+    const atTerminal=isByUtilityTerminal(position);
+    menu.createdTools=await listUtilities(env.DB,atTerminal);
+    if(atTerminal)menu.tools.push("manage_tool");
+    if(menu.createdTools.some(t=>t.registered))menu.tools.push("run_tool");
+  }
   const allowTravel=pilot&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
     env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
@@ -423,12 +431,12 @@ export async function tick(env: Env, experiment = false) {
     // Model selection is now final. Archive it once; a failed D1 trace update
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
     invitedDay=invitation;
     const queueDiagnostic={...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),
       ...(d.goalReview?.dropped?{goalReviewDropped:d.goalReview.dropped}:{}),
       ...(d.goalReview?.assessment?{goalAssessment:d.goalReview.assessment.status,goalAssessmentCitations:d.goalReview.assessment.evidenceIds.length}:{})};
-    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -450,7 +458,7 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -469,8 +477,11 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent,walkedSteps,drawMarks}=
-    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat});
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
+    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
+      utilitySnapshot:menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
+        ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
+          visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
     await log(env.DB,"tool",`Travelled to ${insertedDestination} to ${purpose}.`,"TRAVEL_FOR_ACTION");
@@ -554,13 +565,20 @@ export async function tick(env: Env, experiment = false) {
     next.emotions={...next.emotions,energy:Math.max(0,next.emotions.energy-cost)};
   }
   const called=d.toolCall;
+  // The active page is unique. A gallery title is only an alias when it
+  // identifies one known finished work, not another identically named page.
+  const gallerySketch=called?.name==="hang_artwork"?menu.galleryChoices?.find(work=>work.id===called.sketchId):undefined;
+  const sketchReceipt=startedSketch??(
+    (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
+      ? {id:sketchbook.active.id,title:sketchbook.active.title}
+      : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
   const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
-    called?.name==="pick_flowers"?[called.patchId]:
+    called?.name==="pick_flowers"?(flowerGoalTargets??[]):
     called&&"plotId" in called?[called.plotId]:
+    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
     called&&"sketchId" in called?[String(called.sketchId)]:
-    called?.name==="start_sketch"?[called.title]:
     called?.name===TERMINAL_ACTION?[called.slug]:[];
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
@@ -574,7 +592,7 @@ export async function tick(env: Env, experiment = false) {
       prior:state.boundedGoal,contract:d.goalContract,tick:next.tickCount,
       receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
-        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets}:undefined});
+        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,sketch:sketchReceipt}:undefined});
     next.currentGoal=resolved.goal;
     next.boundedGoal=resolved.active;
     boundedUpdate=d.intentionUpdate?.goal===next.currentGoal&&state.currentGoal!==next.currentGoal

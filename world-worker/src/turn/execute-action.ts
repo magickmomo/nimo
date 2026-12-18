@@ -1,3 +1,5 @@
+import {operateUtility,type WorldApiSnapshot} from "../created-tools";
+import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
@@ -18,7 +20,7 @@ import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, bu
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import { buySketchbookResult, beginSketchResult, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
@@ -53,14 +55,17 @@ type ActionInputs = {
   now: Date;
   decisionKey: string;
   pickedFruitToEat?:number;
+  utilitySnapshot?:WorldApiSnapshot;
 };
 
 export async function executeAction(env: Env, {
-  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
   let pickedFruit:Awaited<ReturnType<typeof pickFruit>>|undefined;
+  let flowerGoalTargets: string[] | undefined;
+  let startedSketch: {id:number;title:string} | undefined;
   let toolOutcome: string | null = null;
   let verifiedExperience:VerifiedOutcome|null=null;
   let noveltyEvidence:NoveltyEvidence=null;
@@ -82,7 +87,13 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
-      if(call.name===TERMINAL_ACTION){
+      if(call.name==="manage_tool"||call.name==="run_tool"){
+        if(env.CREATED_TOOLS_ENABLED!=="true"||!env.UTILITY_LOADER||!utilitySnapshot||!menu.tools.includes(call.name)||
+          (call.name==="manage_tool"&&!isByUtilityTerminal(position))||
+          (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
+        toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+      } else if(call.name===TERMINAL_ACTION){
         await saveTerminalProject(env,position,menu,call,now);
         toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_SAVED");
@@ -207,6 +218,8 @@ export async function executeAction(env: Env, {
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
+        // A committed pick proves its source and the items actually collected.
+        flowerGoalTargets=[picked.patchId,"wildflower",...(picked.seed?["flower_seed"]:[])];
         noveltyEvidence=verifiedActivityEvidence(call.name,{
           subject:picked.patchId,
           seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
@@ -306,7 +319,9 @@ export async function executeAction(env: Env, {
         toolOutcome="Private draft saved for review. Nothing was posted.";
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
-        toolOutcome=await beginSketch(env.DB,call.title,call.intention,call.paper);
+        const started=await beginSketchResult(env.DB,call.title,call.intention,call.paper);
+        startedSketch={id:started.id,title:started.title};
+        toolOutcome=started.message;
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
@@ -392,6 +407,11 @@ export async function executeAction(env: Env, {
     } catch (err) {
       toolFailed=true;
       actionOutcome=err instanceof ActionBlocked?err.outcome:null;
+      if(call.name==="manage_tool"||call.name==="run_tool"){
+        toolOutcome="Utility failed: "+(err instanceof Error&&/^(Utility |Daily utility |Test the current )/.test(err.message)?err.message:"execution unavailable");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+      }
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
@@ -410,6 +430,6 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    walkedSteps,drawMarks,committedEvent:toolFailed?undefined:committedEvent,
+    walkedSteps,drawMarks,flowerGoalTargets,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

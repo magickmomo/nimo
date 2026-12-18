@@ -11,7 +11,7 @@ type Tile={x:number;y:number};
 export type GoalContract={outcomes:Milestone[];stopAfter:number;at:Tile|null;targets?:(string|null)[]};
 export type BoundedGoal={goal:string;contract:GoalContract;evidence:number[];withoutProgress:number};
 export type GoalResolution={goal:string;status:"completed"|"stalled";evidence:number[];tick:number};
-export type GoalReceipt={id:number;event:string;position:Tile;targets?:readonly string[]};
+export type GoalReceipt={id:number;event:string;position:Tile;targets?:readonly string[];sketch?:{id:number;title?:string}};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 export const boundedGoalSchema=(allowRest=true)=>({anyOf:[{type:"null"},obj({
@@ -78,9 +78,21 @@ export function applyBoundedGoal(input:{
   }
   if(!active)return {goal,active};
   const matched=matchingGoalReceipt(active.contract,active.evidence,receipt);
-  active=matched!==undefined
-    ? {...active,evidence:[...active.evidence,matched],withoutProgress:0}
-    : {...active,withoutProgress:active.withoutProgress+(started?0:1)};
+  if(matched!==undefined){
+    // Once a named drawing milestone commits, pin later milestones for that
+    // same title to its actual ID, even if another page shares the title.
+    const sketch=receipt?.sketch;
+    const i=active.evidence.length;
+    const isSketch=(m:Milestone)=>m==="start_sketch"||m==="draw"||m==="finish_sketch"||m==="hang_art";
+    const {targets,outcomes}=active.contract;
+    const nextStart=outcomes.indexOf("start_sketch",i+1);
+    const contract=sketch?.title&&targets&&isSketch(outcomes[i])&&
+      (targets[i]===sketch.title||targets[i]===String(sketch.id))
+      ? {...active.contract,targets:targets.map((target,j)=>j>i&&(nextStart<0||j<nextStart)&&
+          isSketch(outcomes[j])&&target===sketch.title?String(sketch.id):target)}
+      : active.contract;
+    active={...active,contract,evidence:[...active.evidence,matched],withoutProgress:0};
+  }else active={...active,withoutProgress:active.withoutProgress+(started?0:1)};
   const status=active.evidence.length===active.contract.outcomes.length?"completed"
     : active.withoutProgress>=active.contract.stopAfter?"stalled":null;
   if(!status)return {goal,active};

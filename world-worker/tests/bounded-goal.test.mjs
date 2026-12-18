@@ -182,3 +182,116 @@ test("real tick: wrong fruit does not finish amber collection",async t=>{
   assert.ok(picked);assert.equal(state().currentGoal,null);
   assert.deepEqual(state().lastBoundedGoal.evidence,[picked.id]);
 });
+
+for(const scenario of [
+  {label:"flower item",target:"wildflower",matches:true},
+  {label:"actual source patch",target:"wildflowers_10_10",matches:true},
+  {label:"a different patch",target:"wildflowers_10_11",matches:false},
+  {label:"a seed actually found",target:"flower_seed",seed:true,matches:true},
+  {label:"a seed not found",target:"flower_seed",matches:false},
+  {label:"full bag",target:"wildflower",full:true,matches:false},
+])test("real tick: flower goal checks "+scenario.label,async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const patch="wildflowers_10_10";
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.exec("UPDATE world_position SET x=9,y=9");
+  if(scenario.full)for(let i=0;i<9;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+  t.mock.method(Math,"random",()=>scenario.seed?0.01:0.5);
+  const goal="Collect a nearby wildflower while making use of the available patch.";
+  let calls=0;
+  mock(()=>++calls===1?set(goal,{outcomes:["pick_flowers"],targets:[scenario.target],stopAfter:3,at:null}):
+    {now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+  await run();await run();
+  assert.equal(calls,2);
+  const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED'").get();
+  assert.equal(Boolean(pick),!scenario.full);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory WHERE kind='flower_seed'").get().n,scenario.seed?1:0);
+  assert.equal(state().currentGoal,scenario.matches?null:goal);
+  if(scenario.matches)assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
+  else assert.deepEqual(state().boundedGoal.evidence,[]);
+});
+
+test("real tick: a pick can complete an old flower goal when it supplies the missing criterion",async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const goal="Pick a wildflower",patch="wildflowers_10_10";
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.prepare("UPDATE world_position SET x=9,y=9").run();
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?)").run(goal);
+  t.mock.method(Math,"random",()=>0.5);
+  let calls=0;
+  mock(()=>({now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],
+    doneWhen:++calls===1?null:{outcomes:["pick_flowers"],targets:["wildflower"],stopAfter:3,at:null}}));
+  await run();
+  assert.equal(state().currentGoal,goal,"Bare completion is not verified");
+  assert.equal(state().lastBoundedGoal,undefined);
+  await run();
+  assert.equal(state().currentGoal,null);
+  const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED' ORDER BY id DESC LIMIT 1").get();
+  assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
+});
+
+const drawingMarks=[{points:[[10,10],[30,30]],color:"#aa88cc",width:2,media:"pencil",shape:"line"}];
+const drawingTitle="Three Petals in the Pause";
+for(const scenario of [
+  {target:drawingTitle,status:"finished",matches:true},
+  {target:"2",status:"finished",matches:true},
+  {target:"1",status:"finished",matches:false},
+  {target:"Different title",status:"finished",matches:false},
+  {target:drawingTitle,status:"abandoned",matches:false},
+  {target:drawingTitle,status:"finished",blank:true,matches:false},
+])test("real tick: finish sketch goal verifies "+JSON.stringify(scenario),async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture')");
+  const add=sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,strokes_json,stroke_count) VALUES(?,?,?,?,?)");
+  add.run(drawingTitle,"Older study","finished",JSON.stringify(drawingMarks),1);
+  add.run(drawingTitle,"New study","drawing",JSON.stringify(scenario.blank?[]:drawingMarks),scenario.blank?0:1);
+  const goal="Complete the new flower drawing";
+  let calls=0;
+  mock(()=>++calls===1?set(goal,{outcomes:["finish_sketch"],targets:[scenario.target],stopAfter:4,at:null}):
+    {now:{action:"finish_sketch",sketchId:2,status:scenario.status,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+  await run();await run();
+  assert.equal(state().currentGoal,scenario.matches?null:goal);
+  const saved=sqlite.prepare("SELECT status FROM nimo_sketches WHERE id=2").get();
+  assert.equal(saved.status,scenario.blank?"drawing":scenario.status);
+  if(scenario.matches){
+    const receipt=sqlite.prepare("SELECT id FROM events WHERE action='SKETCH_FINISHED'").get();
+    assert.deepEqual(state().lastBoundedGoal.evidence,[receipt.id]);
+    assert.equal(state().lastBoundedGoal.status,"completed");
+  }else assert.deepEqual(state().boundedGoal.evidence,[]);
+});
+
+test("real tick: start, draw, finish the newly created drawing using its title",async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture')");
+  const goal="Create a new flower study";
+  const doneWhen={outcomes:["start_sketch","draw","finish_sketch"],targets:[drawingTitle,drawingTitle,drawingTitle],stopAfter:5,at:null};
+  let calls=0;
+  mock(()=>{
+    if(++calls===1)return {now:{action:"start_sketch",title:drawingTitle,intention:"Study petals",paper:null,goal,intentDisposition:"keep"},next:[],doneWhen};
+    if(calls===2)return {now:{action:"draw_strokes",sketchId:1,strokes:drawingMarks,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:{action:"finish_sketch",sketchId:1,status:"finished",goal,intentDisposition:"complete"},next:[],doneWhen:null};
+  });
+  await run();
+  assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"1","1"]);
+  await run();assert.equal(state().boundedGoal.evidence.length,2);
+  await run();assert.equal(state().currentGoal,null);
+  assert.deepEqual(state().lastBoundedGoal.evidence,sqlite.prepare("SELECT id FROM events WHERE action IN ('SKETCH_STARTED','SKETCH_DRAWN','SKETCH_FINISHED') ORDER BY id").all().map(row=>row.id));
+});
+
+test("a same-title different ID cannot finish the bound drawing's milestones",()=>{
+  const goal="Finish and hang the new sketch";
+  const contract={outcomes:["start_sketch","finish_sketch","hang_art"],targets:[drawingTitle,drawingTitle,drawingTitle],stopAfter:4,at:null};
+  const position={x:1,y:1};
+  const run=(prior,event,id,sketchId)=>applyBoundedGoal({before:prior?goal:null,proposed:goal,abandon:false,
+    contract:prior?undefined:contract,prior,tick:id,
+    receipt:{event,id,position,targets:[String(sketchId),drawingTitle],sketch:{id:sketchId,title:drawingTitle}}});
+  const start=run(null,"SKETCH_STARTED",10,334);
+  assert.deepEqual(start.active.contract.targets,[drawingTitle,"334","334"]);
+  const wrong=run(start.active,"SKETCH_FINISHED",11,335);
+  assert.deepEqual(wrong.active.evidence,[10]);
+  const finished=run(wrong.active,"SKETCH_FINISHED",12,334);
+  assert.deepEqual(finished.active.evidence,[10,12]);
+  const wrongHang=run(finished.active,"GALLERY_ARTWORK_HUNG",13,335);
+  assert.deepEqual(wrongHang.active.evidence,[10,12]);
+  assert.deepEqual(run(wrongHang.active,"GALLERY_ARTWORK_HUNG",14,334).resolution.evidence,[10,12,14]);
+});
