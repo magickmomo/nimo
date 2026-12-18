@@ -40,36 +40,19 @@ function git({repo="hello-nimo/nimo-workshop",id=1489904998,privateRepo=true,see
   }
   return {api,calls,files:ref=>trees.get(commits.get(refs.get(ref)))};
 }
-const write=(api,revision,file,content)=>operateProject(api,{operation:"write",slug:"clock",revision,file,content});
-test("persistent files survive multiple revisions; source can be read in chunks",async()=>{
-  const g=git();const start=await operateProject(g.api,{operation:"list"});
-  const first=await write(g.api,start.revision,"index.html","a".repeat(900));
-  const second=await write(g.api,first.revision,"src/main.js","console.log('clock')");
-  assert.deepEqual((await operateProject(g.api,{operation:"list"})).projects,["clock"]);
-  const read=await operateProject(g.api,{operation:"read",slug:"clock",file:"index.html"});
-  assert.equal(read.content.length,800);assert.equal(read.nextOffset,800);
-  assert.equal((await operateProject(g.api,{operation:"read",slug:"clock",file:"index.html",offset:800})).content.length,100);
-  await assert.rejects(write(g.api,first.revision,"index.html","stale"),/stale_revision/);
-  await assert.rejects(write(g.api,second.revision,"../secret.txt","bad"),/invalid_filename/);
-  assert.equal(g.files("main").size,0);
-  assert.equal(g.files("workshop/projects").size,2);
+test("repository operations fail closed without configured management",async()=>{
+ const g=git();await assert.rejects(operateProject(g.api,{operation:"list"}),/repositories_disabled/);
+ assert.ok(g.calls.every(c=>c.method==="GET"));
 });
-test("only explicit selected files published; no original private content or unrelated public files overwritten",async()=>{
-  const g=git(),p=git({repo:"hello-nimo/creations",id:123,privateRepo:false,seed:{".nojekyll":"","README.md":"keep","other/index.html":"keep"}});
-  const start=await operateProject(g.api,{operation:"list"});
-  const a=await write(g.api,start.revision,"index.html","<h1>clock</h1>");
-  const b=await write(g.api,a.revision,"private.txt","do not publish");
-  const request={operation:"publish",slug:"clock",revision:b.revision,files:["index.html"]};
-  await assert.rejects(operateProject(g.api,request),/publishing_disabled/);
-  await assert.rejects(operateProject(g.api,request,{api:p.api,id:999}),/wrong_repo/);
-  const result=await operateProject(g.api,request,{api:p.api,id:123});
-  assert.equal(result.status,"release_committed");assert.equal(result.deploymentVerified,false);
-  assert.deepEqual(Object.fromEntries(p.files("main")),{".nojekyll":"","README.md":"keep","other/index.html":"keep","clock/index.html":"<h1>clock</h1>"});
-  await operateProject(g.api,{operation:"unpublish",slug:"clock"},{api:p.api,id:123});
-  assert.equal(p.files("main").size,3);assert.equal(g.files("workshop/projects").size,2);
+test("unrelated repository cannot be adopted",async()=>{
+ const g=git(),records=new Map();
+ const registry={list:async()=>({keys:[...records.keys()].map(name=>({name})),list_complete:true}),get:async n=>records.get(n)??null,put:async(n,v)=>records.set(n,JSON.parse(v))};
+ const calls=[];const api=async(method,path)=>{calls.push({method,path});return path==="/user"?{login:"hello-nimo"}:{id:99};};
+ await assert.rejects(operateProject(g.api,{operation:"create",slug:"clock"},{api,registry}),/project_exists/);
+ assert.ok(calls.every(c=>c.method==="GET"));
 });
-test("workflow-containing bases are refused",async()=>{
-  const g=git({seed:{".github/workflows/run.yml":"bad"}});
-  await assert.rejects(operateProject(g.api,{operation:"list"}),/unsafe_base/);
-  assert.ok(g.calls.every(c=>c.method==="GET"));
+test("registered identity mismatch blocks writes",async()=>{
+ const g=git(),registry={list:async()=>({keys:[{name:"clock"}],list_complete:true}),get:async()=>({draftId:77})};
+ const api=async(method,path)=>path==="/user"?{login:"hello-nimo"}:{id:99,full_name:"hello-nimo/clock-draft",private:true,default_branch:"main"};
+ await assert.rejects(operateProject(g.api,{operation:"write",slug:"clock"},{api,registry}),/wrong_repo/);
 });

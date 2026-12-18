@@ -53,7 +53,9 @@ export async function saveDraft(api,date,project){
 }
 
 const github = (token,scope=root) => async (method,path,body,missing=false) => {
-  if(path!=="/user"&&path!==scope&&!path.startsWith(scope+"/git/"))throw Error("outside_workshop");
+  if(scope==="managed"){
+    if(!((method==="GET"&&path==="/user")||(method==="POST"&&path==="/user/repos")||/^\/repos\/hello-nimo\/[a-z0-9-]{1,40}(?:\/git\/[^?]+(?:\?recursive=1)?|\/pages)?$/.test(path)))throw Error("outside_workshop");
+  }else if(path!=="/user"&&path!==scope&&!path.startsWith(scope+"/git/"))throw Error("outside_workshop");
   const response=await globalThis.fetch("https://api.github.com"+path,{
     method,redirect:"manual",
     headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json",
@@ -62,7 +64,7 @@ const github = (token,scope=root) => async (method,path,body,missing=false) => {
   });
   if(missing&&response.status===404)return null;
   if(!response.ok)throw Error("github_http_"+response.status);
-  return response.json();
+  return response.status===204?{}:response.json();
 };
 
 export default {
@@ -86,18 +88,17 @@ export default {
       }
       const input=JSON.parse(text+decoder.decode());
       if(path==="/projects"){
-        const publishToken=env.WORKSHOP_PUBLISH_TOKEN;
-        const id=Number(env.WORKSHOP_PUBLISH_REPO_ID);
-        const publishing=env.WORKSHOP_PUBLISH_ENABLED==="true"&&typeof publishToken==="string"&&/^github_pat_[A-Za-z0-9_]+$/.test(publishToken)&&Number.isSafeInteger(id)&&id>0
-          ?{api:github(publishToken,"/repos/hello-nimo/creations"),id}:undefined;
-        return Response.json(await operateProject(github(token),input,publishing));
+        const repoToken=env.WORKSHOP_REPOSITORY_TOKEN;
+        const managed=env.WORKSHOP_REPOSITORIES_ENABLED==="true"&&env.PROJECT_REGISTRY&&typeof repoToken==="string"&&/^github_pat_[A-Za-z0-9_]+$/.test(repoToken)
+          ?{api:github(repoToken,"managed"),registry:env.PROJECT_REGISTRY,publishing:env.WORKSHOP_PUBLISH_ENABLED==="true"}:undefined;
+        return Response.json(await operateProject(github(token),input,managed));
       }
       const {date,project}=input;
       if(date!==new Date().toISOString().slice(0,10))throw Error("date_mismatch");
       return Response.json(await saveDraft(github(token),date,project));
     }catch(error){
       if(path==="/projects"){
-        const reason=error instanceof Error&&/^(invalid_[a-z]+|not_found|stale_revision|project_exists|publishing_disabled|pages_not_enabled|file_too_large|project_too_large|unsafe_base|unsafe_file|wrong_repo|commit_unverified)$/.test(error.message)?error.message:"unavailable";
+        const reason=error instanceof Error&&/^(invalid_[a-z]+|not_found|stale_revision|project_exists|publishing_disabled|repositories_disabled|project_limit|pages_not_enabled|file_too_large|project_too_large|unsafe_base|unsafe_file|wrong_repo|commit_unverified)$/.test(error.message)?error.message:"unavailable";
         return Response.json({status:"failed",reason},{status:409});
       }
       return Response.json({status:"not_saved"},{status:409});

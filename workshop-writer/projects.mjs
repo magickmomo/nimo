@@ -1,8 +1,7 @@
 // Persistent private projects and explicitly selected static releases.
 // All Git operations are limited to dedicated repos and fixed branches.
 const privateRepo="hello-nimo/nimo-workshop";
-const publicRepo="hello-nimo/creations";
-const branch="workshop/projects";
+const branch="main";
 const root=repo=>"/repos/"+repo;
 const sha=value=>{
   if(typeof value!=="string"||!(/^[0-9a-f]{40}$/).test(value))throw Error("invalid_revision");
@@ -34,9 +33,9 @@ async function snapshot(api,repo,ref,allowMissing=false){
   return {revision,tree,rows:listing.tree};
 }
 function filesAt(snap,folder){
-  return snap.rows.filter(x=>x.path.startsWith(folder+"/")&&x.type!=="tree").map(x=>{
+  return snap.rows.filter(x=>(folder?x.path.startsWith(folder+"/"):x.path!==".nojekyll")&&x.type!=="tree").map(x=>{
     if(x.type!=="blob"||x.mode!=="100644")throw Error("unsafe_file");
-    return {...x,name:filename(x.path.slice(folder.length+1)),sha:sha(x.sha)};
+    return {...x,name:filename(folder?x.path.slice(folder.length+1):x.path),sha:sha(x.sha)};
   });
 }
 async function content(api,repo,row){
@@ -68,83 +67,114 @@ function page(items,offset=0){
   if(!Number.isSafeInteger(offset)||offset<0||offset>items.length)throw Error("invalid_offset");
   return {items:items.slice(offset,offset+10),nextOffset:offset+10<items.length?offset+10:null};
 }
-export async function operateProject(api,request,publishing){
+// Registry is private, operator-controlled storage; never adopt preexisting repos.
+export async function operateProject(api,request,managed){
   await verify(api,privateRepo,1489904998,true);
   const {operation}=request;
-  const existing=await snapshot(api,privateRepo,branch,true);
-  const snap=existing??await snapshot(api,privateRepo,"main");
-  if(operation==="list"){
-    const names=[...new Set(snap.rows.filter(x=>x.type==="blob"&&/^creations\/[a-z0-9-]+\//.test(x.path)).map(x=>x.path.split("/")[1]))].sort();
-    const selected=page(names,request.offset);return {status:"ok",revision:snap.revision,projects:selected.items,nextOffset:selected.nextOffset};
-  }
   if(operation==="legacy"){
     if(typeof request.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(request.date))throw Error("invalid_date");
     const old=await snapshot(api,privateRepo,"workshop/terminal-"+request.date,true);
     const suffix="-"+request.date;
-    const projects=old?.rows.filter(x=>x.type==="blob"&&x.path.startsWith("projects/")&&x.path.endsWith(suffix+"/index.html"))
-      .map(x=>x.path.split("/")[1].slice(0,-suffix.length))??[];
-    const selected=page(projects,request.offset);return {status:"ok",revision:snap.revision,projects:selected.items,nextOffset:selected.nextOffset};
+    const projects=old?.rows.filter(x=>x.type==="blob"&&x.path.startsWith("projects/")&&x.path.endsWith(suffix+"/index.html")).map(x=>x.path.split("/")[1].slice(0,-suffix.length))??[];
+    const selected=page(projects,request.offset);return {status:"ok",projects:selected.items,nextOffset:selected.nextOffset};
   }
-  const name=slug(request.slug),folder="creations/"+name;
-  const files=filesAt(snap,folder);
+  if(!managed)throw Error("repositories_disabled");
+  const {api:git,registry,publishing}=managed;
+  const user=await git("GET","/user");
+  if(user.login!=="hello-nimo")throw Error("wrong_repo");
+  const records=await registry.list();
+  if(records.list_complete!==true||records.keys.length>20)throw Error("project_limit");
+  if(operation==="list"){
+    const selected=page(records.keys.map(x=>x.name).sort(),request.offset);
+    return {status:"ok",projects:selected.items,nextOffset:selected.nextOffset};
+  }
+  const name=slug(request.slug);
+  if(name.length>34||name==="nimo-workshop"||name.endsWith("-draft"))throw Error("invalid_slug");
+  const draft="hello-nimo/"+name+"-draft",release="hello-nimo/"+name;
+  let record=await registry.get(name,{type:"json"});
+  async function createRepo(repo,isPrivate){
+    if(await git("GET",root(repo),undefined,true))throw Error("project_exists");
+    const info=await git("POST","/user/repos",{name:repo.split("/")[1],private:isPrivate,auto_init:true,has_issues:false,has_projects:false,has_wiki:false});
+    if(!Number.isSafeInteger(info.id)||info.id<=0||info.full_name!==repo||info.private!==isPrivate)throw Error("wrong_repo");
+    return info.id;
+  }
+  if(operation==="create"){
+    if(record)throw Error("project_exists");
+    if(records.keys.length>=20)throw Error("project_limit");
+    // Reserve before creation; a failed or interrupted creation needs owner reconciliation.
+    await registry.put(name,JSON.stringify({pending:true}));
+    const id=await createRepo(draft,true);
+    record={draftId:id};await registry.put(name,JSON.stringify(record));
+    const snap=await snapshot(git,draft,branch);
+    return {status:"saved",slug:name,revision:snap.revision};
+  }
+  if(!record||!Number.isSafeInteger(record.draftId))throw Error("not_found");
+  await verify(git,draft,record.draftId,true);
+  const snap=await snapshot(git,draft,branch);
+  const files=filesAt(snap,"");
   if(operation==="inspect"){const selected=page(files.map(x=>({name:x.name,bytes:x.size})),request.offset);return {status:"ok",revision:snap.revision,files:selected.items,nextOffset:selected.nextOffset};}
   if(operation==="read"){
-    const file=files.find(x=>x.name===filename(request.file));
-    if(!file)throw Error("not_found");
-    const value=await content(api,privateRepo,file);
-    const offset=request.offset??0;
+    const file=files.find(x=>x.name===filename(request.file));if(!file)throw Error("not_found");
+    const value=await content(git,draft,file),offset=request.offset??0;
     if(!Number.isSafeInteger(offset)||offset<0||offset>value.length)throw Error("invalid_offset");
     const chunk=value.slice(offset,offset+800);
     return {status:"ok",revision:snap.revision,file:file.name,content:chunk,nextOffset:offset+chunk.length<value.length?offset+chunk.length:null};
   }
-  if(operation==="write"||operation==="delete"||operation==="import"){
+  if(["write","delete","import"].includes(operation)){
     requireRevision(request.revision,snap.revision);
     let changes=[];
     if(operation==="import"){
-      if(files.length)throw Error("project_exists");
+      if(files.some(x=>x.name!=="README.md"))throw Error("project_exists");
       if(typeof request.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(request.date))throw Error("invalid_date");
       const old=await snapshot(api,privateRepo,"workshop/terminal-"+request.date);
       const legacy=filesAt(old,"projects/"+name+"-"+request.date);
       if(!legacy.some(x=>x.name==="index.html"))throw Error("not_found");
-      for(const x of legacy)changes.push(entry(folder+"/"+x.name,await content(api,privateRepo,x)));
-    } else{
+      for(const x of legacy)changes.push(entry(x.name,await content(api,privateRepo,x)));
+    }else{
       const file=filename(request.file),old=files.find(x=>x.name===file);
-      if(operation==="delete"){
-        if(!old)throw Error("not_found");
-        changes=[remove(folder+"/"+file)];
-      }else{
+      if(operation==="delete"){if(!old)throw Error("not_found");changes=[remove(file)];}
+      else{
         if(typeof request.content!=="string"||bytes(request.content)>16000)throw Error("file_too_large");
         if(files.length+(old?0:1)>32||files.reduce((sum,x)=>sum+(x.name===file?0:x.size),0)+bytes(request.content)>64000)throw Error("project_too_large");
-        changes=[entry(folder+"/"+file,request.content)];
+        changes=[entry(file,request.content)];
       }
     }
-    const revision=await commit(api,privateRepo,branch,snap,changes,"Workshop: "+operation+" "+name,!existing);
+    const revision=await commit(git,draft,branch,snap,changes,"Workshop: "+operation+" "+name);
     return {status:"saved",slug:name,revision};
   }
   if(operation==="publish"||operation==="unpublish"){
     if(!publishing)throw Error("publishing_disabled");
-    const {api:publicApi,id}=publishing;
-    await verify(publicApi,publicRepo,id,false);
-    const destination=await snapshot(publicApi,publicRepo,"main");
-    if(!destination.rows.some(x=>x.path===".nojekyll"&&x.type==="blob"&&x.mode==="100644"))throw Error("pages_not_enabled");
-    const publicFolder=name, prior=filesAt(destination,publicFolder);
-    let changes=[];
+    requireRevision(request.revision,snap.revision);
+    let changes=[],selected=new Set();
     if(operation==="publish"){
-      requireRevision(request.revision,snap.revision);
       if(!Array.isArray(request.files)||request.files.length>32||!request.files.includes("index.html"))throw Error("invalid_release");
-      const selected=new Set(request.files.map(filename));
+      selected=new Set(request.files.map(filename));
       if(selected.size!==request.files.length)throw Error("invalid_release");
-      for(const f of selected){
-        const row=files.find(x=>x.name===f);
-        if(!row)throw Error("not_found");
-        changes.push(entry(publicFolder+"/"+f,await content(api,privateRepo,row)));
+      for(const f of selected){const row=files.find(x=>x.name===f);if(!row)throw Error("not_found");changes.push(entry(f,await content(git,draft,row)));}
+      if(!record.releaseId){
+        if(record.releasePending)throw Error("project_exists");
+        record.releasePending=true;await registry.put(name,JSON.stringify(record));
+        record.releaseId=await createRepo(release,false);delete record.releasePending;
+        await registry.put(name,JSON.stringify(record));
       }
-      changes.push(...prior.filter(x=>!selected.has(x.name)).map(x=>remove(x.path)));
-    }else{
-      changes=prior.map(x=>remove(x.path));
     }
-    const revision=await commit(publicApi,publicRepo,"main",destination,changes,"Workshop: "+operation+" "+name);
-    return {status:operation==="publish"?"release_committed":"removal_committed",slug:name,revision,url:"https://hello-nimo.github.io/creations/"+name+"/",deploymentVerified:false};
+    if(!record.releaseId)throw Error("not_found");
+    // Public repo must be one we created, never the private source or an unrelated repo.
+    const info=await git("GET",root(release));
+    if(info.id!==record.releaseId||info.full_name!==release||info.private!==false||info.default_branch!=="main")throw Error("wrong_repo");
+    const destination=await snapshot(git,release,"main"),prior=filesAt(destination,"");
+    if(operation==="publish"){
+      changes.push(entry(".nojekyll",""),...prior.filter(x=>!selected.has(x.name)).map(x=>remove(x.path)));
+      const revision=await commit(git,release,"main",destination,changes,"Workshop: publish "+name);
+      const pages=await git("GET",root(release)+"/pages",undefined,true);
+      if(!pages)await git("POST",root(release)+"/pages",{source:{branch:"main",path:"/"}});
+      const verified=await git("GET",root(release)+"/pages");
+      if(verified.source?.branch!=="main"||verified.source?.path!=="/"||verified.cname)throw Error("pages_not_enabled");
+      return {status:"release_committed",slug:name,revision,url:"https://hello-nimo.github.io/"+name+"/",deploymentVerified:false};
+    }
+    if(await git("GET",root(release)+"/pages",undefined,true))await git("DELETE",root(release)+"/pages");
+    const revision=await commit(git,release,"main",destination,prior.map(x=>remove(x.path)),"Workshop: unpublish "+name);
+    return {status:"removal_committed",slug:name,revision,deploymentVerified:false};
   }
   throw Error("invalid_operation");
 }

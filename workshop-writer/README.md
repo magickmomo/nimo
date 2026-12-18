@@ -20,40 +20,24 @@ Local verification: `node --test workshop-writer/worker.test.mjs`. Its transport
 is stubbed and it does not contact GitHub.
 
 
-## Persistent projects and optional Pages publishing
+## Independent repositories
+Each project slug creates hello-nimo/<slug>-draft (private). Explicit publish
+creates hello-nimo/<slug> (public) and copies only selected files from the
+verified private revision, without sharing history. Pages is configured from
+main/root. Unpublish disables Pages and removes release files; public history
+cannot be retracted. No repository deletion, visibility changes, workflows,
+or arbitrary API access are exposed. Existing dated drafts can be imported.
+A maximum of 20 projects is initially allowed. Interrupted creations fail closed
+and need operator reconciliation. Registry KV assumes the existing single world
+decision writer; do not expose or bind the service to concurrent callers.
 
-The new private `POST /projects` endpoint stores editable projects under
-`creations/<slug>/` on the private `workshop/projects` branch. Its operations
-are list, legacy (list drafts for a UTC date), inspect, read (800-character
-chunks), write (replace one file), delete, import (copy a dated draft), publish
-and unpublish. Mutations use the inspected branch revision and non-force Git
-updates. Project limits: 32 text files / 64 KB, max 16 KB per file; only relative
-HTML, CSS, JS, JSON, SVG, TXT and Markdown files. No project executes on the
-server or obtains credentials. Existing dated branches are preserved.
-
-To activate the world action, deploy the private writer first, then set
-`WEBSITE_PROJECTS_ENABLED=true` in the canonical world Worker (requires the
-private ARCHIVES R2 binding). The result of an action is stored in a private
-R2 object and included only at the Terminal on the next turn, not in public
-events. Keep the existing Terminal action available for legacy drafts.
-No extra model call is made.
-
-To enable publishing, create the separate **public** `hello-nimo/creations`
-repository, initialize main, add an empty `.nojekyll` file and enable Pages
-from main / root. Reserve the site slug directories for Workshop releases; do
-not store other projects in them. Keep the existing workshop repository
-private. Store a separate fine-grained PAT scoped to the public repo
-(Contents read/write) in the private writer as `WORKSHOP_PUBLISH_TOKEN`,
-and configure `WORKSHOP_PUBLISH_REPO_ID` with its verified numeric ID and
-`WORKSHOP_PUBLISH_ENABLED=true`. Then set `WEBSITE_PUBLISH_ENABLED=true`
-in the world Worker. Both flags must be explicitly activated. Publishing is
-opt-in for an individual revision/file selection. Nothing is automatically
-released. A successful release confirms the Git commit, not the asynchronous
-Pages deployment. The site URL is
-`https://hello-nimo.github.io/creations/<slug>/`; removal cannot retract
-public Git history or copies. This is static hosting only; no server apps or
-arbitrary dependencies. Treat public creations as untrusted code on their
-own origin, without visitor accounts or private world credentials.
-
-Run `node --test workshop-writer/*.test.mjs` to exercise the stubbed
-private writes, reads and release boundary. No live calls are made by tests.
+Activation requires a new private PROJECT_REGISTRY KV binding and a dedicated
+hello-nimo fine-grained token WORKSHOP_REPOSITORY_TOKEN covering newly created
+repositories, with repository creation/administration, Contents and Pages
+permissions as required by GitHub. Never grant workflow permissions. Verify
+the account and permissions before enabling WORKSHOP_REPOSITORIES_ENABLED.
+Keep the existing private draft token separate. Enable WEBSITE_PROJECTS_ENABLED
+in the world Worker only after the service is configured. Publishing additionally
+requires WORKSHOP_PUBLISH_ENABLED and WEBSITE_PUBLISH_ENABLED. Both default off.
+The writer remains service-binding-only. A release commit is not proof of live
+deployment. Browser testing and public gallery remain future work.
