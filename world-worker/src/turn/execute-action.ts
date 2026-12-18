@@ -1,3 +1,5 @@
+import {operateUtility,type WorldApiSnapshot} from "../created-tools";
+import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
@@ -53,10 +55,11 @@ type ActionInputs = {
   now: Date;
   decisionKey: string;
   pickedFruitToEat?:number;
+  utilitySnapshot?:WorldApiSnapshot;
 };
 
 export async function executeAction(env: Env, {
-  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
@@ -82,7 +85,13 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
-      if(call.name===TERMINAL_ACTION){
+      if(call.name==="manage_tool"||call.name==="run_tool"){
+        if(env.CREATED_TOOLS_ENABLED!=="true"||!env.UTILITY_LOADER||!utilitySnapshot||!menu.tools.includes(call.name)||
+          (call.name==="manage_tool"&&!isByUtilityTerminal(position))||
+          (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
+        toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
+        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+      } else if(call.name===TERMINAL_ACTION){
         await saveTerminalProject(env,position,menu,call,now);
         toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_SAVED");
@@ -392,6 +401,11 @@ export async function executeAction(env: Env, {
     } catch (err) {
       toolFailed=true;
       actionOutcome=err instanceof ActionBlocked?err.outcome:null;
+      if(call.name==="manage_tool"||call.name==="run_tool"){
+        toolOutcome="Utility failed: "+(err instanceof Error&&/^(Utility |Daily utility |Test the current )/.test(err.message)?err.message:"execution unavailable");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+      }
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
