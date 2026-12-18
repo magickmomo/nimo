@@ -34,7 +34,7 @@ test("a real isolated garden turn offers source drafting at Terminal only; nothi
   const {tick}=await loadWorldWorker();
   let requestCount=0,saves=0;
   const requestSizes=[];
-  const steps=["remember",TERMINAL_ACTION,"remember"];
+  const steps=["remember",TERMINAL_ACTION,TERMINAL_ACTION];
   t.mock.method(globalThis,"fetch",async(_url,init)=>{
     const req=JSON.parse(init.body);
     const name=steps.shift();
@@ -59,9 +59,9 @@ test("a real isolated garden turn offers source drafting at Terminal only; nothi
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal(requestCount,3);
-  assert.equal(saves,1);
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TERMINAL_DRAFT_SAVED'").get().n,1);
+  assert.equal(saves,2);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TERMINAL_DRAFT_SAVED'").get().n,2);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE content LIKE '%Private fixture sentinel%'").get().n,0);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM world WHERE state LIKE '%Private fixture sentinel%'").get().n,0);
-  console.log("Terminal replay input bytes (away / nearby / used today)",requestSizes.join(", "));
+  console.log("Terminal replay input bytes (away / nearby / repeat same day)",requestSizes.join(", "));
 });
