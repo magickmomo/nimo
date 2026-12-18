@@ -314,7 +314,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       coordinateOnlyObjects:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>({id:o.id,x:o.position.x,y:o.position.y})),
     }:{visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects}),
-      ...(perception.wildflowers?.length?{wildflowers:perception.wildflowers}:{}),
+      ...(perception.wildflowers?.length?{wildflowers:compactSpatial?perception.wildflowers.map(({id,blooms,inReach})=>({id,blooms,inReach})):perception.wildflowers}:{}),
       directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
@@ -394,7 +394,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       prompt_cache_breakpoint:{mode:"explicit",ttl:"30m"}}]},
     {role:"developer",content:"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. " +
       (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
-      " Ask within two cardinal steps. " + (compactSpatial?"Named destinations in availability.travelObjectIds can be reached without coordinates. For other destinations use observed coordinates or localTerrain; its origin is the top-left tile. ":"") + (leanPrompt?"Mental actions such as think, search_memory and update_intention may also be used when permitted by the schema and turn rules. Goals can end when the evidence shows their purpose has been met. ":"") + messages[0].content.slice(compactSystem.length) +
+      " Ask within two cardinal steps. " + (compactSpatial?"Named destinations (including flower patches) in availability.travelObjectIds can be reached without coordinates. For other destinations use observed coordinates or localTerrain; its origin is the top-left tile. ":"") + (leanPrompt?"Mental actions such as think, search_memory and update_intention may also be used when permitted by the schema and turn rules. Goals can end when the evidence shows their purpose has been met. ":"") + messages[0].content.slice(compactSystem.length) +
       (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
