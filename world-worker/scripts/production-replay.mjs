@@ -65,7 +65,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -73,6 +73,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const vars=settings(testConfig);
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
+  if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
@@ -201,7 +202,7 @@ export async function compare(options,gate){
     "no-research-or-code":r=>r.milestones.oracleQueued+r.milestones.codeSaved===0&&r.accepted>0,
   };
   if(!Object.hasOwn(tests,gate))throw Error("Unknown baseline check");
-  const control=await replay({...options,arm:"control"});
+  const control=await replay({...options,arm:gate==="compact-spatial"?"compact-spatial-off":"control"});
   const matched=control.stop==="complete"&&tests[gate](control);
   if(!matched)return {gate,matched,control};
   const remaining=options.paidCapPence===undefined?undefined:
