@@ -32,6 +32,8 @@ EVIDENCE_IDS_IN_CONTEXT = "true"
 WORLD_PROMPT_CACHE_PILOT = "true"
 LEAN_WORLD_PROMPT = "true"
 LEAN_DECISION_CONTEXT = "false"
+# Named destinations and local terrain only; disable to restore the full spatial context.
+COMPACT_SPATIAL_CONTEXT = "true"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "false"
