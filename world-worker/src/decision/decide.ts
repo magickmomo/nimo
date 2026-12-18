@@ -62,6 +62,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_WORLD_PROMPT?: string;
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;
+  CONDITIONAL_ART_HISTORY?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
