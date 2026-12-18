@@ -159,3 +159,18 @@ test("resume-copy reawakens only a copied manual pause and paused journey",async
   const unchanged=await replay({testConfig:current,sql:paused,capturedAt,decisions:2});
   assert.equal(unchanged.stop,"sleeping");
 });
+
+
+test("lean replay keeps safe rejection codes and recovers with the offered-action schema",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:3,respond:(payload,n)=>{
+    if(n===1)return {now:{choice:{action:"travel_to_object",objectId:"private-invalid-target"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+  }});
+  assert.equal(report.stop,"complete");
+  assert.equal(report.rejected,1);
+  assert.equal(report.requests[0].rejection.reasonCode,"plan_first_step_unavailable");
+  assert.equal(report.requests[0].rejection.attemptedAction,"travel_to_object");
+  assert.equal(report.requests[1].status,"ok");
+  assert.ok(!JSON.stringify(report).includes("private-invalid-target"));
+});
