@@ -5,6 +5,7 @@ export type Env = BudgetEnv & {
   WORLD_PROMPT_CACHE_PILOT?: string;
   LEAN_WORLD_PROMPT?: string;
   LEAN_DECISION_CONTEXT?: string;
+  COMPACT_SPATIAL_CONTEXT?: string;
   TERMINAL_ENABLED?: string;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
