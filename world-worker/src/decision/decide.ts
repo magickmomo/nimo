@@ -311,11 +311,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
     perception:{position:perception.position,...(compactSpatial?{
-      coordinateOnlyObjects:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>({id:o.id,x:o.position.x,y:o.position.y})),
+      otherVisibleObjectIds:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>o.id),
     }:{visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects}),
       ...(perception.wildflowers?.length?{wildflowers:compactSpatial?perception.wildflowers.map(({id,blooms,inReach})=>({id,blooms,inReach})):perception.wildflowers}:{}),
-      directions:perception.directions.map(d=>({...d,canInspect:menu.inspectDirections.includes(d.direction)}))},
+      directions:perception.directions.map(d=>compactSpatial?{direction:d.direction,canMove:d.canMove,blockedBy:d.blockedBy,objectId:d.objectId,canInspect:menu.inspectDirections.includes(d.direction)}:{...d,canInspect:menu.inspectDirections.includes(d.direction)})},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
     projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,...(!goalReviewEnabled||status==="active"?{next_step}:{})})):projects,
@@ -333,7 +333,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision})),
     food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
-    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial&&namedDestinations.has(p.id)?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
+    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:stableMode?undefined:compact?menu.tools:offeredActions,
