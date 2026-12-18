@@ -212,3 +212,34 @@ test("production lean prefix disables voluntary rest, energy and curiosity, even
   assert.equal(state.restPause,undefined);
   assert.ok(!state.tools.includes("rest"));
 });
+
+
+test("compact spatial context preserves actions, nearby movement and non-ID coordinates",async t=>{
+  const requests=[];
+  for(const flag of ["false","true"]){
+    const {env}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:flag,BOUNDED_GOALS:"true"});
+    t.mock.method(globalThis,"fetch",async(_url,req)=>{
+      requests.push(JSON.parse(req.body));
+      return reply({now:remember.now,next:[],doneWhen:null});
+    });
+    assert.equal((await tick(env,true)).status,"ok");
+    t.mock.restoreAll();
+  }
+  const [baseline,candidate]=requests.map(p=>JSON.parse(p.input[2].content));
+  assert.deepEqual(requests[0].tools,requests[1].tools);
+  assert.deepEqual(requests[0].input[0],requests[1].input[0]);
+  assert.deepEqual(baseline.availability,candidate.availability);
+  assert.deepEqual(baseline.perception.position,candidate.perception.position);
+  assert.deepEqual(baseline.perception.directions,candidate.perception.directions);
+  assert.deepEqual(baseline.perception.wildflowers,candidate.perception.wildflowers);
+  assert.deepEqual(candidate.perception.coordinateOnlyObjects,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)));
+  assert.equal(candidate.navigation.visibleTerrain,undefined);
+  const {origin,rows}=candidate.navigation.localTerrain;
+  const full=baseline.navigation.visibleTerrain;
+  assert.ok(rows.length<=5&&rows.every(r=>r.length<=5));
+  assert.deepEqual(rows,full.rows.slice(origin.y-full.origin.y,origin.y-full.origin.y+rows.length).map(r=>r.slice(origin.x-full.origin.x,origin.x-full.origin.x+rows[0].length)));
+  assert.deepEqual(candidate.navigation.recentFailures,baseline.navigation.recentFailures);
+  assert.deepEqual(candidate.garden.plots.map(({x,y,...p})=>p),baseline.garden.plots.map(({x,y,...p})=>p));
+  assert.ok(JSON.stringify(requests[1]).length<JSON.stringify(requests[0]).length);
+  console.log("Spatial comparison request bytes",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
