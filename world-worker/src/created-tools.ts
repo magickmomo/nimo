@@ -1,7 +1,7 @@
 // World API v1: a projection of Nimo's own knowledge, never raw D1 or secrets.
 export type WorldApiInput = {
   fullness:number; position:{x:number;y:number}; now:Date;
-  garden:{inventory:{kind:string;water_units:number}[];plots:{id:string;x:number;y:number;stage:string;crop:unknown}[];capacity:number;inventoryUsed:number;coins:number};
+  garden:{inventory:{kind:string;water_units:number}[];plots:{id:string;x:number;y:number;stage:string;crop?:string|null}[];capacity:number;inventoryUsed:number;coins:number};
   food:{trees:{id:string;seen_fruit:string|null;last_seen_stock:number|null;last_inspected_at:string|null}[];inventory:{fruit:string}[]};
   flowers:{inventory:{kind:string}[]};
   visibleTiles:readonly {x:number;y:number}[];
@@ -16,7 +16,7 @@ export function worldApiSnapshot(input:WorldApiInput){
       items:[...garden.inventory.map(i=>({kind:i.kind,waterUnits:i.water_units})),
         ...food.inventory.map(i=>({kind:i.fruit+"_fruit"})),...flowers.inventory.map(i=>({kind:i.kind}))]},
     garden:garden.plots.filter(p=>input.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1))
-      .map(p=>({id:p.id,stage:p.stage,crop:p.crop})),
+      .map(p=>({id:p.id,stage:p.stage,crop:p.stage==="empty"?null:p.crop??"turnip"})),
     trees:food.trees.filter(t=>t.last_inspected_at!==null).map(t=>({id:t.id,fruit:t.seen_fruit,
       lastSeenStock:t.last_seen_stock,lastInspectedAt:t.last_inspected_at})),
     coins:input.shopInspected?garden.coins:null,
