@@ -4,7 +4,8 @@ import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} fro
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
-import {TERMINAL_ACTION} from "../action-menu";
+import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
+import {readWebsiteResult} from "../website-projects";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
@@ -289,6 +290,12 @@ export async function tick(env: Env, experiment = false) {
   const terminalAvailable=env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
     !pendingMessage&&!urgentNeed;
   const menu=withTerminalAction(socialMenu,position,terminalAvailable);
+  if(env.WEBSITE_PROJECTS_ENABLED==="true"&&env.ARCHIVES&&menu.tools.includes(TERMINAL_ACTION)){
+    menu.websiteProjects=true;
+    menu.websitePublishing=env.WEBSITE_PUBLISH_ENABLED==="true";
+    menu.tools.push(WEBSITE_ACTION);
+    menu.websiteResult=await readWebsiteResult(env,state.lastTick);
+  }
   if(env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
     const atTerminal=isByUtilityTerminal(position);
     menu.createdTools=await listUtilities(env.DB,atTerminal);
@@ -431,12 +438,12 @@ export async function tick(env: Env, experiment = false) {
     // Model selection is now final. Archive it once; a failed D1 trace update
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
     invitedDay=invitation;
     const queueDiagnostic={...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),
       ...(d.goalReview?.dropped?{goalReviewDropped:d.goalReview.dropped}:{}),
       ...(d.goalReview?.assessment?{goalAssessment:d.goalReview.assessment.status,goalAssessmentCitations:d.goalReview.assessment.evidenceIds.length}:{})};
-    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -458,7 +465,7 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -715,3 +722,4 @@ export async function tick(env: Env, experiment = false) {
   else await releaseDecisionSlot();
   return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome, ...(queuedNext?{queuedNext}: {}) };
 }
+

@@ -6,7 +6,8 @@ import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allot
 import {vendingItem,type VendingItemId} from "./vending";
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
-import {TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER} from "./action-menu";
+import {WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER} from "./action-menu";
+import {validateWebsiteAction,type WebsiteAction} from "./website-projects";
 import {validateTerminalProject,type TerminalProject} from "./terminal";
 import {socialDraftInput} from "./social-drafts";
 import type {SketchStroke} from "./sketchbook";
@@ -16,7 +17,7 @@ import {isSaleableItem,type SaleableItem} from "../../shared/world-model/item-re
 
 export type DecisionAction = "OBSERVE" | "THINK" | "REMEMBER" | "ACT" | "REQUEST" | "REPLY" | "WRITE_JOURNAL";
 export type DecisionTool =
-  | ManageTool | RunTool
+  | ManageTool | RunTool | WebsiteAction
   | ({name:typeof TERMINAL_ACTION}&TerminalProject)
   | {name:typeof PROPOSE_MARKER;note:string}
   | {name:typeof INSPECT_MARKER}
@@ -65,7 +66,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = ["manage_tool","run_tool",TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -171,6 +172,8 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       toolCall={name:PROPOSE_MARKER,note:markerNote(tool.note)};
     } else if(tool.name===INSPECT_MARKER){
       toolCall={name:INSPECT_MARKER};
+    } else if(tool.name===WEBSITE_ACTION){
+      toolCall=validateWebsiteAction(tool);
     } else if(tool.name===TERMINAL_ACTION){
       toolCall={name:TERMINAL_ACTION,...validateTerminalProject(tool)};
     } else if (tool.name === DRAFT_ACTION) {
@@ -265,3 +268,4 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     intentDisposition: (d.intentDisposition ?? "keep") as "keep"|"complete"|"abandon",
   };
 }
+

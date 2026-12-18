@@ -10,6 +10,8 @@ export type Env = BudgetEnv & {
   CREATED_TOOLS_ENABLED?: string;
   UTILITY_LOADER?: import("./created-tools").UtilityLoader;
   TERMINAL_ENABLED?: string;
+  WEBSITE_PROJECTS_ENABLED?: string;
+  WEBSITE_PUBLISH_ENABLED?: string;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
@@ -47,3 +49,4 @@ export type Env = BudgetEnv & {
   DISCOVERY_MARKER_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;
 };
+

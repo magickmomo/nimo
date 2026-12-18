@@ -18,3 +18,26 @@ configuration files, logs, or model prompt.
 
 Local verification: `node --test workshop-writer/worker.test.mjs`. Its transport
 is stubbed and it does not contact GitHub.
+
+
+## Independent repositories
+Each project slug creates hello-nimo/<slug>-draft (private). Explicit publish
+creates hello-nimo/<slug> (public) and copies only selected files from the
+verified private revision, without sharing history. Pages is configured from
+main/root. Unpublish disables Pages and removes release files; public history
+cannot be retracted. No repository deletion, visibility changes, workflows,
+or arbitrary API access are exposed. Existing dated drafts can be imported.
+A maximum of 20 projects is initially allowed. Interrupted creations fail closed
+and need operator reconciliation. Registry KV assumes the existing single world
+decision writer; do not expose or bind the service to concurrent callers.
+
+Activation requires a new private PROJECT_REGISTRY KV binding and a dedicated
+hello-nimo fine-grained token WORKSHOP_REPOSITORY_TOKEN covering newly created
+repositories, with repository creation/administration, Contents and Pages
+permissions as required by GitHub. Never grant workflow permissions. Verify
+the account and permissions before enabling WORKSHOP_REPOSITORIES_ENABLED.
+Keep the existing private draft token separate. Enable WEBSITE_PROJECTS_ENABLED
+in the world Worker only after the service is configured. Publishing additionally
+requires WORKSHOP_PUBLISH_ENABLED and WEBSITE_PUBLISH_ENABLED. Both default off.
+The writer remains service-binding-only. A release commit is not proof of live
+deployment. Browser testing and public gallery remain future work.
