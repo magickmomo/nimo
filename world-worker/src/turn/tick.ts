@@ -477,7 +477,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,committedEvent,walkedSteps,drawMarks}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
       utilitySnapshot:menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
@@ -568,7 +568,7 @@ export async function tick(env: Env, experiment = false) {
   const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
-    called?.name==="pick_flowers"?[called.patchId]:
+    called?.name==="pick_flowers"?(flowerGoalTargets??[]):
     called&&"plotId" in called?[called.plotId]:
     called&&"sketchId" in called?[String(called.sketchId)]:
     called?.name==="start_sketch"?[called.title]:

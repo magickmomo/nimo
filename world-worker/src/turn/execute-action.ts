@@ -64,6 +64,7 @@ export async function executeAction(env: Env, {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
   let pickedFruit:Awaited<ReturnType<typeof pickFruit>>|undefined;
+  let flowerGoalTargets: string[] | undefined;
   let toolOutcome: string | null = null;
   let verifiedExperience:VerifiedOutcome|null=null;
   let noveltyEvidence:NoveltyEvidence=null;
@@ -216,6 +217,8 @@ export async function executeAction(env: Env, {
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
+        // A committed pick proves its source and the items actually collected.
+        flowerGoalTargets=[picked.patchId,"wildflower",...(picked.seed?["flower_seed"]:[])];
         noveltyEvidence=verifiedActivityEvidence(call.name,{
           subject:picked.patchId,
           seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
@@ -424,6 +427,6 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    walkedSteps,drawMarks,committedEvent:toolFailed?undefined:committedEvent,
+    walkedSteps,drawMarks,flowerGoalTargets,committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

@@ -182,3 +182,50 @@ test("real tick: wrong fruit does not finish amber collection",async t=>{
   assert.ok(picked);assert.equal(state().currentGoal,null);
   assert.deepEqual(state().lastBoundedGoal.evidence,[picked.id]);
 });
+
+for(const scenario of [
+  {label:"flower item",target:"wildflower",matches:true},
+  {label:"actual source patch",target:"wildflowers_10_10",matches:true},
+  {label:"a different patch",target:"wildflowers_10_11",matches:false},
+  {label:"a seed actually found",target:"flower_seed",seed:true,matches:true},
+  {label:"a seed not found",target:"flower_seed",matches:false},
+  {label:"full bag",target:"wildflower",full:true,matches:false},
+])test("real tick: flower goal checks "+scenario.label,async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const patch="wildflowers_10_10";
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.exec("UPDATE world_position SET x=9,y=9");
+  if(scenario.full)for(let i=0;i<9;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+  t.mock.method(Math,"random",()=>scenario.seed?0.01:0.5);
+  const goal="Collect a nearby wildflower while making use of the available patch.";
+  let calls=0;
+  mock(()=>++calls===1?set(goal,{outcomes:["pick_flowers"],targets:[scenario.target],stopAfter:3,at:null}):
+    {now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+  await run();await run();
+  assert.equal(calls,2);
+  const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED'").get();
+  assert.equal(Boolean(pick),!scenario.full);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory WHERE kind='flower_seed'").get().n,scenario.seed?1:0);
+  assert.equal(state().currentGoal,scenario.matches?null:goal);
+  if(scenario.matches)assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
+  else assert.deepEqual(state().boundedGoal.evidence,[]);
+});
+
+test("real tick: a pick can complete an old flower goal when it supplies the missing criterion",async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const goal="Pick a wildflower",patch="wildflowers_10_10";
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.prepare("UPDATE world_position SET x=9,y=9").run();
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?)").run(goal);
+  t.mock.method(Math,"random",()=>0.5);
+  let calls=0;
+  mock(()=>({now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],
+    doneWhen:++calls===1?null:{outcomes:["pick_flowers"],targets:["wildflower"],stopAfter:3,at:null}}));
+  await run();
+  assert.equal(state().currentGoal,goal,"Bare completion is not verified");
+  assert.equal(state().lastBoundedGoal,undefined);
+  await run();
+  assert.equal(state().currentGoal,null);
+  const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED' ORDER BY id DESC LIMIT 1").get();
+  assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
+});
