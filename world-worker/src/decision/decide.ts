@@ -64,6 +64,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_WORLD_PROMPT?: string;
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;
+  CONDITIONAL_ART_HISTORY?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
@@ -274,6 +275,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
+  // Previous artwork titles should not prime ordinary decisions. An actual
+  // open sketch or a self-chosen drawing contract makes them relevant again.
+  const showRecentArt=env.CONDITIONAL_ART_HISTORY!=="true"||Boolean(sketchbook.active)||
+    Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
+      .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,registered:!!t.registered,tested:!!t.tested})),
       ...(menu.tools.includes("manage_tool")?{utilityApi:WORLD_API_GUIDE}:{}),
@@ -335,7 +341,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
         from:points[0],to:points.at(-1),color,width,
       })),
       tools:"#RRGGBB. Pencil width 1–8; brush 1–16. [x 0–240,y 0–180].",
-    }:null,recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))},
+    }:null,...(showRecentArt?{recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision})),
     food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},

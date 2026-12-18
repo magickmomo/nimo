@@ -36,6 +36,8 @@ LEAN_WORLD_PROMPT = "true"
 LEAN_DECISION_CONTEXT = "false"
 # Named destinations and local terrain only; disable to restore the full spatial context.
 COMPACT_SPATIAL_CONTEXT = "true"
+# Do not prime ordinary decisions with past artwork titles; restore during drawing.
+CONDITIONAL_ART_HISTORY = "true"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "false"
