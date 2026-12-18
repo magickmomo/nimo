@@ -1,5 +1,8 @@
 import { displayPoint, modelPerception, WORLD_SIZE, shortestPath, objectAt, isWalkable, type Point } from "../../shared/world-model/world-map";
 import type { ExperienceEvent } from "./memory";
+import type {visibleFlowerPatches} from "./wildflowers";
+
+export type NavigationPerception=ReturnType<typeof modelPerception> & {wildflowers?:ReturnType<typeof visibleFlowerPatches>};
 
 export class JourneyError extends Error {
   constructor(readonly code: string) {
@@ -53,7 +56,15 @@ export function navigationContext(
   };
 }
 
-export function objectTravelDestination(from:Point,id:string,perception:ReturnType<typeof modelPerception>):Point {
+export function objectTravelDestination(from:Point,id:string,perception:NavigationPerception):Point {
+ // Ground-cover is walkable. Its verified visible patch (not its ID spelling)
+ // supplies the destination; picking is possible on or next to it.
+ const flower=perception.wildflowers?.find(p=>p.id===id);
+ if(flower){
+  const to=travelDestination(flower.x,flower.y);
+  if(!isWalkable(to)||!shortestPath(from,to))throw new JourneyError("unreachable_object");
+  return to;
+ }
  if(!perception.visibleObjects.some(o=>o.id===id))throw new JourneyError("object_not_visible");
  const candidates:Point[][]=[];
  for(let y=0;y<WORLD_SIZE;y++)for(let x=0;x<WORLD_SIZE;x++){
