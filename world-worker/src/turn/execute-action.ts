@@ -401,6 +401,11 @@ export async function executeAction(env: Env, {
     } catch (err) {
       toolFailed=true;
       actionOutcome=err instanceof ActionBlocked?err.outcome:null;
+      if(call.name==="manage_tool"||call.name==="run_tool"){
+        toolOutcome="Utility failed: "+(err instanceof Error&&/^(Utility |Daily utility |Test the current )/.test(err.message)?err.message:"execution unavailable");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+      }
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
