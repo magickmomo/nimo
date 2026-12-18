@@ -20,7 +20,7 @@ import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, bu
 import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbookResult, beginSketch, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import { buySketchbookResult, beginSketchResult, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
@@ -65,6 +65,7 @@ export async function executeAction(env: Env, {
   let newSaleQuote:SaleQuote|undefined;
   let pickedFruit:Awaited<ReturnType<typeof pickFruit>>|undefined;
   let flowerGoalTargets: string[] | undefined;
+  let startedSketch: {id:number;title:string} | undefined;
   let toolOutcome: string | null = null;
   let verifiedExperience:VerifiedOutcome|null=null;
   let noveltyEvidence:NoveltyEvidence=null;
@@ -318,7 +319,9 @@ export async function executeAction(env: Env, {
         toolOutcome="Private draft saved for review. Nothing was posted.";
       } else if (call.name === "start_sketch") {
         if(!menu.tools.includes("start_sketch"))throw Error("Sketchbook unavailable or page already open");
-        toolOutcome=await beginSketch(env.DB,call.title,call.intention,call.paper);
+        const started=await beginSketchResult(env.DB,call.title,call.intention,call.paper);
+        startedSketch={id:started.id,title:started.title};
+        toolOutcome=started.message;
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_STARTED");
       } else if (call.name === "draw_strokes") {
         if(!menu.sketchIds.includes(call.sketchId))throw Error("Sketch unavailable");
@@ -427,6 +430,6 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    walkedSteps,drawMarks,flowerGoalTargets,committedEvent:toolFailed?undefined:committedEvent,
+    walkedSteps,drawMarks,flowerGoalTargets,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
     newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }

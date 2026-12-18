@@ -477,7 +477,7 @@ export async function tick(env: Env, experiment = false) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,committedEvent,walkedSteps,drawMarks}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
       utilitySnapshot:menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
@@ -565,13 +565,20 @@ export async function tick(env: Env, experiment = false) {
     next.emotions={...next.emotions,energy:Math.max(0,next.emotions.energy-cost)};
   }
   const called=d.toolCall;
+  // The active page is unique. A gallery title is only an alias when it
+  // identifies one known finished work, not another identically named page.
+  const gallerySketch=called?.name==="hang_artwork"?menu.galleryChoices?.find(work=>work.id===called.sketchId):undefined;
+  const sketchReceipt=startedSketch??(
+    (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
+      ? {id:sketchbook.active.id,title:sketchbook.active.title}
+      : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
   const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
     called?.name==="pick_flowers"?(flowerGoalTargets??[]):
     called&&"plotId" in called?[called.plotId]:
+    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
     called&&"sketchId" in called?[String(called.sketchId)]:
-    called?.name==="start_sketch"?[called.title]:
     called?.name===TERMINAL_ACTION?[called.slug]:[];
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
@@ -585,7 +592,7 @@ export async function tick(env: Env, experiment = false) {
       prior:state.boundedGoal,contract:d.goalContract,tick:next.tickCount,
       receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
-        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets}:undefined});
+        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,sketch:sketchReceipt}:undefined});
     next.currentGoal=resolved.goal;
     next.boundedGoal=resolved.active;
     boundedUpdate=d.intentionUpdate?.goal===next.currentGoal&&state.currentGoal!==next.currentGoal

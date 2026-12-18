@@ -102,7 +102,7 @@ export async function buySketchbookResult(db:D1Database,sourceKey:string){
 export async function buySketchbook(db:D1Database,sourceKey:string){
  return (await buySketchbookResult(db,sourceKey)).message;
 }
-export async function beginSketch(db:D1Database,title:string,intention:string,paper?:unknown){
+export async function beginSketchResult(db:D1Database,title:string,intention:string,paper?:unknown){
  const paperColor=paper==null?DEFAULT_SKETCH_PAPER:validatePaper(paper);
  if(!title.trim()||!intention.trim()||title.length>100||intention.length>300)throw Error("Sketch title and intention required");
  if(!(await db.prepare("SELECT id FROM nimo_sketchbook WHERE id=1").first()))throw Error("Sketchbook not owned");
@@ -115,7 +115,10 @@ export async function beginSketch(db:D1Database,title:string,intention:string,pa
  const inserted=await db.prepare("SELECT id FROM nimo_sketches WHERE id>? AND title=? AND intention=? AND status='drawing' ORDER BY id DESC LIMIT 1")
   .bind(previous?.id??0,title.trim(),intention.trim()).first<{id:number}>();
  if(!inserted)throw Error("Could not create sketch");
- return "Started sketch: "+title.trim()+". Paper "+paperColor+". Intention: "+intention.trim();
+ return {id:inserted.id,title:title.trim(),message:"Started sketch: "+title.trim()+". Paper "+paperColor+". Intention: "+intention.trim()};
+}
+export async function beginSketch(db:D1Database,title:string,intention:string,paper?:unknown){
+ return (await beginSketchResult(db,title,intention,paper)).message;
 }
 export async function drawStrokes(db:D1Database,sketchId:number,input:unknown){
  if(!Number.isSafeInteger(sketchId)||sketchId<1)throw Error("Invalid sketch");
