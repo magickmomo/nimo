@@ -553,6 +553,15 @@ export async function tick(env: Env, experiment = false) {
     const cost=workCost({action:d.toolCall?.name??d.action,event:committedEvent,failed:toolFailed,walkedSteps,drawMarks});
     next.emotions={...next.emotions,energy:Math.max(0,next.emotions.energy-cost)};
   }
+  const called=d.toolCall;
+  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
+    called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
+    called?.name==="sell_item"?[called.item]:
+    called?.name==="pick_flowers"?[called.patchId]:
+    called&&"plotId" in called?[called.plotId]:
+    called&&"sketchId" in called?[String(called.sketchId)]:
+    called?.name==="start_sketch"?[called.title]:
+    called?.name===TERMINAL_ACTION?[called.slug]:[];
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
   // Queued steps share the persisted contract, not the original model reply.
@@ -565,7 +574,7 @@ export async function tick(env: Env, experiment = false) {
       prior:state.boundedGoal,contract:d.goalContract,tick:next.tickCount,
       receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
-        ?{id:toolEventId,event:committedEvent,position:displayPoint(position)}:undefined});
+        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets}:undefined});
     next.currentGoal=resolved.goal;
     next.boundedGoal=resolved.active;
     boundedUpdate=d.intentionUpdate?.goal===next.currentGoal&&state.currentGoal!==next.currentGoal

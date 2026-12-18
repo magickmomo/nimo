@@ -8,39 +8,47 @@ export const milestones={
 } as const;
 type Milestone=keyof typeof milestones;
 type Tile={x:number;y:number};
-export type GoalContract={outcomes:Milestone[];stopAfter:number;at:Tile|null};
+export type GoalContract={outcomes:Milestone[];stopAfter:number;at:Tile|null;targets?:(string|null)[]};
 export type BoundedGoal={goal:string;contract:GoalContract;evidence:number[];withoutProgress:number};
 export type GoalResolution={goal:string;status:"completed"|"stalled";evidence:number[];tick:number};
-export type GoalReceipt={id:number;event:string;position:Tile};
+export type GoalReceipt={id:number;event:string;position:Tile;targets?:readonly string[]};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 export const boundedGoalSchema=(allowRest=true)=>({anyOf:[{type:"null"},obj({
   outcomes:{type:"array",items:{type:"string",enum:Object.keys(milestones).filter(k=>allowRest||k!=="rest")},minItems:1,maxItems:3},
+  targets:{type:"array",items:{anyOf:[{type:"null"},{type:"string"}]},minItems:1,maxItems:3,description:"One per outcome: exact fruit kind, object/item/sketch ID, draft slug or sketch title; null only if any target is acceptable."},
   stopAfter:{type:"integer",minimum:3,maximum:10},
   at:{anyOf:[{type:"null"},obj({x:{type:"integer"},y:{type:"integer"}})]},
 })]});
 export const boundedGoalField=boundedGoalSchema();
-export const boundedGoalGuidance="For a new or unbounded goal, set doneWhen: ordered outcomes (1–3), stopAfter (turns without progress), and at (optional final tile, one-based; null for a Terminal draft). Keep the goal small and choose outcomes that actually finish it. Travel or note edits alone do not count. Otherwise doneWhen=null. The world closes it on proof or sets it aside on a stall.";
+export const boundedGoalGuidance="For a new or unbounded goal, set doneWhen: ordered outcomes (1–3), matching targets (one per outcome, e.g. amber for pick_fruit; null only when any target fits), stopAfter (turns without progress), at (optional final tile; null for Terminal). If goalLimit.targets is null, supply the missing targets for the existing goal. Travel or note edits do not count. Otherwise doneWhen=null. The world closes on proof or sets aside on stall.";
 
 export function parseContract(value:unknown,allowRest=true):GoalContract|undefined {
   if(!value||typeof value!=="object")return;
-  const {outcomes,stopAfter,at}=value as GoalContract;
+  const {outcomes,stopAfter,at,targets}=value as GoalContract;
   const coord=(n:number)=>Number.isSafeInteger(n)&&n>=1&&n<=128;
   if(!Array.isArray(outcomes)||outcomes.length<1||outcomes.length>3||
     !outcomes.every(k=>typeof k==="string"&&Object.hasOwn(milestones,k)&&(allowRest||k!=="rest"))||
+    (targets!==undefined&&(!Array.isArray(targets)||targets.length!==outcomes.length||
+      !targets.every(t=>t===null||typeof t==="string"&&t.trim().length>0&&t.length<=120)))||
     !Number.isSafeInteger(stopAfter)||stopAfter<3||stopAfter>10||
     (at!==null&&(!at||!coord(at.x)||!coord(at.y))))return;
   // A saved-draft receipt already proves use of the one Terminal. Its
   // interaction takes place adjacent to the object, never on its model tile.
-  return {outcomes:[...outcomes],stopAfter,at:at===null||outcomes.at(-1)==="code_draft"?null:{x:at.x,y:at.y}};
+  return {outcomes:[...outcomes],stopAfter,...(targets?{targets:targets.map(t=>t===null?null:t.trim())}:{}),at:at===null||outcomes.at(-1)==="code_draft"?null:{x:at.x,y:at.y}};
 }
 
 // Both the actor goal and the planner finish line use the same receipt rules.
 export function matchingGoalReceipt(contract:GoalContract,evidence:readonly number[],receipt?:GoalReceipt):number|undefined {
   const i=evidence.length,wanted=contract.outcomes[i];
   const at=i===contract.outcomes.length-1&&wanted!=="code_draft"?contract.at:null;
+  // A legacy fruit contract never proved which fruit was wanted. Await a rebind
+  // or let it stall rather than recording false completion.
+  if(wanted==="pick_fruit"&&!contract.targets)return;
+  const target=contract.targets?.[i];
   if(wanted&&receipt&&Number.isSafeInteger(receipt.id)&&receipt.id>0&&
     !evidence.includes(receipt.id)&&receipt.event===milestones[wanted]&&
+    (target==null||receipt.targets?.includes(target))&&
     (!at||receipt.position.x===at.x&&receipt.position.y===at.y))return receipt.id;
 }
 
@@ -52,12 +60,20 @@ export function applyBoundedGoal(input:{
   const prior=input.prior?.goal===before ? input.prior : null;
   // Same milestones and tile are considered the same goal, even if rephrased
   // or given a different allowance. Don't let paraphrasing reset the counter.
-  const same=(a:GoalContract,b:GoalContract)=>a.outcomes.join(",")===b.outcomes.join(",")&&
+  const sameMilestones=(a:GoalContract,b:GoalContract)=>a.outcomes.join(",")===b.outcomes.join(",")&&
     a.at?.x===b.at?.x&&a.at?.y===b.at?.y;
+  const same=(a:GoalContract,b:GoalContract)=>sameMilestones(a,b)&&
+    a.outcomes.every((_,i)=>(a.targets?.[i]??null)===(b.targets?.[i]??null));
   let started=false;
   let goal=before, active:BoundedGoal|null=prior??null;
   if(abandon)return {goal:null,active:null};
-  if(proposed&&contract&&(!prior || (proposed!==before&&!same(prior.contract,contract)))){
+  if(prior&&proposed===before&&contract&&!prior.contract.targets&&contract.targets&&sameMilestones(prior.contract,contract)){
+    // Preserve the old deadline; do not carry forward receipts whose new target
+    // was not checked when they were recorded.
+    const firstUnverified=contract.targets.findIndex((target,i)=>target!==null&&i<prior.evidence.length);
+    active={...prior,contract:{...prior.contract,targets:contract.targets},
+      evidence:firstUnverified<0?prior.evidence:prior.evidence.slice(0,firstUnverified)};
+  } else if(proposed&&contract&&(!prior || (proposed!==before&&!same(prior.contract,contract)))){
     started=true;goal=proposed;active={goal,contract,evidence:[],withoutProgress:0};
   }
   if(!active)return {goal,active};

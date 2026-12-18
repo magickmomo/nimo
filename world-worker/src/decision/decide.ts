@@ -277,7 +277,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       ...(energyEnabled(env)?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5,
         ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{})}:{})}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
-      at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
+      targets:bound.contract.targets?.slice(bound.evidence.length)??null,at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
