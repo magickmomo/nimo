@@ -269,3 +269,85 @@ test("compact flower IDs support verified travel and picking without exposing co
   assert.equal(sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id=?").get(id).blooms,2);
   assert.equal(calls,2);
 });
+
+
+const oldArtFixtures=`INSERT INTO nimo_sketchbook(id,owned_at,purchase_key) VALUES(1,'2026-12-12','fixture');
+  INSERT INTO nimo_sketches(title,intention,status,stroke_count) VALUES
+  ('Quiet intervals','Study space','finished',1),('Warm canopy','Study foliage','finished',1),
+  ('Blue shape','Study tone','finished',1),('River study','Study motion','finished',1),
+  ('Soft shadows','Study light','finished',1);`;
+
+test("conditional artwork history hides prior titles but preserves the full capability catalogue",async t=>{
+  for(const richer of [false,true]){
+    const requests=[];
+    for(const flag of ["false","true"]){
+      const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",
+        BOUNDED_GOALS:"true",CONDITIONAL_ART_HISTORY:flag});
+      sqlite.exec(oldArtFixtures);
+      if(richer)sqlite.exec("UPDATE world_position SET x=7,y=4; UPDATE vending_state SET inspected_at=CURRENT_TIMESTAMP; INSERT INTO world_food_inventory(fruit) VALUES('amber'),('blue')");
+      t.mock.method(globalThis,"fetch",async(_url,req)=>{
+        requests.push(JSON.parse(req.body));
+        return reply({now:remember.now,next:[],doneWhen:null});
+      });
+      assert.equal((await tick(env,true)).status,"ok");
+      t.mock.restoreAll();
+    }
+    const [a,b]=requests.map(p=>JSON.parse(p.input[2].content));
+    assert.equal(a.sketchbook.recent.length,5);
+    assert.deepEqual(b.sketchbook,{owned:true,active:null});
+    assert.deepEqual(requests[0].tools,requests[1].tools);
+    assert.deepEqual(requests[0].input.slice(0,2),requests[1].input.slice(0,2));
+    assert.deepEqual(a.availability,b.availability);
+    assert.ok(b.availability.availableHere.includes("start_sketch"));
+    assert.ok(b.availability.availableHere.includes("search_memory"));
+    const size=p=>Buffer.byteLength(JSON.stringify(p));
+    assert.ok(size(requests[1])<size(requests[0]));
+    console.log("Conditional art history request bytes (baseline/candidate; fuller="+richer+")",requests.map(size));
+  }
+});
+
+test("recent art returns after a voluntarily started sketch and disappears after the page closes",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",
+    BOUNDED_GOALS:"true",CONDITIONAL_ART_HISTORY:"true"});
+  sqlite.exec(oldArtFixtures);
+  let call=0,id;
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body),x=JSON.parse(p.input[2].content);
+    call++;
+    if(call===1){
+      assert.equal(x.sketchbook.recent,undefined);
+      assert.ok(x.availability.availableHere.includes("start_sketch"));
+      return reply({now:{choice:{action:"start_sketch",title:"New drawing",intention:"Study rain",paper:null},
+        goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+    }
+    if(call===2){
+      id=x.sketchbook.active.id;
+      assert.equal(x.sketchbook.active.title,"New drawing");
+      assert.ok(x.sketchbook.recent.some(d=>d.title==="Quiet intervals"||d.title==="Warm canopy"));
+      return reply({now:{choice:{action:"finish_sketch",sketchId:id,status:"abandoned"},
+        goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+    }
+    assert.deepEqual(x.sketchbook,{owned:true,active:null});
+    return reply({now:remember.now,next:[],doneWhen:null});
+  });
+  for(let i=0;i<3;i++)assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(call,3);
+  assert.equal(sqlite.prepare("SELECT status FROM nimo_sketches WHERE id=?").get(id).status,"abandoned");
+});
+
+test("a self-chosen bounded drawing goal can recall the recent catalogue before opening a sketch",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",
+    BOUNDED_GOALS:"true",CONDITIONAL_ART_HISTORY:"true"});
+  sqlite.exec(oldArtFixtures);
+  const goal="Draw a study of rain";
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?,'$.boundedGoal',json(?))").run(goal,
+    JSON.stringify({goal,contract:{outcomes:["start_sketch","finish_sketch"],targets:[null,null],stopAfter:5,at:null},evidence:[],withoutProgress:0}));
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const x=JSON.parse(JSON.parse(req.body).input[2].content);
+    assert.equal(x.currentIntention,goal);
+    assert.equal(x.sketchbook.active,null);
+    assert.equal(x.sketchbook.recent.length,5);
+    return reply({now:remember.now,next:[],doneWhen:null});
+  });
+  assert.equal((await tick(env,true)).status,"ok");
+});
