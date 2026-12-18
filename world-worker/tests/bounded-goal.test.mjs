@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
-const {applyBoundedGoal}=await importTypeScript(new URL("../src/decision/bounded-goal.ts",import.meta.url));
+const {applyBoundedGoal,parseContract,boundedGoalSchema}=await importTypeScript(new URL("../src/decision/bounded-goal.ts",import.meta.url));
 const {WORLD_OBJECTS}=await importTypeScript(new URL("../../shared/world-model/world-map.ts",import.meta.url));
 const {tick}=await loadWorldWorker();
 
@@ -118,3 +118,67 @@ for(const confirmed of [true,false])test("real tick: only a confirmed Terminal s
   assert.equal(state().lastBoundedGoal?.status,confirmed?"completed":undefined);
 });
 
+
+test("fruit goal only accepts the committed matching fruit, including queued turns",()=>{
+  const before="Collect amber fruit",contract={outcomes:["pick_fruit"],targets:["amber"],stopAfter:3,at:null};
+  const run=(prior,targets,id)=>applyBoundedGoal({before,proposed:before,abandon:false,contract,prior,tick:id,
+    receipt:{event:"PICK_OK",id,position:{x:1,y:1},targets}});
+  const wrong=run(null,["red","tree_003"],1);
+  assert.equal(wrong.goal,before);assert.deepEqual(wrong.active.evidence,[]);
+  const missing=run(wrong.active,[],2);assert.equal(missing.active.withoutProgress,1);
+  const right=run(missing.active,["amber","tree_004"],3);
+  assert.equal(right.resolution.status,"completed");assert.deepEqual(right.resolution.evidence,[3]);
+});
+test("targets attach to individual milestones, not just the final one",()=>{
+  const before="Water one plot and hang a specific sketch",contract={outcomes:["water_plot","hang_art"],targets:["plot_001","5"],stopAfter:3,at:null};
+  const run=(prior,event,targets,id)=>applyBoundedGoal({before,proposed:before,abandon:false,contract,prior,tick:id,
+    receipt:{event,id,position:{x:1,y:1},targets}});
+  const wrong=run(null,"WATER_PLOT_OK",["plot_002"],1);
+  assert.deepEqual(wrong.active.evidence,[]);
+  const watered=run(wrong.active,"WATER_PLOT_OK",["plot_001"],2);
+  assert.deepEqual(watered.active.evidence,[2]);
+  const wrongArt=run(watered.active,"GALLERY_ARTWORK_HUNG",["6"],3);
+  assert.deepEqual(wrongArt.active.evidence,[2]);
+  assert.deepEqual(run(wrongArt.active,"GALLERY_ARTWORK_HUNG",["5"],4).resolution.evidence,[2,4]);
+});
+test("legacy fruit contracts cannot falsely close; rebind retains the deadline",()=>{
+  const before="Collect amber fruit",contract={outcomes:["pick_fruit"],stopAfter:3,at:null};
+  const prior={goal:before,contract,evidence:[],withoutProgress:1};
+  const wrong=applyBoundedGoal({before,proposed:before,abandon:false,prior,tick:1,
+    receipt:{event:"PICK_OK",id:1,position:{x:1,y:1},targets:["red"]}});
+  assert.equal(wrong.active.withoutProgress,2);
+  const rebound=applyBoundedGoal({before,proposed:before,abandon:false,prior:wrong.active,tick:2,
+    contract:{...contract,targets:["amber"],stopAfter:10}});
+  assert.equal(rebound.resolution.status,"stalled");
+});
+test("target schema and parser validate count; explicit null permits generic collecting",()=>{
+  const base={outcomes:["pick_fruit"],stopAfter:4,at:null};
+  assert.ok(boundedGoalSchema().anyOf[1].required.includes("targets"));
+  assert.equal(parseContract({...base,targets:[]}),undefined);
+  assert.equal(parseContract({...base,targets:[""]}),undefined);
+  assert.equal(parseContract({...base,targets:["amber","red"]}),undefined);
+  const contract=parseContract({...base,targets:[null]});
+  const result=applyBoundedGoal({before:null,proposed:"Pick any fruit",abandon:false,contract,tick:1,
+    receipt:{event:"PICK_OK",id:1,position:{x:1,y:1},targets:["red"]}});
+  assert.equal(result.resolution.status,"completed");
+});
+test("real tick: wrong fruit does not finish amber collection",async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const tree=WORLD_OBJECTS.find(o=>o.id==="tree_003");
+  const amber=WORLD_OBJECTS.find(o=>o.id==="tree_004");
+  sqlite.exec("UPDATE world_food_trees SET last_seen_stock=stock,seen_fruit=fruit WHERE id IN (\'tree_003\',\'tree_004\')");
+  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(tree.x,tree.y+1);
+  const goal="Collect amber fruit";
+  let calls=0;
+  mock(()=>++calls===1?set(goal,{outcomes:["pick_fruit"],targets:["amber"],stopAfter:4,at:null}):
+    {now:{action:"pick_fruit",treeId:calls===2?tree.id:amber.id,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+  await run();await run();
+  assert.ok(sqlite.prepare("SELECT id FROM events WHERE action='PICK_OK' AND content LIKE '%red%'").get());
+  assert.equal(state().currentGoal,goal);
+  assert.deepEqual(state().boundedGoal.evidence,[]);
+  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(amber.x,amber.y+1);
+  await run();
+  const picked=sqlite.prepare("SELECT id FROM events WHERE action=\'PICK_OK\' AND content LIKE \'%amber%\'").get();
+  assert.ok(picked);assert.equal(state().currentGoal,null);
+  assert.deepEqual(state().lastBoundedGoal.evidence,[picked.id]);
+});
