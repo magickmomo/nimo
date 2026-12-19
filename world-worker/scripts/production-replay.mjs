@@ -61,11 +61,11 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,sharedAllowance,testConfig,resumeAwake=false,resumeCopy=false}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,sharedAllowance,testConfig,resumeAwake=false,resumeCopy=false,stockFlip}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread","interest-opening-hidden","stock-control","stock-evidence"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread","interest-opening-hidden","stock-control","stock-evidence","stock-freshness"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
@@ -78,7 +78,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
-  const stockFixture=arm==="stock-control"||arm==="stock-evidence";
+  const stockFixture=["stock-control","stock-evidence","stock-freshness"].includes(arm);
+  if(arm==="stock-freshness")vars.EXPERIMENT_STOCK_FRESHNESS="true";
+  if(stockFlip&&(!stockFixture||!["tree_001","tree_004"].includes(stockFlip.stocked)||!Number.isSafeInteger(stockFlip.afterSeconds)||stockFlip.afterSeconds<1))throw Error("Invalid stock fixture flip");
   if(stockFixture)Object.assign(vars,{CREATED_TOOLS_DRY_RUN:"false",CREATED_TOOLS_ENABLED:"true"});
   if(arm==="stock-evidence")vars.EXPERIMENT_STOCK_TRANSFER="true";
   const {tick,resumeJourney}=await loadWorldWorker();
@@ -103,7 +105,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   };
   const stockReceipts=[];
   let eventCursor=stockFixture?db.prepare("SELECT COALESCE(MAX(id),0) AS n FROM events").get().n:0;
-  let checks=0,travelStarted=false;
+  let checks=0,travelStarted=false,stockFlipped=false;
   busy=true;
   try{
     globalThis.Date=class extends RealDate{
@@ -184,10 +186,17 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       // Drain the final decision's queued actions without buying another turn.
       if(requests.length>=decisions&&!before.actionSequence)break;
       request=step=outcome=reservation=charge=null;
+      if(stockFlip&&!stockFlipped&&ms-start>=stockFlip.afterSeconds*1000){
+        db.prepare("UPDATE world_food_trees SET stock=CASE WHEN id=? THEN 2 ELSE 0 END WHERE id IN ('tree_001','tree_004')")
+          .run(stockFlip.stocked);
+        stockFlipped=true;
+      }
       const result=await tick(env);
       if(stockFixture){
         for(const row of db.prepare("SELECT id,action,content FROM events WHERE id>? ORDER BY id").all(eventCursor)){
           eventCursor=row.id;
+          if(row.action==="CREATED_TOOL_OK"&&row.content.startsWith("Reused stock observation"))
+            stockReceipts.push({kind:"reused"});
           if(row.action==="CREATED_TOOL_OK"&&row.content.includes('"trees":')){
             checks++;
             stockReceipts.push({kind:"checked",beforeTravel:!travelStarted});

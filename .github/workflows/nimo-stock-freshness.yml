@@ -1,0 +1,22 @@
+name: Nimo stock freshness fixture (offline)
+on:
+  push:
+    branches: ['experiment/stock-freshness-offline-20261219']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: node --test world-worker/tests/stock-knowledge.test.mjs
+      - run: node world-worker/scripts/stock-transfer-fixture.mjs
+      - run: node world-worker/scripts/stock-freshness-fixture.mjs

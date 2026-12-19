@@ -18,6 +18,7 @@ export type ActionMenu = {
   websiteResult?:Record<string,unknown>;
   createdTools?: readonly import('./created-tools').UtilitySummary[];
   utilityDryRun?: boolean;
+  stockKnowledge?: ReturnType<typeof import("./stock-knowledge").stockKnowledge>;
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];

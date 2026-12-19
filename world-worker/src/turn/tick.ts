@@ -1,3 +1,4 @@
+import {captureStockReading,contradictStockReading,stockKnowledge,STOCK_READER_ID} from "../stock-knowledge";
 import {listUtilities,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
@@ -313,6 +314,8 @@ export async function tick(env: Env, experiment = false) {
     if(atTerminal)menu.tools.push("manage_tool");
     if(menu.createdTools.some(t=>t.registered))menu.tools.push("run_tool");
   }
+  if(env.EXPERIMENT_STOCK_FRESHNESS==="true"&&!pendingMessage&&menu.createdTools?.some(t=>t.id===STOCK_READER_ID&&t.registered))
+    menu.stockKnowledge=stockKnowledge(state.stockReading,now);
   const allowTravel=pilot&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
     env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
@@ -577,6 +580,20 @@ export async function tick(env: Env, experiment = false) {
       d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
+  if(env.EXPERIMENT_STOCK_FRESHNESS==="true"&&!toolFailed){
+    const call=d.toolCall;
+    if(call?.name==="run_tool"&&call.toolId===STOCK_READER_ID){
+      const fresh=captureStockReading(toolOutcome,new Date());
+      if(fresh)next.stockReading=fresh;
+    }else if(pickedFruit){
+      next.stockReading=contradictStockReading(next.stockReading,pickedFruit.treeId);
+    }else if(verifiedExperience?.type==="inspection"&&next.stockReading?.trees.some(t=>t.id===verifiedExperience.subject)){
+      const observed=await env.DB.prepare("SELECT last_seen_stock FROM world_food_trees WHERE id=?")
+        .bind(verifiedExperience.subject).first<{last_seen_stock:number|null}>();
+      if(typeof observed?.last_seen_stock==="number")
+        next.stockReading=contradictStockReading(next.stockReading,verifiedExperience.subject,observed.last_seen_stock);
+    }
+  }
   delete next.lastRestRecap;
   if(enteredRest)next.restPause=startRest(new Date(),menu.restAtNook);
   else delete next.restPause;

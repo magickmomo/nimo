@@ -1,3 +1,4 @@
+import {STOCK_READER_ID} from "../stock-knowledge";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
@@ -98,7 +99,10 @@ export async function executeAction(env: Env, {
           if(env.CREATED_TOOLS_ENABLED!=="true"||!env.UTILITY_LOADER||!utilitySnapshot||!menu.tools.includes(call.name)||
             (call.name==="manage_tool"&&!isByUtilityTerminal(position))||
             (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
-          toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
+          const known=menu.stockKnowledge;
+          toolOutcome=env.EXPERIMENT_STOCK_FRESHNESS==="true"&&call.name==="run_tool"&&call.toolId===STOCK_READER_ID&&known?.status==="recent"
+            ? "Reused stock observation from "+known.observedAt+"; no new reading."
+            : await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
           await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
         }
       } else if(call.name===WEBSITE_ACTION){
