@@ -1,0 +1,26 @@
+name: Nimo stock-transfer Luna comparison
+on:
+  push:
+    branches: ['experiment/stock-transfer-paid-20261219']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1 && github.event.before == 'baf8ba1b6d6b53519397dc726c49654e17fe50cb'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: node world-worker/scripts/stock-transfer-fixture.mjs
+      - name: Run six calls per arm in both layouts under the shared 5p cap
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/stock-transfer-model.mjs
