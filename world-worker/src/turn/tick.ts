@@ -629,6 +629,11 @@ export async function tick(env: Env, experiment = false) {
         evidenceEventIds:resolved.resolution.evidence};
     }
   }
+  if(env.EXPERIMENT_GOAL_ORIGIN==="true"){
+    if(next.currentGoal!==state.currentGoal||!next.currentGoal)delete next.goalOrigin;
+    if(d.goalOrigin&&next.currentGoal&&next.currentGoal!==state.currentGoal&&next.boundedGoal?.goal===next.currentGoal)
+      next.goalOrigin={...d.goalOrigin,goal:next.currentGoal};
+  }
   if(experimentalGoalReview&&(d.goalReview||(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview?.completionReceipt)){
     const prior=(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;
     const completionReceipt=state.currentGoal===next.currentGoal?completionReceiptAfter(prior?.completionReceipt,

@@ -61,16 +61,18 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,sharedAllowance,testConfig,resumeAwake=false,resumeCopy=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
-  const budget=paid?allowance(paidCapPence):null;
+  const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
+  const initialSpend=budget?.total??0;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
+  if(arm==="evidence-goals")vars.EXPERIMENT_GOAL_ORIGIN="true";
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
@@ -170,7 +172,13 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         const kind=event?db.prepare("SELECT action FROM events WHERE id=?").get(event)?.action:null;
         steps.push({seconds:(ms-start)/1000,action:step.action,queued:step.queued,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
-          change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
+          change:transition(before,after),
+          newGoal:!!after.currentGoal&&after.currentGoal!==before.currentGoal,
+          groundedGoal:!!after.goalOrigin&&after.currentGoal!==before.currentGoal,
+          goalResult:after.lastBoundedGoal?.tick!==before.lastBoundedGoal?.tick?after.lastBoundedGoal?.status:null,
+          receipt:outcome&&!outcome.failed&&outcome.eventId!==null
+            ?db.prepare("SELECT action FROM events WHERE id=?").get(outcome.eventId)?.action??null:null,
+          event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
@@ -181,11 +189,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const finished=!stop&&requests.length===decisions;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
-      initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
+      initialLastTick:initial.lastTick,initialTickCount:initial.tickCount,initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
+      finalFullness:Math.round((1-state().emotions.hunger)*100),
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,microGBP:budget?.total??null,
-      microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
+      ...stats,microGBP:budget?budget.total-initialSpend:null,
+      microGBPPerOutput:paid&&stats.outputs&&finished?(budget.total-initialSpend)/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
     db.close();busy=false;

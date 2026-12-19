@@ -6,7 +6,9 @@ import { updateEmotions, type WorldState as BaseWorldState } from "../../../shar
 import type { SaleQuote } from "../garden";
 import type { IntentionProgress } from "../intention-progress";
 
-export type WorldState = BaseWorldState & {restPause?:RestPause;lastRestRecap?:RestRecap;boundedGoal?:BoundedGoal|null;lastBoundedGoal?:GoalResolution;retryOfferedActions?:true;flowerPickBagBlocked?:true;intentionProgress?:IntentionProgress;lastSocialDraftDay?:string;lastTerminalDraftDay?:string;lastTerminalAttemptDay?:string;lastSocialInvitationDay?:string;saleQuote?:SaleQuote;actionSequence?:ActionSequence;lastActionPlan?:{at:string;steps:DecisionTool[]};actionQueueStats?:{queuedCompleted:number;threeCompleted:number;lastAction:string;at:string}};
+import type {GoalOrigin} from "../decision/goal-origin";
+
+export type WorldState = BaseWorldState & {restPause?:RestPause;lastRestRecap?:RestRecap;boundedGoal?:BoundedGoal|null;lastBoundedGoal?:GoalResolution;goalOrigin?:GoalOrigin & {goal:string};retryOfferedActions?:true;flowerPickBagBlocked?:true;intentionProgress?:IntentionProgress;lastSocialDraftDay?:string;lastTerminalDraftDay?:string;lastTerminalAttemptDay?:string;lastSocialInvitationDay?:string;saleQuote?:SaleQuote;actionSequence?:ActionSequence;lastActionPlan?:{at:string;steps:DecisionTool[]};actionQueueStats?:{queuedCompleted:number;threeCompleted:number;lastAction:string;at:string}};
 type WorldRow = { id: number; state: string; next_tick: string };
 
 export async function getWorld(db: D1Database): Promise<{ state: WorldState; next_tick: string }> {

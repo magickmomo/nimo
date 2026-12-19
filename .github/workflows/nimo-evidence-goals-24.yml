@@ -1,0 +1,53 @@
+name: Nimo end-of-day evidence-led goals
+on:
+  push:
+    branches: ['experiment/evidence-goals-offline-20261219', 'experiment/evidence-goals-paid-20261219']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-evidence-goals-24
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Verify the implementation
+        run: |
+          npm run typecheck --prefix world-worker
+          node --test world-worker/tests/bounded-goal.test.mjs
+      - name: Capture the exact end-of-day world (read only)
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" > "$RUNNER_TEMP/export.log" 2>&1 || { echo "Read-only export failed."; exit 1; }
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Verify identical snapshots with 24 scripted decisions in each arm
+        run: node world-worker/scripts/live-evidence-goals-24.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/captured-at")" --offline | tee "$RUNNER_TEMP/evidence-goals-offline.json"
+      - name: Run 24 model decisions per arm under the shared 10p ceiling
+        if: github.ref_name == 'experiment/evidence-goals-paid-20261219' && github.event.before == '71ef17ceccb52d02e83b1be86a5d89f7375cc0a8'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/live-evidence-goals-24.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/captured-at")" --paid | tee "$RUNNER_TEMP/evidence-goals-paid.json"
+      - name: Remove private snapshot
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-goals-summary
+          path: ${{ runner.temp }}/evidence-goals-*.json
+          retention-days: 7

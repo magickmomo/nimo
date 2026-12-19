@@ -379,3 +379,48 @@ test("real tick: Terminal dry-run offers save then test, and logs intent without
   assert.equal(sqlite.prepare("SELECT count(*) n FROM created_tool_daily").get().n,0);
   assert.equal(sqlite.prepare("SELECT tested+registered approvals FROM created_tools").get().approvals,0);
 });
+
+test("evidence-led goal choice cites an observed outcome, persists the reason and keeps executing",async t=>{
+  const {env,sqlite,state,mock,run}=fixture(t);
+  env.EXPERIMENT_GOAL_ORIGIN="true";
+  const patch="wildflowers_10_10";
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.exec("UPDATE world_position SET x=9,y=9");
+  const {lastInsertRowid}=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool','SKETCH_FINISHED','Finished drawing #42')").run();
+  const goal="Pick a flower to compare against the finished sketch";
+  const why="See what I missed in the drawing.";
+  const ref={eventId:Number(lastInsertRowid),why};
+  let count=0;
+  mock(p=>{
+    const context=JSON.parse(p.input.split("\n\n")[1]);
+    assert.ok(p.tools[0].parameters.required.includes("goalOrigin"));
+    switch(++count){
+      case 1:
+        assert.deepEqual(context.goalOpportunities,[{eventId:ref.eventId,observation:"Finished drawing #42."}]);
+        return {...set(goal,{outcomes:["pick_flowers"],targets:[patch],stopAfter:4,at:null}),goalOrigin:ref};
+      case 2:
+        assert.equal(context.goalOpportunities,undefined);
+        assert.deepEqual(context.currentGoalOrigin,ref);
+        return {now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"keep"},next:[],doneWhen:null,goalOrigin:null};
+      default:
+        assert.equal(context.currentGoalOrigin,undefined);
+        assert.equal(context.goalOpportunities,undefined,"critical hunger gets no new goal-choice prompt");
+        return {now:{action:"remember",text:"Look for food",intentDisposition:"keep"},next:[],doneWhen:null,goalOrigin:null};
+    }
+  });
+  await run();
+  assert.deepEqual(state().goalOrigin,{...ref,goal});
+  await run();
+  assert.equal(state().goalOrigin,undefined);
+  assert.equal(state().lastBoundedGoal.status,"completed");
+  sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',1)");
+  await run();
+});
+
+test("goal origin accepts only observed IDs and a short reason",async ()=>{
+  const {validateGoalOrigin}=await importTypeScript(new URL("../src/decision/goal-origin.ts",import.meta.url));
+  assert.equal(validateGoalOrigin({eventId:2,why:"Invented"},[{eventId:1}]),undefined);
+  assert.equal(validateGoalOrigin({eventId:1,why:" "},[{eventId:1}]),undefined);
+  assert.equal(validateGoalOrigin({eventId:1,why:"x".repeat(181)},[{eventId:1}]),undefined);
+  assert.deepEqual(validateGoalOrigin({eventId:1,why:" Compare shapes. "},[{eventId:1}]),{eventId:1,why:"Compare shapes."});
+});
