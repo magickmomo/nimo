@@ -54,7 +54,7 @@ export function matchingGoalReceipt(contract:GoalContract,evidence:readonly numb
 
 export function applyBoundedGoal(input:{
   before:string|null; proposed:string|null; abandon:boolean; contract?:GoalContract;
-  prior?:BoundedGoal|null; receipt?:GoalReceipt; tick:number;
+  prior?:BoundedGoal|null; receipt?:GoalReceipt; tick:number; pauseStallClock?:boolean;
 }) {
   const {before,proposed,abandon,contract,receipt,tick}=input;
   const prior=input.prior?.goal===before ? input.prior : null;
@@ -92,6 +92,8 @@ export function applyBoundedGoal(input:{
           isSketch(outcomes[j])&&target===sketch.title?String(sketch.id):target)}
       : active.contract;
     active={...active,contract,evidence:[...active.evidence,matched],withoutProgress:0};
+  }else if(input.pauseStallClock){
+    return {goal,active};
   }else active={...active,withoutProgress:active.withoutProgress+(started?0:1)};
   const status=active.evidence.length===active.contract.outcomes.length?"completed"
     : active.withoutProgress>=active.contract.stopAfter?"stalled":null;

@@ -230,6 +230,47 @@ test("real tick: a pick can complete an old flower goal when it supplies the mis
   assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
 });
 
+for(const queued of [false,true])test("real tick: critical hunger preserves the stall clock but credits a committed flower pick ("+queued+")",async t=>{
+  const {sqlite,state,mock,run}=fixture(t);
+  const goal="Gather wildflowers to make a small arrangement.",patch="wildflowers_10_10";
+  const contract={outcomes:["pick_flowers"],targets:[null],stopAfter:5,at:null};
+  sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
+  sqlite.exec("UPDATE world_position SET x=9,y=9");
+  for(let i=0;i<8;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',1,'$.currentGoal',?,'$.boundedGoal',json(?))")
+    .run(goal,JSON.stringify({goal,contract,evidence:[],withoutProgress:2}));
+  t.mock.method(Math,"random",()=>0.5);
+  const pick={action:"pick_flowers",patchId:patch};
+  let calls=0;
+  mock(p=>{
+    const context=JSON.parse(p.input.split("\n\n")[1]);
+    assert.equal(context.needsPercent.fullness,0);
+    if(++calls===1)return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    if(calls===2)return {now:{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"},
+      next:queued?[{action:"pick_flowers",target:patch,seed:null}]:[],doneWhen:null};
+    if(calls===3&&!queued)return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    assert.equal(context.goalLimit,null,"the next decision no longer sees the completed flower contract");
+    assert.equal(context.currentIntention,null);
+    return {now:{action:"remember",text:"Ready to choose a new activity.",intentDisposition:"keep"},next:[],doneWhen:null};
+  });
+  await run();
+  assert.ok(sqlite.prepare("SELECT id FROM events WHERE action='WRITE_ERROR'").get());
+  assert.deepEqual(state().boundedGoal.evidence,[]);
+  assert.equal(state().boundedGoal.withoutProgress,2);
+  await run();
+  assert.equal(state().boundedGoal.withoutProgress,2);
+  assert.equal(Boolean(state().actionSequence),queued);
+  await run();
+  assert.equal(calls,queued?2:3);
+  const receipt=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED'").get();
+  assert.ok(receipt,"a flower actually entered the bag");
+  assert.equal(state().currentGoal,null);
+  assert.equal(state().boundedGoal,null);
+  assert.equal(state().lastBoundedGoal.status,"completed");
+  assert.deepEqual(state().lastBoundedGoal.evidence,[receipt.id]);
+  await run();
+});
+
 const drawingMarks=[{points:[[10,10],[30,30]],color:"#aa88cc",width:2,media:"pencil",shape:"line"}];
 const drawingTitle="Three Petals in the Pause";
 for(const scenario of [
