@@ -1,0 +1,27 @@
+name: Nimo stock-freshness Luna comparison
+on:
+  push:
+    branches: ['experiment/stock-freshness-paid-20261219']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1 && github.event.before == 'bc58528149ff375f8ac7f4b274886d7901221078'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: node --test world-worker/tests/stock-knowledge.test.mjs
+      - run: node world-worker/scripts/stock-freshness-fixture.mjs
+      - name: Run the approved 24 Luna calls within 5p
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/stock-freshness-model.mjs

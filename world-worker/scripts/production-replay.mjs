@@ -144,7 +144,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0,
-        interestOpeningOffered:Boolean(context.interestChoice?.opening),stockLessonShown:Boolean(context.stockTransferEvidence)};
+        interestOpeningOffered:Boolean(context.interestChoice?.opening),stockLessonShown:Boolean(context.stockTransferEvidence),stockKnowledgeStatus:context.stockKnowledge?.status??null};
       requests.push(request);
       if(paid){
         const response=await send(url,{...init,redirect:"error",headers:{...init.headers,
