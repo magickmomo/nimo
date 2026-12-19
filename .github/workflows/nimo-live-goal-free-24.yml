@@ -1,0 +1,49 @@
+name: Nimo live snapshot goal comparison (24 each)
+on:
+  push:
+    branches: ['experiment/live-goal-free-24-20261219']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-live-goal-free-24-20261219
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Capture one read-only copy
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1 || { echo "Read-only D1 export failed."; exit 1; }
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+          echo "Read-only snapshot captured at $(cat "$RUNNER_TEMP/captured-at")."
+      - name: Verify both arms without model calls
+        run: node world-worker/scripts/live-goal-free-24.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/captured-at")" --offline > "$RUNNER_TEMP/live-goals-offline.json"
+      - name: Run both arms with a shared 8p limit
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/live-goal-free-24.mjs "$RUNNER_TEMP/world.sql" "$(cat "$RUNNER_TEMP/captured-at")" | tee "$RUNNER_TEMP/live-goals-summary.json"
+      - name: Remove private snapshot
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/live-goals-offline.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-goal-comparison-summary
+          path: ${{ runner.temp }}/live-goals-summary.json
+          retention-days: 7
