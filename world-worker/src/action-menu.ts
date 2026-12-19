@@ -17,6 +17,7 @@ export type ActionMenu = {
   websitePublishing?:boolean;
   websiteResult?:Record<string,unknown>;
   createdTools?: readonly import('./created-tools').UtilitySummary[];
+  utilityDryRun?: boolean;
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];
@@ -157,10 +158,10 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
     if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("manage_tool")))variants.push(obj({
-      name:{type:"string",enum:["manage_tool"]},operation:{type:"string",enum:["save","test","register","unregister"]},
+      name:{type:"string",enum:["manage_tool"]},operation:{type:"string",enum:menu.utilityDryRun?(menu.createdTools.length?["save","test"]:["save"]):["save","test","register","unregister"]},
       toolId:string(32),description:nullableString(120),source:nullableString(4000),
     }));
-    if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("run_tool")))variants.push(obj({
+    if(!menu.utilityDryRun&&menu.createdTools!==undefined&&(catalogue||menu.tools.includes("run_tool")))variants.push(obj({
       name:{type:"string",enum:["run_tool"]},toolId:string(32),
     }));
     if(menu.websiteProjects&&(catalogue||menu.tools.includes(WEBSITE_ACTION)))variants.push(obj({

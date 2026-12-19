@@ -100,15 +100,26 @@ async function reserveRun(db:D1Database,now:Date){
     .bind(now.toISOString().slice(0,10)).run();
   if(!result.meta.changes)throw Error("Daily utility execution limit reached");
 }
-export async function operateUtility(db:D1Database,loader:UtilityLoader,call:ManageTool|RunTool,snapshot:WorldApiSnapshot,now:Date){
-  const checked=validateCreatedTool(call);
-  const id=checked.toolId;
-  if(checked.name==="manage_tool"&&checked.operation==="save"){
+async function saveUtility(db:D1Database,checked:ManageTool){
+    const id=checked.toolId;
     const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0")
       .bind(id,checked.description,checked.source,id).run();
     if(!result.meta.changes)throw Error("Utility limit reached");
-    return "Saved utility draft "+id+". Test this revision before registering.";
-  }
+    return "Saved utility draft "+id+".";
+}
+export async function requestUtilityTest(db:D1Database,call:ManageTool|RunTool){
+  const checked=validateCreatedTool(call);
+  if(checked.name!=="manage_tool"||(checked.operation!=="save"&&checked.operation!=="test"))throw Error("Utility execution unavailable");
+  if(checked.operation==="save")return {event:"CREATED_TOOL_OK",message:await saveUtility(db,checked)};
+  // Deliberately never read source, reserve an execution, or change test/registration state.
+  const draft=await db.prepare("SELECT revision FROM created_tools WHERE id=?").bind(checked.toolId).first<{revision:number}>();
+  if(!draft)throw Error("Utility not found");
+  return {event:"CREATED_TOOL_TEST_REQUESTED",message:`Test requested for ${checked.toolId} (revision ${draft.revision}). Code execution is disabled; nothing ran or passed.`};
+}
+export async function operateUtility(db:D1Database,loader:UtilityLoader,call:ManageTool|RunTool,snapshot:WorldApiSnapshot,now:Date){
+  const checked=validateCreatedTool(call);
+  const id=checked.toolId;
+  if(checked.name==="manage_tool"&&checked.operation==="save")return await saveUtility(db,checked)+" Test this revision before registering.";
   const row=await db.prepare("SELECT id,description,source,revision,tested,registered FROM created_tools WHERE id=?").bind(id).first<UtilityRow>();
   if(!row)throw Error("Utility not found");
   if(checked.name==="manage_tool"){
