@@ -282,6 +282,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:"Needs two free bag slots."}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,registered:!!t.registered,tested:!!t.tested})),
       ...(menu.tools.includes("manage_tool")?{utilityApi:WORLD_API_GUIDE}:{}),

@@ -39,6 +39,7 @@ export type ActionMenu = {
   galleryChoices?:readonly {id:number;title:string}[];
   inspectArtworkIds: number[];
   flowerPatchIds: string[];
+  flowerPickBagBlocked?: true;
   flowerPlantDirections: Direction[];
   heldFlowerKinds: ("wildflower"|"flower_seed")[];
   restAtNook:boolean;

@@ -78,6 +78,62 @@ test("standing on a visible wildflower patch permits picking without bypassing t
  assert.equal(blooms(),3);
 });
 
+test("flower capacity failure survives other actions and patches until two slots open",async t=>{
+ const {DB,sqlite}=isolatedWorld();
+ t.after(()=>sqlite.close());
+ sqlite.exec(`
+   UPDATE world_position SET x=13,y=11;
+   UPDATE world_settings SET hunger_rate=0;
+   INSERT INTO garden_inventory(kind) VALUES('watering_can');
+   INSERT INTO world_food_inventory(fruit) VALUES('amber');
+   ${flowers(7)}
+   INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_test',0,0,3,0);
+ `);
+ t.mock.method(Math,"random",()=>0.5);
+ const actions=[
+  ["pick_flowers",{patchId:"wildflowers_001"}],
+  ["discard_wildflower",{kind:"wildflower"}],
+  ["discard_wildflower",{kind:"wildflower"}],
+  ["pick_flowers",{patchId:"wildflowers_test"}],
+  ["pick_flowers",{patchId:"wildflowers_test"}],
+ ];
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async (_url,init)=>{
+  const [name,args]=actions[requests.length];
+  requests.push(JSON.parse(init.body));
+  return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({...args,goal:null,intentDisposition:"keep"})}]});
+ });
+ const run=()=>tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
+ const tool=(i,name)=>requests[i].tools.find(t=>t.name===name);
+ const ctx=i=>JSON.parse(requests[i].input.split("\n\n")[1]);
+ const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+ assert.match((await run()).toolOutcome,/two free bag slots/);
+ assert.ok(tool(0,"pick_flowers"));
+ assert.equal(ctx(0).flowerPickingBlocked,undefined);
+ assert.equal(state().flowerPickBagBlocked,true);
+ assert.equal(count(sqlite,"wildflower_inventory"),7);
+ await run();
+ assert.equal(ctx(1).garden.bagSlotsFree,0);
+ assert.equal(ctx(1).flowerPickingBlocked,"Needs two free bag slots.");
+ assert.equal(tool(1,"pick_flowers"),undefined);
+ assert.ok(tool(1,"discard_wildflower"));
+ sqlite.exec("UPDATE world_position SET x=0,y=0");
+ await run();
+ assert.equal(ctx(2).garden.bagSlotsFree,1);
+ assert.equal(ctx(2).flowerPickingBlocked,"Needs two free bag slots.");
+ assert.equal(tool(2,"pick_flowers"),undefined);
+ assert.equal(state().flowerPickBagBlocked,true);
+ assert.match((await run()).toolOutcome,/Picked a wildflower/);
+ assert.equal(ctx(3).garden.bagSlotsFree,2);
+ assert.equal(ctx(3).flowerPickingBlocked,undefined);
+ assert.deepEqual(tool(3,"pick_flowers").parameters.properties.patchId.enum,["wildflowers_test"]);
+ assert.equal(state().flowerPickBagBlocked,undefined);
+ assert.match((await run()).toolOutcome,/two free bag slots/);
+ assert.ok(tool(4,"pick_flowers"),"a later shortage is discoverable again");
+ assert.equal(state().flowerPickBagBlocked,true);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);
+});
+
 test("only adjacent dry plots are offered; watering distinguishes a missing and empty can",async t=>{
  const f=fixture(t,"water_plot",{plotId:"plot_001"},`
   UPDATE world_position SET x=10,y=9;
