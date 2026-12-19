@@ -230,8 +230,10 @@ test("real tick: a pick can complete an old flower goal when it supplies the mis
   assert.deepEqual(state().lastBoundedGoal.evidence,[pick.id]);
 });
 
-for(const queued of [false,true])test("real tick: critical hunger preserves the stall clock but credits a committed flower pick ("+queued+")",async t=>{
-  const {sqlite,state,mock,run}=fixture(t);
+for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
+ "real tick: critical hunger credits a committed flower pick (queued="+queued+", cached="+cached+")",async t=>{
+  const {env,sqlite,state,mock,run}=fixture(t);
+  if(cached)Object.assign(env,{WORLD_PROMPT_CACHE_PILOT:"true",LEAN_WORLD_PROMPT:"true",LEAN_DECISION_CONTEXT:"true"});
   const goal="Gather wildflowers to make a small arrangement.",patch="wildflowers_10_10";
   const contract={outcomes:["pick_flowers"],targets:[null],stopAfter:5,at:null};
   sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
@@ -241,13 +243,26 @@ for(const queued of [false,true])test("real tick: critical hunger preserves the 
     .run(goal,JSON.stringify({goal,contract,evidence:[],withoutProgress:2}));
   t.mock.method(Math,"random",()=>0.5);
   const pick={action:"pick_flowers",patchId:patch};
-  let calls=0;
+  let calls=0, firstRequest;
   mock(p=>{
-    const context=JSON.parse(p.input.split("\n\n")[1]);
+    const context=JSON.parse(cached?p.input.at(-1).content:p.input.split("\n\n")[1]);
     assert.equal(context.needsPercent.fullness,0);
-    if(++calls===1)return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
-    if(calls===2)return {now:{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"},
-      next:queued?[{action:"pick_flowers",target:patch,seed:null}]:[],doneWhen:null};
+    if(++calls===1){
+      firstRequest=p;
+      assert.equal(context.flowerPickingBlocked,undefined);
+      return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    }
+    if(calls===2){
+      assert.equal(context.flowerPickingBlocked,"Needs two free bag slots.");
+      assert.ok(!(context.availability?.availableHere??context.availableActions).includes("pick_flowers"));
+      if(cached){
+        assert.deepEqual(p.input[0],firstRequest.input[0],"the cacheable prefix is unchanged");
+        assert.deepEqual(p.tools,firstRequest.tools,"the full cached tool schema is unchanged");
+        assert.ok(!context.availability.localTargets.some(action=>action.name==="pick_flowers"));
+      }
+      return {now:{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"},
+        next:queued?[{action:"pick_flowers",target:patch,seed:null}]:[],doneWhen:null};
+    }
     if(calls===3&&!queued)return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
     assert.equal(context.goalLimit,null,"the next decision no longer sees the completed flower contract");
     assert.equal(context.currentIntention,null);

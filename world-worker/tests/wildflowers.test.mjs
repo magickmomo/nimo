@@ -2,19 +2,11 @@ import { importTypeScript } from "./import-typescript.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import ts from "typescript";
 const actionSource=readFileSync(new URL("../src/turn/execute-action.ts",import.meta.url),"utf8");
 const routerSource=readFileSync(new URL("../src/http/world-router.ts",import.meta.url),"utf8");
 
-const src=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8")
- .replace(/^import .*;\n/g,"");
-const helpers=`
-const WORLD_SIZE=16, INVENTORY_CAPACITY=9;
-const destination=(p,d)=>({x:p.x+(d==="east"?1:d==="west"?-1:0),y:p.y+(d==="south"?1:d==="north"?-1:0)});
-const isWalkable=(p)=>p.x>=0&&p.y>=0&&p.x<16&&p.y<16&&!((p.x===10&&p.y===10)||(p.x===11&&p.y===10));
-`;
-const js=ts.transpileModule(helpers+src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {flowerSeedDrop,pickableFlowerPatches,plantableDirections,flowerRegrowth,FLOWER_START,FLOWER_REGROW_MS}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {flowerSeedDrop,pickableFlowerPatches,plantableDirections,flowerRegrowth,FLOWER_START,FLOWER_REGROW_MS}=
+ await importTypeScript(new URL("../src/wildflowers.ts",import.meta.url));
 
 test("wildflower patch is anchored at displayed (14,12)",()=>{
  assert.equal(FLOWER_START.x+1,14);
