@@ -1,5 +1,6 @@
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
+import {interestThreadField,interestThreadGuidance,interestOpportunity,interestEdit,type InterestEdit} from "./interest-thread";
 import {goalOpportunities,goalOriginField,goalOpportunityGuidance,validateGoalOrigin,type GoalOrigin} from "./goal-origin";
 import {boundedGoalSchema,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
@@ -69,6 +70,7 @@ type DecisionEnv = BudgetEnv & {
   CONDITIONAL_ART_HISTORY?: string;
   BOUNDED_GOALS?: string;
   EXPERIMENT_GOAL_ORIGIN?: string;
+  EXPERIMENT_INTEREST_THREAD?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
@@ -115,7 +117,7 @@ export type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract;goalOrigin?:GoalOrigin};
+export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract;goalOrigin?:GoalOrigin;interestEdit?:InterestEdit};
 
 export async function decide(env: DecisionEnv, {
   travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
@@ -277,6 +279,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const goalOriginEnabled=boundedGoalEnabled&&env.EXPERIMENT_GOAL_ORIGIN==="true";
   const goalEvidence=goalOriginEnabled&&!state.currentGoal&&!criticalNeed?goalOpportunities(history):[];
+  const interestEnabled=goalOriginEnabled&&env.EXPERIMENT_INTEREST_THREAD==="true";
+  const interestBoundary=interestEnabled&&!state.currentGoal&&!criticalNeed;
+  const savedInterest=state.interestThread;
+  const opening=interestBoundary?interestOpportunity(savedInterest,history,state.tickCount):undefined;
+  const offerInterestSave=interestBoundary&&(!savedInterest||savedInterest.parked)&&goalEvidence.length>0;
+  const offerInterest=Boolean(opening||offerInterestSave);
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
   const lastBound=state.lastBoundedGoal;
@@ -286,6 +294,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(offerInterestSave?{interestChoice:{operations:["save"],evidence:goalEvidence.map(e=>e.eventId)}}:{}),
+    ...(opening&&savedInterest?{interestChoice:{operations:["resume","park"],topic:savedInterest.topic,question:savedInterest.question,opening}}:{}),
     ...(goalEvidence.length?{goalOpportunities:goalEvidence}:{}),
     ...(goalOriginEnabled&&state.currentGoal&&state.goalOrigin?.goal===state.currentGoal
       ?{currentGoalOrigin:{eventId:state.goalOrigin.eventId,why:state.goalOrigin.why}}:{}),
@@ -409,6 +419,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Object.assign(tools[0].parameters.properties,{goalOrigin:goalOriginField});
     tools[0].parameters.required.push("goalOrigin");
     messages[0].content+="\n"+goalOpportunityGuidance;
+  }
+  if(interestEnabled){
+    Object.assign(tools[0].parameters.properties,{interestThread:interestThreadField});
+    tools[0].parameters.required.push("interestThread");
+    messages[0].content+="\n"+interestThreadGuidance;
   }
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))Object.assign(tools[0].parameters.properties,goalReviewFields);
   if(!boundedGoalEnabled&&(goalReviewEnabled||fixedWorldPrompt))tools[0].parameters.required.push("doneWhen","goalAssessment");
@@ -578,8 +593,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     const goalContract=boundedGoalEnabled?parseContract(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")).doneWhen,!menu.restDisabled):undefined;
     const origin=goalEvidence.length&&goalContract&&decision.goal&&!state.currentGoal
       ?validateGoalOrigin(JSON.parse(calls[0].arguments??"{}").goalOrigin,goalEvidence):undefined;
+    const threadEdit=offerInterest?interestEdit(JSON.parse(calls[0].arguments??"{}").interestThread,
+      savedInterest,opening,goalEvidence,history[0]?.id??0,Boolean(goalContract&&decision.goal)):undefined;
     const bounded=boundedGoalEnabled?{boundedGoalEnabled:true as const,...(goalContract?{goalContract}:{}),
-      ...(origin?{goalOrigin:origin}:{})}:{};
+      ...(origin?{goalOrigin:origin}:{}),...(threadEdit?{interestEdit:threadEdit}:{})}:{};
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===WEBSITE_ACTION||decision.toolCall?.name==="manage_tool"||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:goalContract||assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep",...(intentionUpdate?{intentionUpdate}:{})};

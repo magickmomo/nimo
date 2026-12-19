@@ -1,6 +1,7 @@
 import {listUtilities,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
+import {settleInterest} from "../decision/interest-thread";
 import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
@@ -633,6 +634,14 @@ export async function tick(env: Env, experiment = false) {
     if(next.currentGoal!==state.currentGoal||!next.currentGoal)delete next.goalOrigin;
     if(d.goalOrigin&&next.currentGoal&&next.currentGoal!==state.currentGoal&&next.boundedGoal?.goal===next.currentGoal)
       next.goalOrigin={...d.goalOrigin,goal:next.currentGoal};
+  }
+  if(env.EXPERIMENT_INTEREST_THREAD==="true"&&!pendingMessage&&!urgentNeed){
+    const ended=next.lastBoundedGoal?.tick===next.tickCount?next.lastBoundedGoal:undefined;
+    const settled=settleInterest(state.interestThread,d.interestEdit,next.tickCount,
+      next.currentGoal,Boolean(next.currentGoal&&next.boundedGoal?.goal===next.currentGoal),
+      ended,Math.max(history[0]?.id??0,toolEventId??0),d.goal);
+    next.interestThread=settled.thread;
+    if(settled.outcome)next.lastInterestTransition={tick:next.tickCount,kind:settled.outcome};
   }
   if(experimentalGoalReview&&(d.goalReview||(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview?.completionReceipt)){
     const prior=(state as typeof state&{experimentGoalReview?:GoalReviewState}).experimentGoalReview;

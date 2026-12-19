@@ -65,14 +65,15 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
   const initialSpend=budget?.total??0;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
-  if(arm==="evidence-goals")vars.EXPERIMENT_GOAL_ORIGIN="true";
+  if(arm==="evidence-goals"||arm==="interest-thread")vars.EXPERIMENT_GOAL_ORIGIN="true";
+  if(arm==="interest-thread")vars.EXPERIMENT_INTEREST_THREAD="true";
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
@@ -174,6 +175,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
           change:transition(before,after),
           newGoal:!!after.currentGoal&&after.currentGoal!==before.currentGoal,
+          interest:after.lastInterestTransition?.tick===after.tickCount?after.lastInterestTransition.kind:null,
           groundedGoal:!!after.goalOrigin&&after.currentGoal!==before.currentGoal,
           goalResult:after.lastBoundedGoal?.tick!==before.lastBoundedGoal?.tick?after.lastBoundedGoal?.status:null,
           receipt:outcome&&!outcome.failed&&outcome.eventId!==null

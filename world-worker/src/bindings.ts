@@ -42,6 +42,7 @@ export type Env = BudgetEnv & {
   EXPERIMENT_GOAL_REVIEW?: string;
   BOUNDED_GOALS?: string;
   EXPERIMENT_GOAL_ORIGIN?: string;
+  EXPERIMENT_INTEREST_THREAD?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;

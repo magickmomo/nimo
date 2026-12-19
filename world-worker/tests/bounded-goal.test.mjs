@@ -424,3 +424,63 @@ test("goal origin accepts only observed IDs and a short reason",async ()=>{
   assert.equal(validateGoalOrigin({eventId:1,why:"x".repeat(181)},[{eventId:1}]),undefined);
   assert.deepEqual(validateGoalOrigin({eventId:1,why:" Compare shapes. "},[{eventId:1}]),{eventId:1,why:"Compare shapes."});
 });
+
+test("interest returns only on fresh specified evidence and continues through a verified goal",async t=>{
+  const {env,sqlite,state,mock,run}=fixture(t);
+  Object.assign(env,{EXPERIMENT_GOAL_ORIGIN:"true",EXPERIMENT_INTEREST_THREAD:"true"});
+  sqlite.exec("UPDATE world_position SET x=9,y=9; INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_10_10',9,9,3,0)");
+  const insert=sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('tool',?,?)");
+  const source=Number(insert.run("SKETCH_FINISHED","Finished drawing #42").lastInsertRowid);
+  const why="How does a real bloom compare to my drawing?";
+  const neutral={now:{action:"remember",text:"Look around",intentDisposition:"keep"},next:[],doneWhen:null,goalOrigin:null,interestThread:null};
+  const goal="Bring one bloom to compare against my drawing";
+  let call=0,opening;
+  mock(p=>{
+    const c=JSON.parse(p.input.split("\n\n")[1]);
+    assert.ok(p.tools[0].parameters.required.includes("interestThread"));
+    switch(++call){
+      case 1:
+        assert.deepEqual(c.interestChoice.operations,["save"]);
+        return {...neutral,interestThread:{operation:"save",sourceEventId:source,topic:"Drawing from life",question:why,revisitOn:"SKETCH_FINISHED"}};
+      case 2:
+      case 3:
+        assert.equal(c.interestChoice,undefined);
+        return neutral;
+      case 4:
+        assert.equal(c.interestChoice.opening.eventId,opening);
+        return {...set(goal,{outcomes:["pick_flowers"],targets:["wildflowers_10_10"],stopAfter:4,at:null}),goalOrigin:null,
+          interestThread:{operation:"resume",sourceEventId:opening,topic:null,question:null,revisitOn:null}};
+      case 5:
+        assert.equal(c.interestChoice,undefined);
+        return {...neutral,now:{action:"pick_flowers",patchId:"wildflowers_10_10",goal,intentDisposition:"keep"}};
+      default:
+        assert.equal(c.interestChoice,undefined);
+        return neutral;
+    }
+  });
+  await run();
+  assert.equal(state().interestThread.question,why);
+  insert.run("FLOWERS_PICKED","Gathered one wildflower.");
+  await run();
+  await run();
+  opening=Number(insert.run("SKETCH_FINISHED","Finished drawing #43").lastInsertRowid);
+  await run();
+  assert.equal(state().lastInterestTransition.kind,"resumed");
+  await run();
+  assert.equal(state().lastInterestTransition.kind,"completed");
+  assert.equal(state().interestThread.linkedGoal,undefined);
+  await run();
+});
+
+test("a declined opening is consumed and a stalled linked goal parks the interest",async ()=>{
+  const {interestOpportunity,interestEdit,settleInterest}=await importTypeScript(new URL("../src/decision/interest-thread.ts",import.meta.url));
+  const thread={topic:"Drawing",question:"Compare leaves?",revisitOn:"SKETCH_FINISHED",sourceEventId:1,cursor:1,updatedTick:1};
+  const event={id:3,kind:"tool",action:"SKETCH_FINISHED",content:"Finished drawing #2"};
+  const opening=interestOpportunity(thread,[event],4);
+  assert.ok(opening);
+  const declined=settleInterest(thread,interestEdit(null,thread,opening,[],3,false),5,null,false,undefined,3);
+  assert.equal(interestOpportunity(declined.thread,[event],6),undefined);
+  const stalled=settleInterest({...thread,linkedGoal:"Compare leaves"},undefined,5,null,false,{goal:"Compare leaves",status:"stalled"},3);
+  assert.equal(stalled.outcome,"stalled");
+  assert.equal(stalled.thread.parked,true);
+});

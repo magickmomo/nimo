@@ -1,0 +1,37 @@
+name: Nimo persistent interest comparison
+on:
+  push:
+    branches: ['experiment/interest-thread-offline-20261219', 'experiment/interest-thread-paid-20261219']
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event.before == 'cf7227c705a9ba8a8081bf2f46e1d299493deb2e'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Typecheck and test the Worker
+        run: |
+          npm run typecheck --prefix world-worker
+          node --test world-worker/tests/bounded-goal.test.mjs
+      - name: Verify both reconstructed arms offline
+        run: node world-worker/scripts/terminal-interest-thread-24.mjs --offline | tee "$RUNNER_TEMP/terminal-offline.json"
+      - name: Compare 24 model decisions per arm within the approved 10p total cap
+        if: github.ref_name == 'experiment/interest-thread-paid-20261219'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/terminal-interest-thread-24.mjs --paid | tee "$RUNNER_TEMP/terminal-paid.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-interest-thread-summary
+          path: ${{ runner.temp }}/terminal-*.json
+          retention-days: 7
