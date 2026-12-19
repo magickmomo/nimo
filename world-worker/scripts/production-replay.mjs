@@ -65,15 +65,16 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread","interest-opening-hidden"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
   const initialSpend=budget?.total??0;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
-  if(arm==="evidence-goals"||arm==="interest-thread")vars.EXPERIMENT_GOAL_ORIGIN="true";
-  if(arm==="interest-thread")vars.EXPERIMENT_INTEREST_THREAD="true";
+  if(["evidence-goals","interest-thread","interest-opening-hidden"].includes(arm))vars.EXPERIMENT_GOAL_ORIGIN="true";
+  if(arm==="interest-thread"||arm==="interest-opening-hidden")vars.EXPERIMENT_INTEREST_THREAD="true";
+  if(arm==="interest-opening-hidden")vars.EXPERIMENT_HIDE_INTEREST_OPENING="true";
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
@@ -124,11 +125,23 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         : payload.input.slice(payload.input.indexOf("\n\n{")+2));
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
-        memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
+        memories:context.recentMemories?.length??0,projects:context.projects?.length??0,
+        interestOpeningOffered:Boolean(context.interestChoice?.opening)};
       requests.push(request);
       if(paid){
-        return send(url,{...init,redirect:"error",headers:{...init.headers,
+        const response=await send(url,{...init,redirect:"error",headers:{...init.headers,
           Authorization:"Bearer "+process.env.OPENAI_API_KEY}});
+        if(request.interestOpeningOffered&&response.ok){
+          try{
+            const result=await response.clone().json();
+            const calls=result.output?.filter(o=>o.type==="function_call")??[];
+            if(calls.length===1){
+              const choice=JSON.parse(calls[0].arguments).interestThread?.operation;
+              request.interestChoice=["resume","park","save"].includes(choice)?choice:"none";
+            }
+          }catch{/* Keep raw or malformed provider output private. */}
+        }
+        return response;
       }
       // A transport probe only. Scripted decisions cannot establish behaviour.
       const args=respond?await respond(payload,requests.length):{

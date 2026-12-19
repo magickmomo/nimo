@@ -71,6 +71,7 @@ type DecisionEnv = BudgetEnv & {
   BOUNDED_GOALS?: string;
   EXPERIMENT_GOAL_ORIGIN?: string;
   EXPERIMENT_INTEREST_THREAD?: string;
+  EXPERIMENT_HIDE_INTEREST_OPENING?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
@@ -282,7 +283,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const interestEnabled=goalOriginEnabled&&env.EXPERIMENT_INTEREST_THREAD==="true";
   const interestBoundary=interestEnabled&&!state.currentGoal&&!criticalNeed;
   const savedInterest=state.interestThread;
-  const opening=interestBoundary?interestOpportunity(savedInterest,history,state.tickCount):undefined;
+  const opening=interestBoundary&&env.EXPERIMENT_HIDE_INTEREST_OPENING!=="true"?interestOpportunity(savedInterest,history,state.tickCount):undefined;
   const offerInterestSave=interestBoundary&&(!savedInterest||savedInterest.parked)&&goalEvidence.length>0;
   const offerInterest=Boolean(opening||offerInterestSave);
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;

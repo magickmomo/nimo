@@ -1,0 +1,28 @@
+name: Nimo interest opening diagnostic
+on:
+  push:
+    branches: ['experiment/interest-opening-offline-20261219','experiment/interest-opening-paid-20261219']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1 && github.event.before == '34168efd959200d92197e22522ef7edd1738fc6e'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - name: Probe hidden, declined and accepted opening without model calls
+        run: node world-worker/scripts/interest-opening-diagnostic.mjs --offline
+      - name: Compare six calls per arm under the approved 5p total cap
+        if: github.ref_name == 'experiment/interest-opening-paid-20261219'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/interest-opening-diagnostic.mjs --paid
