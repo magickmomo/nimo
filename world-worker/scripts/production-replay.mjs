@@ -60,15 +60,40 @@ export function allowance(pence){
   };
 }
 
+// Replay-only intervention. Keep committed outcomes, needs and projects;
+ // remove the persistent intent and the protocol for writing one.
+function withoutGoal(payload){
+  if(!Array.isArray(payload.input))throw Error("Expected production cached prompt");
+  const u=payload.input.findLast(message=>message.role==="user");
+  const c=JSON.parse(u.content);
+  for(const k of ["currentIntention","goalLimit","lastGoalResult","intentionProgress","goalCompletion"])delete c[k];
+  if(c.citableEvidence)delete c.citableEvidence.intention;
+  u.content=JSON.stringify(c);
+  const guidance=payload.input.find(message=>typeof message.content==="string"&&message.role==="developer");
+  guidance.content=guidance.content
+    .replace(/ Mental actions such as think, search_memory and update_intention[^\n]*?(?=\n|$)/," Mental actions such as think and search_memory remain available.")
+    .replace(/^.*intentionProgress records.*$/gm,"")
+    .replace(/^.*For a new or unbounded goal.*$/gm,"")
+    +"\nChoose the next action from the present state. This replay has no persistent goal: set any goal, doneWhen or goalAssessment fields to null and do not change an intention. Projects, needs and memories still exist.";
+  const fields=payload.tools[0].parameters.properties;
+  for(const k of ["doneWhen","goalAssessment"])if(fields[k])fields[k]={type:"null"};
+  fields.now.anyOf=fields.now.anyOf.filter(v=>!v.properties.action?.enum?.includes("update_intention"));
+  for(const v of fields.now.anyOf){
+    if(v.properties.goal)v.properties.goal={type:"null"};
+    if(v.properties.commitment)v.properties.commitment={type:"null"};
+  }
+  return payload;
+}
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,sharedAllowance,testConfig,resumeAwake=false,resumeCopy=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","no-goal"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
-  const budget=paid?allowance(paidCapPence):null;
+  const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
+  const budgetBefore=budget?.total??0;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
@@ -77,6 +102,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
+  const clearGoal=()=>db.exec("UPDATE world SET state=json_set(json_remove(state,'$.boundedGoal','$.lastBoundedGoal','$.intentionProgress','$.experimentGoalReview'),'$.currentGoal',NULL) WHERE id=1");
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
@@ -113,28 +139,31 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         stop="unsupported_request";
         throw Error("Replay only supports autonomous decisions");
       }
+      const outgoing=arm==="no-goal"?withoutGoal(payload):payload;
       if(paid&&!budget.reserve(reservation.reserve)){
         stop="cap";throw Error("Insufficient allowance");
       }
-      const context=JSON.parse(Array.isArray(payload.input)
-        ? payload.input.findLast(message=>message.role==="user").content
-        : payload.input.slice(payload.input.indexOf("\n\n{")+2));
-      request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
+      const context=JSON.parse(Array.isArray(outgoing.input)
+        ? outgoing.input.findLast(message=>message.role==="user").content
+        : outgoing.input.slice(outgoing.input.indexOf("\n\n{")+2));
+      request={seconds:(ms-start)/1000,hash:sha256(JSON.stringify(outgoing)),bytes:Buffer.byteLength(JSON.stringify(outgoing)),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       requests.push(request);
       if(paid){
-        return send(url,{...init,redirect:"error",headers:{...init.headers,
+        return send(url,{...init,body:JSON.stringify(outgoing),redirect:"error",headers:{...init.headers,
           Authorization:"Bearer "+process.env.OPENAI_API_KEY}});
       }
       // A transport probe only. Scripted decisions cannot establish behaviour.
-      const args=respond?await respond(payload,requests.length):{
+      const args=respond?await respond(outgoing,requests.length):{
         now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},
         next:[],doneWhen:null,goalAssessment:null};
       return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
         usage:{input_tokens:0,output_tokens:0}});
     };
+    if(arm==="no-goal")clearGoal();
     const initial=state();
+    const eventStart=db.prepare("SELECT coalesce(max(id),0) AS id FROM events").get().id;
     const initiallyEnabled=db.prepare("SELECT autonomous_enabled FROM world_control WHERE id=1").get().autonomous_enabled===1;
     const initialJourney=db.prepare("SELECT status FROM world_journey WHERE id=1").get().status;
     // Resume only this isolated SQLite copy when explicitly requested.
@@ -153,6 +182,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(requests.length>=decisions&&!before.actionSequence)break;
       request=step=outcome=reservation=charge=null;
       const result=await tick(env);
+      if(arm==="no-goal")clearGoal();
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
           stop="unsettled";break;
@@ -178,14 +208,16 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         result.status==="action_in_progress"?0:Math.min(due||0,ms+60000));
     }
     const stats=metrics(steps);
+    const finalFullness=100*(1-state().emotions.hunger);
+    const observedMeals=db.prepare("SELECT content FROM events WHERE id>? AND action='EAT_OK' ORDER BY id").all(eventStart).map(row=>{const m=row.content.match(/Fullness ([\d.]+)% → ([\d.]+)%/);return m?{before:Number(m[1]),after:Number(m[2])}:null;}).filter(Boolean);
     const finished=!stop&&requests.length===decisions;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,microGBP:budget?.total??null,
-      microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
+      ...stats,finalFullness,observedMeals,microGBP:budget?budget.total-budgetBefore:null,
+      microGBPPerOutput:paid&&stats.outputs&&finished?(budget.total-budgetBefore)/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
     db.close();busy=false;

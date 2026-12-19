@@ -1,0 +1,37 @@
+name: Nimo matched goal-free screen
+on:
+  push:
+    branches: ['experiment/goal-free-screen-20261219']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-goal-free-screen-20261219
+  cancel-in-progress: false
+jobs:
+  screen:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Verify four isolated replay arms without model calls
+        run: node world-worker/scripts/goal-free-replay.mjs --offline > "$RUNNER_TEMP/goal-free-offline.json"
+      - name: Run the single approved 10p comparison
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node world-worker/scripts/goal-free-replay.mjs | tee "$RUNNER_TEMP/goal-free.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goal-free-summary
+          path: |
+            ${{ runner.temp }}/goal-free-offline.json
+            ${{ runner.temp }}/goal-free.json
+          retention-days: 7
