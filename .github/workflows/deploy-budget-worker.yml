@@ -66,6 +66,10 @@ jobs:
           fi
           npx wrangler d1 execute nimo-world --remote --file=migrations/048_action_outcomes.sql
           npx wrangler d1 execute nimo-world --remote --file=migrations/049_action_effects.sql
+          if grep -Fqx 'CREATED_TOOLS_DRY_RUN = "true"' wrangler.toml; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/099_created_tools.sql
+            npx wrangler d1 execute nimo-world --remote --command="SELECT id,revision,tested,registered FROM created_tools LIMIT 0; SELECT day,runs FROM created_tool_daily LIMIT 0"
+          fi
           npx wrangler d1 execute nimo-world --remote --command="SELECT a.lookup_key,a.event_id,a.observations,a.outcome_json,e.metric,e.samples,e.total,e.minimum,e.maximum FROM action_outcomes a LEFT JOIN action_effects e ON e.lookup_key=a.lookup_key LIMIT 0"
           if grep -Fqx 'DISCOVERY_MARKER_ENABLED = "true"' wrangler.toml; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/042_discovery_marker.sql

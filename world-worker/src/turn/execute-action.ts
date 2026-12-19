@@ -1,4 +1,4 @@
-import {operateUtility,type WorldApiSnapshot} from "../created-tools";
+import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
@@ -89,11 +89,18 @@ export async function executeAction(env: Env, {
     const call = d.toolCall;
     try {
       if(call.name==="manage_tool"||call.name==="run_tool"){
-        if(env.CREATED_TOOLS_ENABLED!=="true"||!env.UTILITY_LOADER||!utilitySnapshot||!menu.tools.includes(call.name)||
-          (call.name==="manage_tool"&&!isByUtilityTerminal(position))||
-          (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
-        toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
-        await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+        if(env.CREATED_TOOLS_DRY_RUN==="true"){
+          if(!menu.utilityDryRun||call.name!=="manage_tool"||!menu.tools.includes(call.name)||!isByUtilityTerminal(position))throw Error("Utility action unavailable");
+          const result=await requestUtilityTest(env.DB,call);
+          toolOutcome=result.message;
+          await recordToolEvent(env.DB,"tool",toolOutcome,result.event);
+        }else{
+          if(env.CREATED_TOOLS_ENABLED!=="true"||!env.UTILITY_LOADER||!utilitySnapshot||!menu.tools.includes(call.name)||
+            (call.name==="manage_tool"&&!isByUtilityTerminal(position))||
+            (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
+          toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
+          await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+        }
       } else if(call.name===WEBSITE_ACTION){
         toolOutcome=await executeWebsite(env,position,menu,call,now);
         await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_PROJECT_OK");

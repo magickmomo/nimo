@@ -296,8 +296,13 @@ export async function tick(env: Env, experiment = false) {
     menu.tools.push(WEBSITE_ACTION);
     menu.websiteResult=await readWebsiteResult(env,state.lastTick);
   }
-  if(env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
-    const atTerminal=isByUtilityTerminal(position);
+  const atUtilityTerminal=isByUtilityTerminal(position);
+  if(env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
+    menu.createdTools=await listUtilities(env.DB,true);
+    menu.utilityDryRun=true;
+    menu.tools.push("manage_tool");
+  }else if(env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
+    const atTerminal=atUtilityTerminal;
     menu.createdTools=await listUtilities(env.DB,atTerminal);
     if(atTerminal)menu.tools.push("manage_tool");
     if(menu.createdTools.some(t=>t.registered))menu.tools.push("run_tool");
@@ -486,7 +491,7 @@ export async function tick(env: Env, experiment = false) {
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
-      utilitySnapshot:menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
+      utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
           visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){

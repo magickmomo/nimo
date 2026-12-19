@@ -295,3 +295,31 @@ test("a same-title different ID cannot finish the bound drawing's milestones",()
   assert.deepEqual(wrongHang.active.evidence,[10,12]);
   assert.deepEqual(run(wrongHang.active,"GALLERY_ARTWORK_HUNG",14,334).resolution.evidence,[10,12,14]);
 });
+
+test("real tick: Terminal dry-run offers save then test, and logs intent without using a supplied loader",async t=>{
+  const {env,sqlite,mock,run}=fixture(t);
+  const {TERMINAL}=await importTypeScript(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+  sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+  env.CREATED_TOOLS_DRY_RUN="true";
+  env.CREATED_TOOLS_ENABLED="true";
+  let loaderCalls=0;
+  env.UTILITY_LOADER={load(){loaderCalls++;throw Error("no execution permitted")}};
+  let calls=0;
+  mock(p=>{
+    const schema=JSON.stringify(p.tools);
+    assert.match(schema,/"manage_tool"/);
+    assert.doesNotMatch(schema,/"run_tool"|"register"|"unregister"/);
+    const save=++calls===1;
+    assert.equal(schema.includes('"test"'),!save);
+    return {now:{action:"manage_tool",operation:save?"save":"test",toolId:"bed-check",description:save?"Check beds":null,
+      source:save?'export default () => "private fixture"':null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+  });
+  await run();await run();
+  assert.equal(calls,2);
+  const receipt=sqlite.prepare("SELECT content FROM events WHERE action='CREATED_TOOL_TEST_REQUESTED'").get();
+  assert.match(receipt?.content??"",/bed-check \(revision 1\).*nothing ran or passed/);
+  assert.doesNotMatch(receipt.content,/private fixture/);
+  assert.equal(loaderCalls,0);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM created_tool_daily").get().n,0);
+  assert.equal(sqlite.prepare("SELECT tested+registered approvals FROM created_tools").get().approvals,0);
+});
