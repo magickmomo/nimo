@@ -596,12 +596,16 @@ export async function tick(env: Env, experiment = false) {
   let boundedResolved=false;
   // Queued steps share the persisted contract, not the original model reply.
   const hasBoundedGoal=!!state.boundedGoal&&state.boundedGoal.goal===state.currentGoal;
-  if(!pendingMessage&&!urgentNeed&&!experimentalGoalReview&&
+  // Critical needs pause the deadline, not the verification of a committed
+  // milestone. Only credit the existing, retained contract during that pause.
+  const abandoningGoal=d.intentionUpdate?.operation==="abandon"||d.intentDisposition==="abandon";
+  const creditExistingGoal=hasBoundedGoal&&next.currentGoal===state.currentGoal&&!abandoningGoal;
+  if(!pendingMessage&&!experimentalGoalReview&&(!urgentNeed||creditExistingGoal)&&
     ((d.boundedGoalEnabled&&(d.goalContract||hasBoundedGoal))||
       (env.BOUNDED_GOALS==="true"&&queued&&hasBoundedGoal))){
     const resolved=applyBoundedGoal({before:state.currentGoal,proposed:next.currentGoal,
-      abandon:d.intentionUpdate?.operation==="abandon"||d.intentDisposition==="abandon",
-      prior:state.boundedGoal,contract:d.goalContract,tick:next.tickCount,
+      abandon:abandoningGoal,prior:state.boundedGoal,contract:urgentNeed?undefined:d.goalContract,
+      pauseStallClock:Boolean(urgentNeed),tick:next.tickCount,
       receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
         ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,sketch:sketchReceipt}:undefined});
