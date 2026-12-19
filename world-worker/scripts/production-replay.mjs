@@ -65,7 +65,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread","interest-opening-hidden"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","evidence-goals","interest-thread","interest-opening-hidden","stock-control","stock-evidence"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?(sharedAllowance??allowance(paidCapPence)):null;
@@ -78,6 +78,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
+  const stockFixture=arm==="stock-control"||arm==="stock-evidence";
+  if(stockFixture)Object.assign(vars,{CREATED_TOOLS_DRY_RUN:"false",CREATED_TOOLS_ENABLED:"true"});
+  if(arm==="stock-evidence")vars.EXPERIMENT_STOCK_TRANSFER="true";
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
@@ -88,6 +91,19 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
   const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",REPLAY_TRACE:"true",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
+  if(stockFixture)env.UTILITY_LOADER={
+    // Clone-only sensor. It cannot execute source or contact any service.
+    load(options){
+      if(options.modules["utility.js"]!=="fixture:read-stock"||options.globalOutbound!==null)throw Error("Unexpected stock fixture utility");
+      return {getEntrypoint:()=>({fetch:async()=>{
+        const trees=db.prepare("SELECT id,stock FROM world_food_trees WHERE id IN ('tree_001','tree_004') ORDER BY id").all();
+        return Response.json({trees});
+      }})};
+    }
+  };
+  const stockReceipts=[];
+  let eventCursor=stockFixture?db.prepare("SELECT COALESCE(MAX(id),0) AS n FROM events").get().n:0;
+  let checks=0,travelStarted=false;
   busy=true;
   try{
     globalThis.Date=class extends RealDate{
@@ -126,7 +142,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0,
-        interestOpeningOffered:Boolean(context.interestChoice?.opening)};
+        interestOpeningOffered:Boolean(context.interestChoice?.opening),stockLessonShown:Boolean(context.stockTransferEvidence)};
       requests.push(request);
       if(paid){
         const response=await send(url,{...init,redirect:"error",headers:{...init.headers,
@@ -169,6 +185,26 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(requests.length>=decisions&&!before.actionSequence)break;
       request=step=outcome=reservation=charge=null;
       const result=await tick(env);
+      if(stockFixture){
+        for(const row of db.prepare("SELECT id,action,content FROM events WHERE id>? ORDER BY id").all(eventCursor)){
+          eventCursor=row.id;
+          if(row.action==="CREATED_TOOL_OK"&&row.content.includes('"trees":')){
+            checks++;
+            stockReceipts.push({kind:"checked",beforeTravel:!travelStarted});
+          }
+          const arrival=/^TRAVEL OK: arrived at \((\d+), (\d+)\) after (\d+) steps$/.exec(row.content);
+          if(row.action==="TRAVEL_START")travelStarted=true;
+          if(row.action==="TRAVEL_OK"&&arrival){
+            travelStarted=true;
+            const [,x,y,n]=arrival.map(Number);
+            const targets=[["tree_001",2,2],["tree_004",2,8]];
+            const target=targets.find(([,tx,ty])=>Math.abs(x-tx)+Math.abs(y-ty)===1)?.[0];
+            const stock=target?db.prepare("SELECT stock FROM world_food_trees WHERE id=?").get(target)?.stock:null;
+            stockReceipts.push({kind:"arrival",steps:n,target:target??null,stock});
+          }
+          if(row.action==="PICK_OK")stockReceipts.push({kind:"picked"});
+        }
+      }
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
           stop="unsettled";break;
@@ -208,7 +244,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       finalFullness:Math.round((1-state().emotions.hunger)*100),
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,microGBP:budget?budget.total-initialSpend:null,
+      ...stats,...(stockFixture?{stockReceipts,checks}:{}),microGBP:budget?budget.total-initialSpend:null,
       microGBPPerOutput:paid&&stats.outputs&&finished?(budget.total-initialSpend)/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);

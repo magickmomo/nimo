@@ -72,6 +72,7 @@ type DecisionEnv = BudgetEnv & {
   EXPERIMENT_GOAL_ORIGIN?: string;
   EXPERIMENT_INTEREST_THREAD?: string;
   EXPERIMENT_HIDE_INTEREST_OPENING?: string;
+  EXPERIMENT_STOCK_TRANSFER?: string;
   REST_ACTION_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
@@ -294,7 +295,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const showRecentArt=env.CONDITIONAL_ART_HISTORY!=="true"||Boolean(sketchbook.active)||
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
+  const stockTransferReceipt=env.EXPERIMENT_STOCK_TRANSFER==="true"&&!pendingMessage&&!state.currentGoal&&!criticalNeed
+    ?history.slice(0,12).find(e=>e.kind==="tool"&&e.action==="FIXTURE_STOCK_TRIP"&&/^Stale stock observation: \d+ fruit; actual on arrival: 0; steps walked: \d+\.$/.test(e.content))
+    :undefined;
   const workingContext={
+    ...(stockTransferReceipt?{stockTransferEvidence:{eventId:stockTransferReceipt.id,outcome:stockTransferReceipt.content}}:{}),
     ...(offerInterestSave?{interestChoice:{operations:["save"],evidence:goalEvidence.map(e=>e.eventId)}}:{}),
     ...(opening&&savedInterest?{interestChoice:{operations:["resume","park"],topic:savedInterest.topic,question:savedInterest.question,opening}}:{}),
     ...(goalEvidence.length?{goalOpportunities:goalEvidence}:{}),
