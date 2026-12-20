@@ -1815,3 +1815,26 @@ body:has(.world-dashboard[data-opening="true"]) .site-header,
 .world-dashboard .world-written-journal .world-written-entry{background:var(--world-chrome);border-color:var(--world-border)}
 .world-dashboard .world-written-journal .world-message-header-actions button{background:var(--world-control);color:var(--world-text)!important;-webkit-text-fill-color:currentColor;border-color:var(--world-border)}
 .world-dashboard .world-written-journal .world-message-header-actions button:hover{background:var(--world-hover)}
+
+/* Intentions stay part of the needs HUD, without capturing map input when closed. */
+.world-map-hud:has(.world-intentions[open]){align-items:flex-start}
+.world-map-hud>.world-floating-meters .world-intentions{
+  grid-column:1/-1;min-width:0;pointer-events:auto;
+  border-top:1px solid var(--world-border,#4b514c);font-size:12px;
+  color:var(--world-text,#e4e6df);text-align:left;
+}
+.world-intentions summary{cursor:pointer;padding:6px 0 2px;font-weight:600;line-height:1.4}
+.world-intentions summary:focus-visible{outline:2px solid var(--world-focus,#e4d49f);outline-offset:2px}
+.world-intentions-content{max-height:min(42vh,320px);overflow:auto;overscroll-behavior:contain;padding:7px 4px 2px 0;overflow-wrap:anywhere;line-height:1.5}
+.world-intentions-content section+section{margin-top:10px;padding-top:8px;border-top:1px solid var(--world-border,#4b514c)}
+.world-intentions-content h3{font-size:12px;margin:0 0 3px;font-weight:650}
+.world-intentions-content h4{font-size:11px;margin:8px 0 2px;font-weight:600}
+.world-intentions-content p{margin:0 0 4px}
+.world-intentions-content ul{padding-left:16px;margin:2px 0 6px}
+.world-intentions-content .world-intentions-meta{font-size:11px;color:var(--world-muted,#bec6bd)}
+.world-intentions-content .world-intentions-goal{font-weight:600}
+@media(max-width:600px){
+  .world-map-hud:has(.world-intentions[open]){width:min(420px,calc(100% - 28px))}
+  .world-intentions summary{min-height:28px;display:list-item}
+  .world-intentions-content{max-height:min(40vh,280px)}
+}

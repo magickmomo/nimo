@@ -3,7 +3,7 @@ import { hasOwnerSession } from "../../../lib/world-owner-session";
 
 export const dynamic = "force-dynamic";
 
-const privateFields = ["documents", "actionTrace", "availableTools", "hungerRate"] as const;
+const privateFields = ["documents", "actionTrace", "availableTools", "hungerRate", "hourlyIntention"] as const;
 
 export async function GET(req: NextRequest) {
   const url = process.env.WORLD_WORKER_URL;
@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
     if (!owner && response.ok && body && typeof body === "object") {
       for (const field of privateFields) delete body[field];
     }
+    if (response.ok && body && typeof body === "object" && body.world?.state) delete body.world.state.hourlyPlanning;
     return NextResponse.json(body, {
       status: response.status, headers: { "Cache-Control": "private, no-store" },
     });
