@@ -75,7 +75,7 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
 
 // Optional isolated replay hook; production callers never supply it.
 type HourlyPursuit = {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
-type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit:HourlyPursuit;rotated:boolean}>;
+type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit?:HourlyPursuit;rotated:boolean;completed?:boolean}>;
 export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
@@ -364,7 +364,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
     if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
-      const content=hourlySelection?.rotated?"Plan stopped: hourly pursuit renewed.":queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
+      const content=hourlySelection?.rotated?(hourlySelection.completed?"Plan stopped: hourly pursuit completed.":"Plan stopped: hourly pursuit renewed."):queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
         :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
