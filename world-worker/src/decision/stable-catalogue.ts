@@ -13,7 +13,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],_fixedTrav
     .json_schema.schema.properties.toolCall as {anyOf:Variant[]};
   const offered=new Map(variants(false).anyOf.map(
     ({properties})=>[properties?.name?.enum?.[0],properties]));
-  const liveActions=new Set(["travel_to_object","eat_fruit","sell_item"]);
+  const liveActions=new Set(["travel_to_object","eat_fruit","eat_item","sell_item"]);
   const choices=variants(!restrictToCurrentMenu).anyOf.flatMap(({properties})=>{
     const action=properties?.name?.enum?.[0];
     if(!properties||!action||liveActions.has(action)||
@@ -33,7 +33,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],_fixedTrav
     intentDisposition:{type:"string",enum:["keep","complete","abandon"]}});
   const now=tool.parameters.properties.now as {anyOf:unknown[]};
   if(choices.length)now.anyOf.unshift(physical(choices));
-  // These three actions are frequently selected against stale goal text. Their
+  // These actions are frequently selected against stale goal text. Their
   // first-step schema must never list unavailable actions or unconstrained IDs.
   // Keep dynamic variants last; the cacheable prose and other variants stay stable.
   const live=Array.from(liveActions).flatMap(action=>{
