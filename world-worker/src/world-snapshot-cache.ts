@@ -15,6 +15,8 @@ export async function cachedWorldSnapshot(bucket:R2Bucket|undefined,allowHistori
     if(!value || typeof value.capturedAt!=="string" || !Number.isFinite(Date.parse(value.capturedAt)) ||
        !value.snapshot || typeof value.snapshot!=="object" ||
        !("world" in value.snapshot) || !("position" in value.snapshot))return null;
+    const world=value.snapshot.world as {state?:Record<string,unknown>}|undefined;
+    if(world?.state)delete world.state.hourlyPlanning;
     return value;
   } catch(error) {
     console.error("Unable to read R2 world snapshot",error);
@@ -60,6 +62,9 @@ async function archivedWorldSnapshot(bucket:R2Bucket):Promise<CachedWorldSnapsho
       if(!world || !position || !archive.generatedAt || !Number.isFinite(Date.parse(archive.generatedAt)))continue;
       const state=typeof world.state==="string"?JSON.parse(world.state):world.state;
       if(!state || typeof state!=="object" || !("emotions" in state))continue;
+      // Historical private ledgers can contain durable planner state; never
+      // reconstruct it into a public fallback snapshot.
+      delete (state as Record<string,unknown>).hourlyPlanning;
       const events=(archive.ledgers?.events??[]).filter(e=>
         ["thought","tool","belief","identity"].includes(e.kind) ||
         (e.kind==="world" && e.action==="ORACLE_WHISPER") ||

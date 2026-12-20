@@ -17,6 +17,7 @@ export type Env = BudgetEnv & {
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
+  HOURLY_PURSUIT_ENABLED?: string;
   AFFECT_SHADOW_ENABLED?: string;
   ORACLE_MODEL?: string;
   KNOWLEDGEABLE_ORACLE?: string;

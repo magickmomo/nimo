@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
+
+const {tick,default:worker}=await loadWorldWorker();
+const answer={candidates:[{type:"interest",pursuit:"Write",evidence:"Workspace exists"}],selected:{
+ type:"interest",goal:"Write one garden observation",why:"Document a useful detail",successCriteria:["Document saved"],firstStep:"Write a document",
+ completionProof:{events:[{action:"WRITE_OK",contains:null}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null},
+}};
+const planReply=()=>Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(answer)}]}],usage:{input_tokens:6000,output_tokens:1200}});
+const actorReply=()=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"remember",text:"A garden observation.",intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+function fixture(t,flag="true"){
+ const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+ const RealDate=Date;
+ let ms=RealDate.parse("2026-12-20T12:00:00Z");
+ globalThis.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[ms]));}static now(){return ms;}};
+ t.after(()=>{globalThis.Date=RealDate;});
+ sqlite.exec("UPDATE world_control SET autonomous_enabled=1; UPDATE world_settings SET hunger_rate=0; UPDATE world_position SET x=4,y=4; UPDATE world SET next_tick='2026-12-20T11:00:00Z',state=json_set(state,'$.lastTick','2026-12-20T11:00:00Z')");
+ const archives=new Map();
+ const env={DB,OPENAI_API_KEY:"offline",OPENAI_MODEL:"gpt-6-luna",WORLD_INTERNAL_SECRET:"test",API_BUDGET_ENABLED:"true",
+ HOURLY_PURSUIT_ENABLED:flag,ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",
+ EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",COMPACT_CONTEXT:"true",
+ WORLD_PROMPT_CACHE_PILOT:"true",LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",REST_ACTION_ENABLED:"false",CURIOSITY_ENABLED:"false",
+ ARCHIVES:{put:async(key,body)=>archives.set(key,body),head:async()=>null,get:async key=>archives.has(key)?{text:async()=>archives.get(key),json:async()=>JSON.parse(archives.get(key))}:null,
+ list:async({prefix})=>({objects:[...archives.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key})),truncated:false})}};
+ return {env,sqlite,archives,advance:n=>{ms+=n;},state:()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state)};
+}
+const isPlan=p=>p.text?.format?.name==="hourly_pursuit";
+const context=p=>JSON.parse(p.input.at(-1).content);
+test("production tick persists hourly plan, shares budget, retires verified completion and renews",async t=>{
+ const f=fixture(t),requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  if(isPlan(p)){assert.equal(p.reasoning.effort,"high");assert.equal(p.max_output_tokens,6000);return planReply();}
+  return actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"active");
+ assert.equal(requests.length,1);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM api_budget_calls WHERE purpose='cognition'").get().n,1);
+ assert.equal([...f.archives.values()].map(JSON.parse).find(a=>a.format==="nimo-hourly-plan-v1").status,"selected");
+ f.advance(120000);
+ assert.equal((await tick({...f.env})).status,"ok");
+ assert.equal(context(requests[1]).hourlyPursuit.goal,answer.selected.goal);
+ f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','WRITE_OK','Document saved',?)").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(context(requests[2]).hourlyPursuit,undefined);
+ assert.equal(context(requests[2]).currentIntention,null);
+ assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(requests.filter(isPlan).length,1);
+ f.advance(3600000);assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(context(requests.at(-1)).previousPursuit.status,"completed");
+ assert.equal(requests.filter(isPlan).length,2);
+ const background=[];
+ const snapshot=await worker.fetch(new Request("https://world.test/snapshot",{headers:{Authorization:"Bearer test"}}),f.env,{waitUntil:p=>background.push(p)});
+ await Promise.all(background);
+ assert.equal(JSON.parse(f.archives.get("snapshots/world-public-v1.json")).snapshot.world.state.hourlyPlanning,undefined);
+ assert.equal(snapshot.status,200);
+ assert.equal((await snapshot.json()).world.state.hourlyPlanning,undefined);
+ const denied=await worker.fetch(new Request("https://world.test/hourly-pursuit/export?date=2026-12-20"),f.env);
+ assert.equal(denied.status,401);
+ const audit=await worker.fetch(new Request("https://world.test/hourly-pursuit/export?date=2026-12-20",{headers:{Authorization:"Bearer test"}}),f.env);
+ assert.equal(audit.status,200);assert.ok((await audit.json()).records.some(x=>x.status==="completed"));
+ console.log("Routine request bytes (hourly active/retired)",requests.slice(1,3).map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+test("planner failure falls back and is not retried within the hour",async t=>{
+ const f=fixture(t),requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{const p=JSON.parse(init.body);requests.push(p);return isPlan(p)?Response.json({error:"invalid"},{status:500}):actorReply();});
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"failed");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(context(requests[1]).hourlyPursuit,undefined);
+ assert.equal(requests.filter(isPlan).length,1);
+});
+test("feature off and sleeping do not issue planner requests",async t=>{
+ const f=fixture(t,"false"),requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{requests.push(JSON.parse(init.body));return actorReply();});
+ assert.equal((await tick(f.env)).status,"ok");assert.equal(requests.filter(isPlan).length,0);
+ assert.equal(f.state().hourlyPlanning,undefined);
+ f.sqlite.exec("UPDATE world_control SET autonomous_enabled=0");f.advance(120000);
+ assert.equal((await tick({...f.env,HOURLY_PURSUIT_ENABLED:"true"})).status,"sleeping");
+ assert.equal(requests.length,1);
+});
+test("no budget or archive means no planner request",async t=>{
+ const f=fixture(t);
+ let calls=0;t.mock.method(globalThis,"fetch",async(_url,init)=>{assert.ok(!isPlan(JSON.parse(init.body)));calls++;return actorReply();});
+ assert.equal((await tick({...f.env,API_BUDGET_ENABLED:"false"})).status,"ok");
+ assert.equal(calls,1);assert.equal(f.state().hourlyPlanning,undefined);
+});
+
+test("budget denial is recorded without a provider request or retry storm",async t=>{
+ const f=fixture(t),requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{requests.push(JSON.parse(init.body));return actorReply();});
+ f.sqlite.exec("INSERT INTO api_budget_stop(id,reason) VALUES(1,'test stop')");
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"failed");
+ assert.equal(requests.length,0);
+ assert.ok([...f.archives.values()].map(JSON.parse).some(x=>x.status==="budget_blocked"));
+ f.sqlite.exec("DELETE FROM api_budget_stop");f.advance(120000);
+ assert.equal((await tick(f.env)).status,"ok");assert.equal(requests.filter(isPlan).length,0);
+});
