@@ -453,9 +453,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
       // One rejection earns a constrained retry on the next normal decision.
       // No immediate model call and no persistent narrowing after success.
-      if(cachedWorldPrompt&&reasonCode==="plan_first_step_unavailable"&&diagnostic){
-        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true')) WHERE id=1 AND next_tick=?")
-          .bind(leaseUntil).run();
+      if(cachedWorldPrompt&&diagnostic&&(reasonCode==="plan_first_step_unavailable"||reasonCode==="plan_step_invalid")){
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true'),'$.lastDecisionRejection',json(?)) WHERE id=1 AND next_tick=?")
+          .bind(JSON.stringify(diagnostic),leaseUntil).run();
       }
       await releaseDecisionSlot();
       return { status: "model_error" };
@@ -698,7 +698,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     };
   }
   delete (next as BudgetWorldState).budgetPause;
-  if(modelTrace!==undefined&&!pendingMessage)delete next.retryOfferedActions;
+  if(modelTrace!==undefined&&!pendingMessage){delete next.retryOfferedActions;delete next.lastDecisionRejection;}
   const saved=JSON.stringify(next);
   if (d.reflectionCommitment) {
     const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);
