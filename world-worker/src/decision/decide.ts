@@ -90,6 +90,7 @@ export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "conten
 export type DecisionContext = {
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
+  hourlyPursuit?: {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -116,7 +117,7 @@ export type DecisionContext = {
 export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
-  travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  travel,experimentalGoalReview,hourlyPursuit,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -305,6 +306,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
+    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Pursue this hourly objective through concrete actions and bounded subgoals. Respond to essential needs and visitors when necessary. If accomplished, find a distinct worthwhile extension; do not repeat completed work."}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
