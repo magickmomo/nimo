@@ -12,15 +12,17 @@ export function planningContext(c){
  const history=c.history.filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
  const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
  const context={guide,at:c.at,priorGoal:c.priorGoal,previousPursuit:c.previousPursuit??null,fullness:c.fullness,position:c.position,
-  knownObjects:c.objects,localPerception:c.perception,knownTools:c.tools,localMenu:c.menu,
+  knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,80),note:text(o.note,180),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
+  localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:c.tools,localMenu:c.menu?{tools:c.menu.tools,travelObjectIds:c.menu.travelObjectIds}:null,
   food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.wildflowers,
-  projects:c.projects.slice(0,8),workspace:c.workspace,sketchbook:c.sketchbook,
+  projects:c.projects.slice(0,8).map(p=>({id:p.id,title:text(p.title,120),status:p.status,objective:text(p.objective,350),nextStep:text(p.next_step,350),progress:text(p.progress_note,400)})),workspace:c.workspace,sketchbook:c.sketchbook,
   oracle:c.oracle,memories:c.memories.slice(0,24).map(m=>({id:m.id,subject:text(m.subject,120),statement:text(m.statement,420),confidence:m.confidence,status:m.status})),
   recentOutcomeCounts:counts,recentEvidence:history.slice(0,36).map(e=>({id:e.id,action:e.action,kind:e.kind,at:e.created_at,content:text(e.content,180)}))};
  // Fit the request by dropping oldest optional history, never truncating JSON.
  while(Buffer.byteLength(JSON.stringify(context))>42000){
    if(context.recentEvidence.length>6)context.recentEvidence.pop();
    else if(context.memories.length>4)context.memories.pop();
+   else if(context.knownObjects?.some(o=>o.note)){for(const o of context.knownObjects)o.note="";}
    else throw Error("Hourly context exceeds maximum");
  }
  return context;
