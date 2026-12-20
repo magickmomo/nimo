@@ -1,12 +1,12 @@
-name: Nimo hourly pursuit experiment
+name: Nimo hourly pursuit paid retest
 on:
   push:
-    branches: [experiment/hourly-pursuit-20261220]
+    branches: [experiment/hourly-pursuit-retest-20261220]
     paths: ['.github/workflows/hourly-pursuit-experiment.yml']
 permissions:
   contents: read
 concurrency:
-  group: nimo-hourly-pursuit-20261220
+  group: nimo-hourly-pursuit-retest-20261220
   cancel-in-progress: false
 jobs:
   replay:
@@ -38,11 +38,18 @@ jobs:
         run: |
           umask 077
           node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
-      - name: Verify two hourly pursuits against the live copy (no paid calls)
+      - name: Paid matched replay after schema fix (5p total hard cap)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-only --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json" || { cat "$RUNNER_TEMP/replay.json"; exit 1; }
-          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({snapshot:r.snapshot,capturedAt:r.capturedAt,decisions:r.decisions,plans:r.plans.length,stop:r.stop,mode:r.mode})); if(r.plans.length!==2||r.mode!=="scripted")process.exit(1)' "$RUNNER_TEMP/replay.json"
+          set +e
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-compare --paid-cap-pence 5 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
+          rc=$?
+          set -e
+          if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
+          test -s "$RUNNER_TEMP/replay.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({capPence:r.capPence, comparable:r.comparable, control:{...r.control,steps:undefined,requests:undefined},candidate:{...r.candidate,steps:undefined,requests:undefined}}))' "$RUNNER_TEMP/replay.json"
       - name: Remove private snapshot
         if: always()
         run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
