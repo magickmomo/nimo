@@ -1,0 +1,60 @@
+name: Nimo hourly pursuit experiment
+on:
+  push:
+    branches: [experiment/hourly-pursuit-20261220]
+    paths: ['.github/workflows/hourly-pursuit-experiment.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-hourly-pursuit-20261220
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: npm test --prefix world-worker
+      - name: Export one fresh live snapshot (read-only)
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Offline matched replay against the live copy
+        run: |
+          umask 077
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json"
+      - name: Paid matched replay (5p total hard cap)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          set +e
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-compare --paid-cap-pence 5 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
+          rc=$?
+          set -e
+          if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
+          test -s "$RUNNER_TEMP/replay.json"
+      - name: Remove private snapshot
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hourly-replay-summary
+          path: ${{ runner.temp }}/replay.json
+          retention-days: 7
