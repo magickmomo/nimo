@@ -10,4 +10,4 @@ export { isCriticalFullness, readNeedEvidence, type NeedEffect, type UrgentNeed 
 export { eligibleEvent } from "./validate-memory-proposals";
 export { describeMeal } from "./measured-outcome";
 export { rememberActionOutcome } from "./action-evidence";
-export { actionOutcomeFacts, actionEvidenceQuery } from "./action-outcome-recall";
+export { actionOutcomeFacts, actionEvidenceQuery, recallActionOutcomes, type OutcomeRecallContext } from "./action-outcome-recall";
