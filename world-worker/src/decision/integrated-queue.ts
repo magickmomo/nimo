@@ -1,6 +1,6 @@
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import type {Decision,DecisionTool} from "../decision-schema";
-import {chainActions,decodeSequenceStep,integratedActions} from "./action-sequence";
+import {chainActions,decodeSequenceStep,integratedActions,trimRepeatedPlotSteps} from "./action-sequence";
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 
 export const queueDecisionName="decide_turn";
@@ -68,7 +68,7 @@ export function integratedQueueTail(decision:Decision,next:unknown):QueueTailSel
     const plan=[decision.toolCall,...tail];
     if(plan.slice(0,-1).some(tool=>!tool||!chainActions.has(tool.name)))
       return {sequenceTailDropped:"plan_step_invalid"};
-    return {sequenceTail:tail};
+    return {sequenceTail:trimRepeatedPlotSteps(decision.toolCall,tail)};
   }catch(error){
     if(error instanceof DecisionFailure&&error.code==="plan_step_invalid")
       return {sequenceTailDropped:error.code};
