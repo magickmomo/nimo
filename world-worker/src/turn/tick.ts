@@ -73,7 +73,10 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-export async function tick(env: Env, experiment = false) {
+// Optional isolated replay hook; production callers never supply it.
+type HourlyPursuit = {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
+type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit:HourlyPursuit;rotated:boolean}>;
+export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
   // Sleep stops decisions *before* any model call or usage quota reservation.
@@ -330,6 +333,18 @@ export async function tick(env: Env, experiment = false) {
   let modelTrace:number|undefined;
   let carrySequence:ActionSequence|undefined;
   let pickedFruitToEat:number|undefined;
+  const hourlySelection=hourly&&!pendingMessage?await hourly({
+    at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
+    position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
+    food,garden,vending,wildflowers,projects,workspace,
+    sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
+      drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
+    oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),
+    memories:longTermMemories,history,
+  },now):undefined;
+  if(hourlySelection?.rotated){
+    state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;
+  }
   const queued=state.actionSequence;
   // Claim a saved step at most once. A crash drops the plan rather than replaying
   // an action whose side effects may already have committed.
@@ -339,7 +354,7 @@ export async function tick(env: Env, experiment = false) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+  if(queued&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
     (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
@@ -349,7 +364,7 @@ export async function tick(env: Env, experiment = false) {
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
     if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
-      const content=queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
+      const content=hourlySelection?.rotated?"Plan stopped: hourly pursuit renewed.":queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
         :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
@@ -357,7 +372,7 @@ export async function tick(env: Env, experiment = false) {
       history.unshift({id,kind:"tool",created_at:now.toISOString(),content,action:"PLAN_STOPPED"});
     }
     // Faster action timing must never make another paid decision eligible early.
-    if(!experiment&&queued?.modelNotBefore&&queued.modelNotBefore>now.getTime()){
+    if(!experiment&&!hourlySelection?.rotated&&queued?.modelNotBefore&&queued.modelNotBefore>now.getTime()){
       await releaseDecisionSlot(queued.modelNotBefore);
       return {status:"not_due"};
     }
@@ -391,7 +406,7 @@ export async function tick(env: Env, experiment = false) {
       }
     };
     try {
-      d=await decide(env,{experimentalGoalReview,
+      d=await decide(env,{experimentalGoalReview,hourlyPursuit:hourlySelection?.pursuit,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
@@ -438,9 +453,9 @@ export async function tick(env: Env, experiment = false) {
       await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
       // One rejection earns a constrained retry on the next normal decision.
       // No immediate model call and no persistent narrowing after success.
-      if(cachedWorldPrompt&&reasonCode==="plan_first_step_unavailable"&&diagnostic){
-        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true')) WHERE id=1 AND next_tick=?")
-          .bind(leaseUntil).run();
+      if(cachedWorldPrompt&&diagnostic&&(reasonCode==="plan_first_step_unavailable"||reasonCode==="plan_step_invalid")){
+        await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true'),'$.lastDecisionRejection',json(?)) WHERE id=1 AND next_tick=?")
+          .bind(JSON.stringify(diagnostic),leaseUntil).run();
       }
       await releaseDecisionSlot();
       return { status: "model_error" };
@@ -683,7 +698,7 @@ export async function tick(env: Env, experiment = false) {
     };
   }
   delete (next as BudgetWorldState).budgetPause;
-  if(modelTrace!==undefined&&!pendingMessage)delete next.retryOfferedActions;
+  if(modelTrace!==undefined&&!pendingMessage){delete next.retryOfferedActions;delete next.lastDecisionRejection;}
   const saved=JSON.stringify(next);
   if (d.reflectionCommitment) {
     const committed=await persistReflection(env.DB,saved,leaseUntil,state.tickCount,d.reflectionCommitment.project);

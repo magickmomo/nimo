@@ -13,7 +13,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],fixedTrave
     .json_schema.schema.properties.toolCall as {anyOf:Variant[]};
   const offered=restrictToCurrentMenu?new Map(variants(false).anyOf.map(
     ({properties})=>[properties?.name?.enum?.[0],properties])):null;
-  const choices=variants(true).anyOf.flatMap(({properties})=>{
+  const choices=variants(!restrictToCurrentMenu).anyOf.flatMap(({properties})=>{
     const action=properties?.name?.enum?.[0];
     if(!properties||!action||action==="travel_to_object"||
       (restrictToCurrentMenu&&!menu.tools.includes(action)))return [];
@@ -23,7 +23,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],fixedTrave
       // Only the recovery call uses changing IDs; steady-state cache remains fixed.
       const liveEnum=key!=="status"&&key!=="changeType";
       const current=offered?.get(action)?.[key];
-      fields[key]=current?.enum?.length?current:field.enum&&liveEnum?{type:field.type}:field;
+      fields[key]=current?.enum?.length?current:(!restrictToCurrentMenu&&action==="plant_seed"&&key==="seed")?{type:["string","null"],description:"Held seed packet ID, or null when no seeds are held."}:field.enum&&liveEnum?{type:field.type}:field;
     }
     return [object(fields)];
   });

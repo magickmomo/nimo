@@ -90,6 +90,7 @@ export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "conten
 export type DecisionContext = {
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
+  hourlyPursuit?: {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -116,7 +117,7 @@ export type DecisionContext = {
 export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
-  travel,experimentalGoalReview,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  travel,experimentalGoalReview,hourlyPursuit,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -282,6 +283,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
+    ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:"Needs two free bag slots."}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,registered:!!t.registered,tested:!!t.tested})),
@@ -305,6 +308,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
+    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Pursue this hourly objective through concrete actions and bounded subgoals. Respond to essential needs and visitors when necessary. If accomplished, find a distinct worthwhile extension; do not repeat completed work."}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
@@ -476,7 +480,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(integrated&&calls[0].name!==queueDecisionName)
     throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
-  const integratedSelection=integrated?unpackQueueDecision(stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices):null;
+  const integratedSelection=integrated?unpackQueueDecision(stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices,stableMode):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;

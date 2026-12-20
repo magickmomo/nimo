@@ -20,23 +20,26 @@ const diagnosticActions=new Set([
 ]);
 
 type FirstStepProblem="action_unavailable"|"enum_mismatch"|"argument_shape"|"choice_invalid";
-type FirstStepDiagnostic={
+export type FirstStepDiagnostic={
   rejectionStage:"queue_first_step";
   problem:FirstStepProblem;
   attemptedAction:string;
   field?:string;
   offeredValueCount?:number;
+  missingFields?:string[];
+  unexpectedFieldCount?:number;
 };
 
 export class DecisionFailure extends Error {
   constructor(readonly code:DecisionFailureCode, message:string,readonly diagnostic?:FirstStepDiagnostic){super(message);}
 }
-export function firstStepDiagnostic(problem:FirstStepProblem,action:unknown,field?:{name:string;count:number}):FirstStepDiagnostic {
+export function firstStepDiagnostic(problem:FirstStepProblem,action:unknown,field?:{name:string;count:number},shape?:{missingFields:string[];unexpectedFieldCount:number}):FirstStepDiagnostic {
   return {
     rejectionStage:"queue_first_step",problem,
     attemptedAction:typeof action==="string"&&diagnosticActions.has(action)?action:"unknown",
     // Only pass field names and counts from the trusted tool schema.
     ...(field?{field:field.name,offeredValueCount:field.count}:{}),
+    ...(shape??{}),
   };
 }
 export function failureDiagnostic(error:unknown):FirstStepDiagnostic|undefined {

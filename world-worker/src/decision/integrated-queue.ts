@@ -1,3 +1,4 @@
+import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import type {Decision,DecisionTool} from "../decision-schema";
 import {chainActions,decodeSequenceStep,integratedActions} from "./action-sequence";
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
@@ -26,7 +27,7 @@ export function integratedQueueTool(choices:readonly NativeAction[]){
 
 /** Convert the wrapper back to the existing native decision path, to preserve
  * all thought, visitor, goal and tool-argument validation and redaction. */
-export function unpackQueueDecision(raw:string|undefined,choices:readonly NativeAction[]){
+export function unpackQueueDecision(raw:string|undefined,choices:readonly NativeAction[],stableMode=false){
   const parsed=decisionStage("tool_arguments_invalid",()=>JSON.parse(raw??"{}")) as {now?:Record<string,unknown>;next?:unknown}|null;
   const now=parsed?.now;
   const selected=choices.find(choice=>choice.name===now?.action);
@@ -35,9 +36,17 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
       firstStepDiagnostic("action_unavailable",now?.action));
   const {action,...args}=now;
   const {properties,required}=selected.parameters;
-  if(required.some(key=>!Object.hasOwn(args,key))||Object.keys(args).some(key=>!Object.hasOwn(properties,key)))
+  // The cached catalogue includes a seed field even with an empty bag.
+  // The live no-seed variant intentionally allows a safe attempt and explains
+  // the missing resource. A valid seed ID (or null) cannot plant anything
+  // here; only normalize this known catalogue/live mismatch.
+  if(stableMode&&selected.name==="plant_seed"&&!Object.hasOwn(properties,"seed")&&
+    (args.seed===null||typeof args.seed==="string"&&isAllotmentSeed(args.seed)))delete args.seed;
+  const missingFields=required.filter(key=>!Object.hasOwn(args,key));
+  const unexpectedFieldCount=Object.keys(args).filter(key=>!Object.hasOwn(properties,key)).length;
+  if(missingFields.length||unexpectedFieldCount)
     throw new DecisionFailure("plan_step_invalid","Use the offered first-action arguments",
-      firstStepDiagnostic("argument_shape",selected.name));
+      firstStepDiagnostic("argument_shape",selected.name,undefined,{missingFields,unexpectedFieldCount}));
   for(const [key,property] of Object.entries(properties)){
     const values=(property as {enum?:unknown[]}).enum;
     if(values&&!values.includes(args[key]))
