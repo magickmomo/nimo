@@ -81,17 +81,20 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
-  const requests=[],steps=[],plans=[];
+  const requests=[],steps=[],plans=[],plannerCalls=[];
   const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object"}};
     const body=JSON.stringify(payload);
+    const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*0.25+payload.max_output_tokens*0.5)*1.25);
     if(!budget.reserve(reserve)){stop="cap";throw Error("Hourly cap");}
     const response=await send("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.OPENAI_API_KEY},body,signal:AbortSignal.timeout(120000)});
+    call.httpStatus=response.status;
     if(!response.ok){stop="planner_http_"+response.status;throw Error("Hourly provider failure");}
     const data=await response.json(), usage=data.usage;
     if(!usage||!Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens)){stop="planner_missing_usage";throw Error("Missing hourly usage");}
-    budget.settle(Math.ceil((usage.input_tokens*0.25+usage.output_tokens*0.5)*1.25));
+    call.input=usage.input_tokens;call.output=usage.output_tokens;call.reasoningTokens=usage.output_tokens_details?.reasoning_tokens??null;
+    call.charge=Math.ceil((usage.input_tokens*0.25+usage.output_tokens*0.5)*1.25);budget.settle(call.charge);
     const message=data.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).find(c=>c.type==="output_text");
     if(!message||data.status!=="completed"){stop=data.incomplete_details?.reason==="max_output_tokens"?"planner_output_limit":"planner_incomplete";throw Error("Incomplete hourly choice");}
     return JSON.parse(message.text);
@@ -200,7 +203,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,plans,microGBP:budget?.total??null,
+      ...stats,plans,plannerCalls,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
