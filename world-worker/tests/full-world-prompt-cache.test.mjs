@@ -10,7 +10,7 @@ const file=readFileSync(new URL("../src/decision/world-prompt-pilot.ts",import.m
 const digest=Buffer.from(file.match(/DIGEST="([a-f0-9]{64})"/)[1],"hex");
 const reply=args=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
   usage:{input_tokens:5300,output_tokens:100,input_tokens_details:{cached_tokens:3257}}});
-const liveNames=new Set(["travel_to_object","eat_fruit","sell_item"]);
+const liveNames=new Set(["travel_to_object","eat_fruit","eat_item","sell_item"]);
 const variants=p=>p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
 const stableTools=p=>{const tools=structuredClone(p.tools);const now=tools[0].parameters.properties.now;now.anyOf=now.anyOf.filter(n=>!n.properties.choice?.anyOf?.every(v=>liveNames.has(v.properties.action.enum[0])));return tools;};
 const remember={now:{action:"remember",text:"Sample memory.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
@@ -421,6 +421,7 @@ test("live action schema only offers reachable object IDs, carried fruit and loc
       ["travel_to_object","objectId",ctx.availability.travelObjectIds],
       ["eat_fruit","fruit",ctx.availability.localTargets.find(a=>a.name==="eat_fruit")?.fruits??[]],
       ["sell_item","item",ctx.availability.localTargets.find(a=>a.name==="sell_item")?.items??[]],
+      ["eat_item","item",ctx.availability.localTargets.find(a=>a.name==="eat_item")?.items??[]],
     ]){
       const variant=actions.find(a=>a.properties.action.enum[0]===name);
       if(expected.length)assert.deepEqual(variant.properties[key].enum,expected);
@@ -432,6 +433,7 @@ test("live action schema only offers reachable object IDs, carried fruit and loc
   sqlite.exec("UPDATE world_position SET x=10,y=4; INSERT INTO world_food_inventory(fruit) VALUES('amber'); INSERT INTO garden_inventory(kind) VALUES('carrot');");
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_fruit"));
+  assert.ok(!variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_item"),"carried crops are not consumable in the current world");
   assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="sell_item"));
   sqlite.exec("UPDATE world_position SET x=4,y=4; DELETE FROM world_food_inventory;");
   assert.equal((await tick(env,true)).status,"ok");
