@@ -1,10 +1,12 @@
 import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
+import {actionOutcomeFacts} from "../memory/action-outcome-recall";
 import {budgetFetch,BudgetBlocked} from "../api-budget";
 import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
 
-export type HourlyState={startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
+type PursuitMemory={startedAt:number;status:HourlyState["status"];goal:string;type:Selected["type"]};
+export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
 /** Deliberately exclude raw prompts, candidates, and evidence identifiers. */
 export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntentionView|null {
  if(!state)return null;
@@ -80,14 +82,25 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  if(prior&&ms<prior.expiresAt)return {...active(prior),rotated,completed};
  if(env.API_BUDGET_ENABLED!=="true"||!env.ARCHIVES)return {rotated,completed};
  const previous=prior?.selected?{...prior.selected,startedAt:prior.startedAt,expiresAt:prior.expiresAt,status:prior.status}:null;
- const record:HourlyState={startedAt:ms,expiresAt:ms+HOUR_MS,status:"attempted",
+ const recentPursuits:PursuitMemory[]=[...(prior?.selected?[{startedAt:prior.startedAt,status:prior.status,goal:prior.selected.goal,type:prior.selected.type}]:[]),...(prior?.recentPursuits??[])].slice(0,3);
+ const record:HourlyState={recentPursuits,startedAt:ms,expiresAt:ms+HOUR_MS,status:"attempted",
    baselineId:Math.max(0,...raw.history.map(e=>e.id).filter(Number.isSafeInteger)),receipts:[]};
  // Persist the claim before any paid request; no repeated calls after crash or failure.
  if(!await save(env,world,lease,record))return {rotated:false,lostLease:true};
  const key=auditKey(ms)+".json";
  let request:Record<string,unknown>|undefined,response:unknown;
  try{
+   // Reuse measured outcomes already stored by the actor. Only include fruit
+   // identities Nimo has seen or carries, and keep the existing fact budget.
+   const food=raw.food as {trees?:{seen_fruit?:string|null}[];inventory?:{fruit:string}[]}|undefined;
+   const fruits=[...new Set([...(food?.inventory??[]).map(f=>f.fruit),
+     ...(food?.trees??[]).flatMap(t=>t.seen_fruit?[t.seen_fruit]:[])])].slice(0,8);
+   let observedActionHistory:string[]=[];
+   try{observedActionHistory=await actionOutcomeFacts(env.DB,{
+     options:fruits.map(target=>({action:"eat_fruit",target})),needs:["fullness"],
+   });}catch{console.warn("NIMO_HOURLY_OUTCOME_READ_FAILED");}
    request=plannerRequest(planningContext({...raw,previousPursuit:previous,
+     recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2),observedActionHistory,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true",
        createdTools:env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER}}));
