@@ -21,7 +21,7 @@ function fixture(t,flag="true"){
  HOURLY_PURSUIT_ENABLED:flag,ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",
  EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",COMPACT_CONTEXT:"true",
  WORLD_PROMPT_CACHE_PILOT:"true",LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",REST_ACTION_ENABLED:"false",CURIOSITY_ENABLED:"false",
- ARCHIVES:{put:async(key,body)=>archives.set(key,body),get:async key=>archives.has(key)?{text:async()=>archives.get(key)}:null,
+ ARCHIVES:{put:async(key,body)=>archives.set(key,body),head:async()=>null,get:async key=>archives.has(key)?{text:async()=>archives.get(key),json:async()=>JSON.parse(archives.get(key))}:null,
  list:async({prefix})=>({objects:[...archives.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key})),truncated:false})}};
  return {env,sqlite,archives,advance:n=>{ms+=n;},state:()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state)};
 }
@@ -51,7 +51,10 @@ test("production tick persists hourly plan, shares budget, retires verified comp
  f.advance(3600000);assert.equal((await tick(f.env)).status,"hourly_planned");
  assert.equal(context(requests.at(-1)).previousPursuit.status,"completed");
  assert.equal(requests.filter(isPlan).length,2);
- const snapshot=await worker.fetch(new Request("https://world.test/snapshot",{headers:{Authorization:"Bearer test"}}),f.env);
+ const background=[];
+ const snapshot=await worker.fetch(new Request("https://world.test/snapshot",{headers:{Authorization:"Bearer test"}}),f.env,{waitUntil:p=>background.push(p)});
+ await Promise.all(background);
+ assert.equal(JSON.parse(f.archives.get("snapshots/world-public-v1.json")).snapshot.world.state.hourlyPlanning,undefined);
  assert.equal(snapshot.status,200);
  assert.equal((await snapshot.json()).world.state.hourlyPlanning,undefined);
  const denied=await worker.fetch(new Request("https://world.test/hourly-pursuit/export?date=2026-12-20"),f.env);
@@ -83,4 +86,16 @@ test("no budget or archive means no planner request",async t=>{
  let calls=0;t.mock.method(globalThis,"fetch",async(_url,init)=>{assert.ok(!isPlan(JSON.parse(init.body)));calls++;return actorReply();});
  assert.equal((await tick({...f.env,API_BUDGET_ENABLED:"false"})).status,"ok");
  assert.equal(calls,1);assert.equal(f.state().hourlyPlanning,undefined);
+});
+
+test("budget denial is recorded without a provider request or retry storm",async t=>{
+ const f=fixture(t),requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{requests.push(JSON.parse(init.body));return actorReply();});
+ f.sqlite.exec("INSERT INTO api_budget_stop(id,reason) VALUES(1,'test stop')");
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"failed");
+ assert.equal(requests.length,0);
+ assert.ok([...f.archives.values()].map(JSON.parse).some(x=>x.status==="budget_blocked"));
+ f.sqlite.exec("DELETE FROM api_budget_stop");f.advance(120000);
+ assert.equal((await tick(f.env)).status,"ok");assert.equal(requests.filter(isPlan).length,0);
 });
