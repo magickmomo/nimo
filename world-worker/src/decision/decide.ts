@@ -308,7 +308,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
-    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Pursue this hourly objective through concrete actions and bounded subgoals. Respond to essential needs and visitors when necessary. If accomplished, find a distinct worthwhile extension; do not repeat completed work."}}:{}),
+    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Work toward this pursuit while it is useful; essential needs and visitors may take priority. Once its success criteria are met, choose other useful actions; do not repeat completed work."}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
