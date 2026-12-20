@@ -7,7 +7,7 @@ import type { SaleQuote } from "../garden";
 import type { FirstStepDiagnostic } from "../decision/decision-failure";
 import type { IntentionProgress } from "../intention-progress";
 
-export type WorldState = BaseWorldState & {restPause?:RestPause;lastRestRecap?:RestRecap;boundedGoal?:BoundedGoal|null;lastBoundedGoal?:GoalResolution;retryOfferedActions?:true;lastDecisionRejection?:FirstStepDiagnostic;flowerPickBagBlocked?:true;intentionProgress?:IntentionProgress;lastSocialDraftDay?:string;lastTerminalDraftDay?:string;lastTerminalAttemptDay?:string;lastSocialInvitationDay?:string;saleQuote?:SaleQuote;actionSequence?:ActionSequence;lastActionPlan?:{at:string;steps:DecisionTool[]};actionQueueStats?:{queuedCompleted:number;threeCompleted:number;lastAction:string;at:string}};
+export type WorldState = BaseWorldState & {hourlyPlanning?:import('../decision/live-hourly').HourlyState;restPause?:RestPause;lastRestRecap?:RestRecap;boundedGoal?:BoundedGoal|null;lastBoundedGoal?:GoalResolution;retryOfferedActions?:true;lastDecisionRejection?:FirstStepDiagnostic;flowerPickBagBlocked?:true;intentionProgress?:IntentionProgress;lastSocialDraftDay?:string;lastTerminalDraftDay?:string;lastTerminalAttemptDay?:string;lastSocialInvitationDay?:string;saleQuote?:SaleQuote;actionSequence?:ActionSequence;lastActionPlan?:{at:string;steps:DecisionTool[]};actionQueueStats?:{queuedCompleted:number;threeCompleted:number;lastAction:string;at:string}};
 type WorldRow = { id: number; state: string; next_tick: string };
 
 export async function getWorld(db: D1Database): Promise<{ state: WorldState; next_tick: string }> {

@@ -71,11 +71,13 @@ function lunaCharge(input:number,output:number,details?:CacheUsage){
  return Math.ceil((ordinary*0.10+reads*0.01+short*0.125+long*0.25+output*0.50)*1.25);
 }
 
-export function quote(body:string,purpose?:BudgetPurpose){
+export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
  const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_completion_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
  const price=prices[payload.model], max=payload.max_output_tokens??payload.max_completion_tokens??payload.max_tokens;
  const bytes=new TextEncoder().encode(body).length;
- if(!price||!Number.isSafeInteger(max)||!max||max<1||max>2200||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
+ const hourly=hourlyPlanner&&purpose==="cognition"&&payload.model==="gpt-6-luna"&&
+   (payload as {text?:{format?:{name?:string}}}).text?.format?.name==="hourly_pursuit"&&!payload.tools?.length;
+ if(!price||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
   throw new BudgetBlocked("Unsupported model, tool or request size");
  // Text-only requests: UTF-8 byte count plus generous provider framing allowance.
  const luna=purpose==="cognition"&&payload.model==="gpt-6-luna";
@@ -112,12 +114,13 @@ function memoryRetry(now:Date,monthly:number,reserve:number,limits:Limits,stoppe
  const nextDay=new Date(now);nextDay.setUTCHours(24,0,0,0);
  return new BudgetBlocked("Daily memory allowance exhausted",nextDay.toISOString(),"exhausted");
 }
-export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string,init:RequestInit,now=new Date()):Promise<Response>{
+export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string,init:RequestInit,now=new Date(),hourlyPlanner=false):Promise<Response>{
+ if(hourlyPlanner&&env.API_BUDGET_ENABLED!=="true")throw new BudgetBlocked("Hourly planner requires cognition budget");
  if(env.API_BUDGET_ENABLED!=="true")return fetch(url,init);
  const limits=purpose==="memory"?memoryLimits(env):{daily:DAILY_LIMIT,monthly:MONTHLY_LIMIT};
  if(!limits)throw new BudgetBlocked("Separate memory allowance not configured");
  if(typeof init.body!=="string")throw new BudgetBlocked("Request must have a bounded text body");
- const {model,price,reserve}=quote(init.body,purpose);
+ const {model,price,reserve}=quote(init.body,purpose,hourlyPlanner);
  const pilot=purpose==="cognition"&&model==="gpt-6-luna"&&env.STABLE_TRAVEL_PILOT==="true";
  const day=now.toISOString().slice(0,10),month=day.slice(0,7),id=crypto.randomUUID();
  // Single conditional write serializes concurrent claims in D1, within each purpose.

@@ -171,3 +171,17 @@ test("pilot releases the cognition allowance in 480 UK slots",()=>{
     assert.equal(budgetRetry(at(0),0,MONTHLY_LIMIT,5200,null,true).status,"exhausted");
   }
 });
+
+test("hourly exception admits only the Luna planner within existing cognition limits",async t=>{
+ const body=JSON.stringify({model:"gpt-6-luna",max_output_tokens:6000,text:{format:{name:"hourly_pursuit"}}});
+ assert.throws(()=>quote(body,"cognition"),/Unsupported/);
+ assert.throws(()=>quote(body,"memory",true),/Unsupported/);
+ assert.ok(quote(body,"cognition",true).reserve>0);
+ assert.throws(()=>quote(body.replace("6000","6001"),"cognition",true),/Unsupported/);
+ assert.throws(()=>quote(body.replace("hourly_pursuit","ordinary"),"cognition",true),/Unsupported/);
+ const {DB}=isolatedWorld();let calls=0;
+ t.mock.method(globalThis,"fetch",async()=>{calls++;return Response.json({usage:{input_tokens:5000,output_tokens:2000}});});
+ await assert.rejects(budgetFetch({DB},"cognition",url,{method:"POST",body},when,true),/requires cognition budget/);
+ await budgetFetch({DB,API_BUDGET_ENABLED:"true"},"cognition",url,{method:"POST",body},when,true);
+ assert.equal(calls,1);assert.ok((await budgetSnapshot(DB,when)).dailyMicropounds>0);
+});

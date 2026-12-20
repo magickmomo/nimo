@@ -65,6 +65,8 @@ INTENTION_PROGRESS = "true"
 AGGREGATE_GOAL_PROGRESS = "true"
 # Verify chosen goal finish lines on committed outcomes; no side planner.
 BOUNDED_GOALS = "true"
+# Hourly high-reasoning planner shares the existing cognition allowance. Off until reviewed.
+HOURLY_PURSUIT_ENABLED = "false"
 # Retire autonomous rest and work energy for now; keep legacy code for future experiments.
 REST_ACTION_ENABLED = "false"
 CURIOSITY_ENABLED = "false"

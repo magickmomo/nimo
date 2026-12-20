@@ -17,6 +17,7 @@ import { sketchbookSnapshot, sketchbookPage, type SketchFilter } from "../sketch
 import { recentTrace } from "../action-trace";
 import {listSocialDrafts} from "../social-drafts";
 import { decisionAuditExport } from "../decision-input-audit";
+import { hourlyAuditExport } from "../decision/live-hourly";
 import { advanceJourney, journeySnapshot, pauseJourney, resumeJourney } from "../journeys";
 import { publicEvents, journalPage, writtenJournalPage, type EventRow } from "../journal/events";
 import { exportLedger } from "../journal/export-ledger";
@@ -181,6 +182,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         ]);
         world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest") };
         delete world.state.saleQuote;
+        delete world.state.hourlyPlanning;
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
@@ -203,6 +205,12 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       const cursor=params.get("cursor")??undefined;
       try {return json(await decisionAuditExport(env.ARCHIVES,date,cursor));}
       catch(error){return json({error:error instanceof Error?error.message:"Decision archive unavailable"},400);}
+    }
+    if(path === "/hourly-pursuit/export" && request.method === "GET"){
+      if(!env.ARCHIVES)return json({error:"R2 archive binding unavailable"},503);
+      const params=new URL(request.url).searchParams;
+      try{return json(await hourlyAuditExport(env.ARCHIVES,params.get("date")??"",params.get("cursor")??undefined));}
+      catch{return json({error:"Hourly archive unavailable or invalid date"},400);}
     }
     if (path === "/archive/day" && request.method === "GET") {
       const day=new URL(request.url).searchParams.get("date")??"";

@@ -20,6 +20,7 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
   world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest")};
   delete world.state.lastSocialInvitationDay;
   delete world.state.lastDecisionRejection;
+  delete world.state.hourlyPlanning;
   const savedTerminalToday=world.state.lastTerminalDraftDay===new Date().toISOString().slice(0,10);
   const usedTerminalToday=world.state.lastTerminalAttemptDay===new Date().toISOString().slice(0,10);
   delete world.state.lastTerminalDraftDay;

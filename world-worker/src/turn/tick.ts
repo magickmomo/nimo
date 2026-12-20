@@ -20,6 +20,7 @@ import { BudgetBlocked, nextPilotSlot } from "../api-budget";
 import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
 import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
+import {liveHourly,type HourlyResult} from "../decision/live-hourly";
 import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/world";
 import { isConsumable, hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
@@ -73,7 +74,7 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
     ORDER BY v.id ASC LIMIT 1`).first<PendingVisitorMessage>();
 }
 
-// Optional isolated replay hook; production callers never supply it.
+// Optional isolated replay hook. Live planning is controlled by the independent feature flag.
 type HourlyPursuit = {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
 type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit?:HourlyPursuit;rotated:boolean;completed?:boolean}>;
 export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
@@ -332,7 +333,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   let modelTrace:number|undefined;
   let carrySequence:ActionSequence|undefined;
   let pickedFruitToEat:number|undefined;
-  const hourlySelection=hourly&&!pendingMessage?await hourly({
+  const livePlanner=!experiment&&(env.HOURLY_PURSUIT_ENABLED==="true"||state.hourlyPlanning?.status==="active");
+  const hourlyContext=()=>({
     at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,
@@ -340,7 +342,17 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
     oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),
     memories:longTermMemories,history,
-  },now):undefined;
+  });
+  const hourlySelection:HourlyResult|undefined=!pendingMessage
+    ? hourly?await hourly(hourlyContext(),now)
+      : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
+    :undefined;
+  if(hourlySelection?.lostLease)return {status:"already_claimed"};
+  // Give the planner its own lease rather than stacking two paid calls.
+  if(hourlySelection?.attempted){
+    await releaseDecisionSlot();
+    return {status:"hourly_planned"};
+  }
   if(hourlySelection?.rotated){
     // Persist the retirement before asking the actor. A failed actor response
     // must not resurrect the old goal on the next tick of the replay.
