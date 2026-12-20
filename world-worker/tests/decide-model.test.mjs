@@ -252,7 +252,7 @@ test("planting offers a safe attempt without seeds, then uses the selected seed 
   assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE content LIKE '%You need seeds in your bag to plant.%'").get());
   sqlite.exec("INSERT INTO garden_inventory(kind) VALUES('carrot_seeds')");
   assert.equal((await tick(env,true)).status,"ok");
-  assert.deepEqual(getTool(1).parameters.properties.seed.enum,["carrot_seeds"]);
+  assert.equal(getTool(1).parameters.properties.seed,undefined);
   const next=JSON.parse(payloads[1].input.split("\n\n")[1]);
   assert.ok(next.recentExperiences.some(event=>event.content.includes("You need seeds in your bag to plant.")));
   assert.ok(plot().planted_at>0);

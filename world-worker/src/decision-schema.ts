@@ -53,7 +53,8 @@ export type DecisionTool =
   | { name:"water_plot"|"harvest_crop"; plotId:string }
   | { name:"sell_item"; item:SaleableItem }
   | { name:"confirm_sale"; quantity:number }
-  | { name:"cancel_sale" };
+  | { name:"cancel_sale" }
+  | { name:"cancel_action_resolution"; reason:"cancelled"|"unavailable" };
 export type Decision = {
   action: DecisionAction;
   monologue: string;

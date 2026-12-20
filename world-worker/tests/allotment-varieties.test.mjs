@@ -21,12 +21,12 @@ test("the allotment migration preserves legacy turnips, seed packets and waterin
  assert.deepEqual(inventory().map(r=>r.kind),["watering_can","seed_packet","crop","carrot_seeds","tomato"]);
 });
 
-test("planting only offers the packets Nimo is carrying",async()=>{
+test("planting selects the plot and defers seed resolution",async()=>{
  const {buildActionMenu,decisionResponseFormat}=await importTypeScript(new URL("../src/action-menu.ts",import.meta.url));
  const menu=buildActionMenu({blockedInspectIds:[],blockedNoteIds:[]},[],[],[],false,undefined,undefined,
   {adjacent:false,inspected:true,itemIds:["carrot_seeds","tomato_seeds"]},
   {plotIds:["plot_001"],tools:["plant_seed"],seedIds:["carrot_seeds","seed_packet"],saleItems:[]});
  const schema=JSON.stringify(decisionResponseFormat(menu));
- assert.match(schema,/"seed":\{"type":"string","enum":\["carrot_seeds","seed_packet"\]\}/);
+ assert.doesNotMatch(schema,/"seed":/);
  assert.doesNotMatch(schema,/tomato_seeds/);
 });

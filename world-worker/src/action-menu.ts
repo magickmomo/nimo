@@ -224,8 +224,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
       nextStep:string(300),progressNote:string(500),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
     for(const name of ["take_can","fill_can"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
-    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:name==="harvest_crop"?remoteHarvestIds??menu.gardenPlotIds:menu.gardenPlotIds},
-      ...(name==="plant_seed"&&(catalogue||menu.gardenSeedIds?.length)?{seed:{type:"string",enum:menu.gardenSeedIds}}:{})}));}
+    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:name==="harvest_crop"?remoteHarvestIds??menu.gardenPlotIds:menu.plantPlotIds??menu.gardenPlotIds}}));}
     if(catalogue||menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
     if(catalogue||menu.saleQuote&&menu.tools.includes("confirm_sale"))variants.push(obj({name:{type:"string",enum:["confirm_sale"]},
       quantity:{type:"integer",enum:Array.from({length:menu.saleQuote?.max??0},(_,i)=>i+1)}}));

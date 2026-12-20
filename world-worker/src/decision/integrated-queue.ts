@@ -4,7 +4,7 @@ import {chainActions,decodeSequenceStep,integratedActions} from "./action-sequen
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 
 export const queueDecisionName="decide_turn";
-export const queueDecisionGuidance="\nChoose now and optionally 0–2 follow-ups that need no new information. Stop after a meal, purchase, sale or any single-step action. Later targets are known IDs (fruit or flower kind, direction for wildflower seed, well_001 for can); use seed only for plant_seed. Failure stops the queue.";
+export const queueDecisionGuidance="\nChoose now and optionally 0–2 follow-ups that need no new information. Stop after a meal, purchase, sale or any single-step action. Later targets are known IDs (fruit or flower kind, direction for wildflower seed, well_001 for can); use seed=null; planting resolves from live inventory. Failure stops the queue.";
 
 export type NativeAction={
   name:string;
@@ -36,10 +36,7 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
       firstStepDiagnostic("action_unavailable",now?.action));
   const {action,...args}=now;
   const {properties,required}=selected.parameters;
-  // The cached catalogue includes a seed field even with an empty bag.
-  // The live no-seed variant intentionally allows a safe attempt and explains
-  // the missing resource. A valid seed ID (or null) cannot plant anything
-  // here; only normalize this known catalogue/live mismatch.
+  // Older cached calls may include a seed; selection now occurs from the live inventory.
   if(stableMode&&selected.name==="plant_seed"&&!Object.hasOwn(properties,"seed")&&
     (args.seed===null||typeof args.seed==="string"&&isAllotmentSeed(args.seed)))delete args.seed;
   const missingFields=required.filter(key=>!Object.hasOwn(args,key));

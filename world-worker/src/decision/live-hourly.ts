@@ -26,10 +26,11 @@ const active=(state:HourlyState):HourlyResult=>{
 };
 
 async function save(env:Env,world:WorldState,lease:string,value:HourlyState,reset=false){
- const expr=reset?"json_remove(json_set(state,'$.hourlyPlanning',json(?),'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress','$.actionSequence')":"json_set(state,'$.hourlyPlanning',json(?))";
+ const expr=reset?"json_remove(json_set(state,'$.hourlyPlanning',json(?),'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress','$.actionSequence','$.pendingActionResolution')":"json_set(state,'$.hourlyPlanning',json(?))";
  const result=await env.DB.prepare("UPDATE world SET state="+expr+" WHERE id=1 AND next_tick=?")
    .bind(JSON.stringify(value),lease).run();
  if(result.meta.changes!==1)return false;
+ if(reset)delete world.pendingActionResolution;
  world.hourlyPlanning=value;
  return true;
 }

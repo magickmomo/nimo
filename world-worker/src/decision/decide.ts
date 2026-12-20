@@ -1,3 +1,4 @@
+import {decideActionResolution} from "./action-resolution-decision";
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalSchema,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
@@ -114,7 +115,7 @@ export type DecisionContext = {
   socialDraftInvitation?: boolean;
   oracleEncounter: {withinReach:boolean;invitation:string|null;status:string;remainingToday:number;cost?:number;remainingRun?:number};
 };
-export type ModelDecision = Decision & QueueTailSelection & {structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
+export type ModelDecision = Decision & QueueTailSelection & {actionResolutionConfirmed?:true;structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
   travel,experimentalGoalReview,hourlyPursuit,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
@@ -126,6 +127,8 @@ export async function decide(env: DecisionEnv, {
   onRequest: (payload:unknown)=>void;
 }): Promise<ModelDecision> {
   if (!env.OPENAI_API_KEY) throw new Error("AI key not configured");
+  if(state.pendingActionResolution&&!pendingMessage&&!urgentNeed)
+    return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest});
   const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
   const system = `You are Nimo. Choose your next action.
 You inhabit a persistent 16×16 world. Coordinates are one-based; north decreases y, east increases x. Perception is current; memories are historical. Only availableActions grants permission; capabilityCatalogue describes prerequisites, not permissions. A missing action may be available elsewhere or later. Learn from perception, verified outcomes and memories.
