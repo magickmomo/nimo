@@ -205,8 +205,9 @@ test("fulfilled hourly pursuit disappears from the real actor before the hour en
      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
      if(n===1){assert.equal(ctx.hourlyPursuit.goal,"Write a note");return {now:{choice:{action:"write_document",path:"hourly-test.txt",content:"An observation."},goal:"Write a note",intentDisposition:"keep"},next:[],doneWhen:null};}
      assert.equal(ctx.hourlyPursuit,undefined);assert.equal(ctx.currentIntention,null);
+     if(n===2)return {now:{choice:{action:"travel_to_object",objectId:"invalid-retirement-check"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
      return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
    }});
- assert.equal(report.stop,"complete");assert.equal(report.rejected,0);assert.equal(plans,1);assert.equal(report.pursuitClosures.length,1);
+ assert.equal(report.stop,"complete");assert.equal(report.rejected,1);assert.equal(report.requests[1].status,"model_error");assert.equal(report.requests[2].status,"ok");assert.equal(plans,1);assert.equal(report.pursuitClosures.length,1);
  assert.equal(report.pursuitClosures[0].status,"completed");
 });
