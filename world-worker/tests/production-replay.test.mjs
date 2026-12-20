@@ -183,7 +183,7 @@ test("hourly pursuit reaches the real actor, rotates after an hour and stays pri
       plans++;const ctx=JSON.parse(payload.input[1].content);
       if(plans===1)assert.equal(ctx.fullness,90);
       if(plans===2)assert.equal(ctx.previousPursuit.goal,"Inspect an object "+(plans-1));
-      return {candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object "+plans,why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object"}};
+      return {candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object "+plans,why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     },
     respond:payload=>{
       const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
@@ -192,4 +192,21 @@ test("hourly pursuit reaches the real actor, rotates after an hour and stays pri
     }});
   assert.equal(report.stop,"complete");assert.equal(plans,2);assert.equal(seen,32);
   assert.equal(report.plans.length,2);assert.ok(!JSON.stringify(report).includes("Inspect an object"));
+});
+
+test("fulfilled hourly pursuit disappears from the real actor before the hour ends without another planner call",async()=>{
+ const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+ let plans=0;
+ const report=await replay({testConfig:current,sql,capturedAt,decisions:4,arm:"hourly-pursuit",hourlyCadence:true,
+   planRespond:()=>{plans++;return {candidates:[{type:"interest",pursuit:"Write a note",evidence:"Workspace exists"}],selected:{
+     type:"interest",goal:"Write a note",why:"Record a useful observation",successCriteria:["Document saved"],firstStep:"Write document",
+     completionProof:{events:[{action:"WRITE_OK",contains:null}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}};},
+   respond:(payload,n)=>{
+     const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+     if(n===1){assert.equal(ctx.hourlyPursuit.goal,"Write a note");return {now:{choice:{action:"write_document",path:"hourly-test.txt",content:"An observation."},goal:"Write a note",intentDisposition:"keep"},next:[],doneWhen:null};}
+     assert.equal(ctx.hourlyPursuit,undefined);assert.equal(ctx.currentIntention,null);
+     return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+   }});
+ assert.equal(report.stop,"complete");assert.equal(report.rejected,0);assert.equal(plans,1);assert.equal(report.pursuitClosures.length,1);
+ assert.equal(report.pursuitClosures[0].status,"completed");
 });
