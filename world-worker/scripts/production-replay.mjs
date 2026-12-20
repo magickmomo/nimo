@@ -168,7 +168,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(requests.length>=decisions&&!before.actionSequence)break;
       request=step=outcome=reservation=charge=null;
       let result;
-      try{result=await tick(env,false,hourly);}catch(error){if(hourly){stop=stop??"planner_or_tick_error";break;}throw error;}
+      try{result=await tick(env,false,hourly);}catch(error){if(hourly){stop=stop??(String(error).includes("Hourly context exceeds maximum")?"planner_context_overflow":String(error).includes("Invalid hourly pursuit")?"invalid_hourly_pursuit":"planner_or_tick_error");break;}throw error;}
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
           stop="unsettled";break;
