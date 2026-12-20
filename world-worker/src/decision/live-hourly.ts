@@ -1,7 +1,7 @@
 import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
-import {actionOutcomeFacts} from "../memory/action-outcome-recall";
+import {recallActionOutcomes,type OutcomeRecallContext} from "../memory";
 import {budgetFetch,BudgetBlocked} from "../api-budget";
 import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
 
@@ -17,7 +17,13 @@ export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntention
    matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
 }
 type Event={id:number;kind:string;action:string|null;content:string;created_at:string};
-type Raw=Record<string,unknown>&{history:Event[];fullness:number;garden:{coins:number|null;inventoryUsed:number}};
+type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vending">&{
+  history:Event[];
+  fullness:number;
+  priorGoal:string|null;
+  food:{trees:NonNullable<OutcomeRecallContext["foodTrees"]>};
+  projects:readonly {status:string;objective:string;next_step:string|null}[];
+};
 type ActorPursuit=Omit<Selected,"completionProof"|"type">&{type?:Selected["type"];expiresAt:number};
 export type HourlyResult={pursuit?:ActorPursuit;rotated:boolean;completed?:boolean;attempted?:boolean;lostLease?:boolean};
 const auditKey=(start:number)=>"hourly-pursuit/"+new Date(start).toISOString().slice(0,10)+"/"+start;
@@ -90,15 +96,19 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  const key=auditKey(ms)+".json";
  let request:Record<string,unknown>|undefined,response:unknown;
  try{
-   // Reuse measured outcomes already stored by the actor. Only include fruit
-   // identities Nimo has seen or carries, and keep the existing fact budget.
-   const food=raw.food as {trees?:{seen_fruit?:string|null}[];inventory?:{fruit:string}[]}|undefined;
-   const fruits=[...new Set([...(food?.inventory??[]).map(f=>f.fruit),
-     ...(food?.trees??[]).flatMap(t=>t.seen_fruit?[t.seen_fruit]:[])])].slice(0,8);
    let observedActionHistory:string[]=[];
-   try{observedActionHistory=await actionOutcomeFacts(env.DB,{
-     options:fruits.map(target=>({action:"eat_fruit",target})),needs:["fullness"],
-   });}catch{console.warn("NIMO_HOURLY_OUTCOME_READ_FAILED");}
+   const scope=env.ACTION_OUTCOME_RECALL;
+   if(scope==="contextual"||scope==="meals"){
+     const currentGoal=previous?.status==="completed"||previous?.status==="expired"?null:raw.priorGoal;
+     const nextSteps=raw.projects.filter(p=>p.status==="active").slice(0,3).map(p=>p.next_step??p.objective);
+     try{
+       observedActionHistory=await recallActionOutcomes(env.DB,{
+         menu:raw.menu,garden:raw.garden,vending:raw.vending,
+         foodTrees:raw.food.trees,fullness:raw.fullness/100,scope,
+         goal:[currentGoal,...nextSteps].filter(Boolean).join(" ")||null,
+       });
+     }catch{console.warn("NIMO_HOURLY_OUTCOME_READ_FAILED");}
+   }
    request=plannerRequest(planningContext({...raw,previousPursuit:previous,
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2),observedActionHistory,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
