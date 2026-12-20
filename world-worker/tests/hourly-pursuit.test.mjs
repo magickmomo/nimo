@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {hourlyController,planningContext,validatePlan,HOUR_MS} from "../scripts/hourly-pursuit.mjs";
 const raw={at:"2026-12-20T06:00:00Z",history:[{id:1,kind:"visitor",content:"private"},{id:2,kind:"tool",action:"PICK_OK",created_at:"2026-12-20T05:50:00Z",content:"picked"}],projects:[],memories:[],tools:["inspect"],menu:{tools:["inspect"]}};
-const answer={candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object"}};
+const answer={candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
 test("hourly context uses factual outcome counts and excludes visitor messages",()=>{
  const ctx=planningContext(raw);assert.equal(ctx.recentOutcomeCounts.PICK_OK,1);assert.equal(ctx.recentEvidence.length,1);assert.ok(!JSON.stringify(ctx).includes("private"));
 });
@@ -18,4 +18,41 @@ test("one selection per hour, renew at boundary with previous pursuit",async()=>
  assert.equal((await controller(raw,new Date(t+HOUR_MS-1))).rotated,false);
  assert.equal((await controller(raw,new Date(t+HOUR_MS))).rotated,true);
  assert.equal(calls,2);
+});
+
+test("completed hourly pursuit retires once, uses new receipts only, and replans at the original hour",async()=>{
+ const t=Date.parse(raw.at),closures=[];let calls=0;
+ const proof={events:[{action:"EAT_OK",contains:"amber"}],minimumFullness:50,minimumCoins:null,maximumBagUsed:null};
+ const selected={...answer.selected,goal:"Eat amber fruit to restore fullness",completionProof:proof};
+ const controller=hourlyController({onClose:e=>closures.push(e),choose:async request=>{
+    calls++;if(calls===2){const p=JSON.parse(request.input[1].content).previousPursuit;assert.equal(p.status,"completed");}
+    return {...answer,selected};
+ }});
+ const event=(id,action,content,offset)=>({id,kind:"tool",action,content,created_at:new Date(t+offset).toISOString()});
+ const old=event(3,"EAT_OK","Ate amber fruit",-1000);
+ const ctx={...raw,history:[old,...raw.history],fullness:20};
+ assert.equal((await controller(ctx,new Date(t))).pursuit.goal,selected.goal);
+ assert.equal((await controller({...ctx,fullness:90},new Date(t+1000))).rotated,false,"old evidence cannot complete");
+ const failed=event(4,"EAT_FAILED","Ate amber fruit",1000),wrong=event(5,"EAT_OK","Ate blue fruit",2000);
+ assert.ok((await controller({...ctx,history:[failed,wrong],fullness:90},new Date(t+3000))).pursuit);
+ const right=event(6,"EAT_OK","Ate amber fruit",4000);
+ assert.ok((await controller({...ctx,history:[right],fullness:40},new Date(t+5000))).pursuit,"counter must be met");
+ const result=await controller({...ctx,history:[],fullness:55},new Date(t+6000));
+ assert.equal(result.pursuit,undefined);assert.equal(result.rotated,true);assert.equal(result.completed,true);
+ assert.equal((await controller(ctx,new Date(t+7000))).rotated,false);
+ assert.equal(calls,1);assert.deepEqual(closures[0].evidenceIds,[6]);
+ assert.equal((await controller(ctx,new Date(t+HOUR_MS))).rotated,true);
+ assert.equal(calls,2);
+});
+
+test("crop completion requires distinct ordered committed receipts and coin threshold, not a sale quote",async()=>{
+ const t=Date.parse(raw.at),proof={events:[{action:"HARVEST_CROP_OK",contains:"carrot"},{action:"SELL_ITEM_OK",contains:"carrot"}],minimumFullness:null,minimumCoins:8,maximumBagUsed:null};
+ const controller=hourlyController({choose:async()=>({...answer,selected:{...answer.selected,completionProof:proof}})});
+ const event=(id,action)=>({id,kind:"tool",action,content:"carrot",created_at:new Date(t+id*1000).toISOString()});
+ await controller({...raw,garden:{coins:6}},new Date(t));
+ const quote=event(3,"SELL_QUANTITY_REQUEST"),harvest=event(4,"HARVEST_CROP_OK");
+ assert.ok((await controller({...raw,history:[quote,harvest],garden:{coins:8}},new Date(t+5000))).pursuit);
+ const sale=event(5,"SELL_ITEM_OK");
+ assert.ok((await controller({...raw,history:[sale],garden:{coins:7}},new Date(t+6000))).pursuit);
+ assert.equal((await controller({...raw,history:[],garden:{coins:8}},new Date(t+7000))).pursuit,undefined);
 });
