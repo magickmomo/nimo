@@ -59,7 +59,7 @@ REFLECTION_COMMITMENTS = "true"
 REFLECTION_FOLLOW_THROUGH = "true"
 # Requires D1 048 and 049. Only offered meals enter action history.
 ACTION_OUTCOME_RECORDING = "true"
-ACTION_OUTCOME_RECALL = "meals"
+ACTION_OUTCOME_RECALL = "contextual"
 INTENTION_PROGRESS = "true"
 # Keep individual attempts in receipts, not in the compact decision prompt.
 AGGREGATE_GOAL_PROGRESS = "true"
