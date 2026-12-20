@@ -351,3 +351,58 @@ test("a self-chosen bounded drawing goal can recall the recent catalogue before 
   });
   assert.equal((await tick(env,true)).status,"ok");
 });
+
+test("cached planting field is reconciled with empty bag and only held seeds are consumed",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true"});
+  sqlite.exec("UPDATE world_position SET x=10,y=9; DELETE FROM garden_inventory WHERE kind IN ('seed_packet','carrot_seeds','tomato_seeds')");
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    requests.push(JSON.parse(req.body));
+    return reply({...remember,now:{choice:{action:"plant_seed",plotId:"plot_001",seed:requests.length===2?null:"carrot_seeds"},goal:null,intentDisposition:"keep"}});
+  });
+  const plot=()=>sqlite.prepare("SELECT planted_at,crop FROM garden_plots WHERE id='plot_001'").get();
+  for(let i=0;i<2;i++){
+    assert.equal((await tick(env,true)).status,"ok");
+    assert.equal(plot().planted_at,null);
+    assert.match(JSON.parse(requests[i].input[2].content).plantingBlocked,/No seed packets/);
+  }
+  assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE content LIKE '%You need seeds in your bag to plant.%'").get());
+  sqlite.exec("INSERT INTO garden_inventory(kind) VALUES('carrot_seeds')");
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(plot().crop,"carrot");
+  assert.ok(plot().planted_at>0);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM garden_inventory WHERE kind='carrot_seeds'").get().n,0);
+  assert.equal(JSON.parse(requests[2].input[2].content).plantingBlocked,undefined);
+  assert.deepEqual(requests[0].tools,requests[2].tools);
+});
+
+test("argument shape rejection gets an exact live recovery menu and safe feedback",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true"});
+  sqlite.exec("UPDATE world_position SET x=10,y=9; DELETE FROM garden_inventory WHERE kind IN ('seed_packet','carrot_seeds','tomato_seeds')");
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    requests.push(JSON.parse(req.body));
+    if(requests.length===1)return reply({...remember,now:{choice:{action:"plant_seed",seed:"carrot_seeds",secretField:"private"},goal:null,intentDisposition:"keep"}});
+    if(requests.length===2)return reply({...remember,now:{choice:{action:"plant_seed",plotId:"plot_001"},goal:null,intentDisposition:"keep"}});
+    return reply(remember);
+  });
+  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.equal(state().retryOfferedActions,true);
+  assert.deepEqual(state().lastDecisionRejection.missingFields,["plotId"]);
+  assert.equal(state().lastDecisionRejection.unexpectedFieldCount,1);
+  assert.ok(!JSON.stringify(state().lastDecisionRejection).includes("secretField"));
+  assert.equal((await tick(env,true)).status,"ok");
+  const ctx=JSON.parse(requests[1].input[2].content);
+  assert.equal(ctx.lastDecisionRejection.attemptedAction,"plant_seed");
+  assert.deepEqual(ctx.lastDecisionRejection.missingFields,["plotId"]);
+  const variants=requests[1].tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
+  const plant=variants.find(v=>v.properties.action.enum[0]==="plant_seed");
+  assert.equal(plant.properties.seed,undefined);
+  assert.ok(plant.properties.plotId.enum.includes("plot_001"));
+  assert.equal(state().retryOfferedActions,undefined);
+  assert.equal(state().lastDecisionRejection,undefined);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(requests[0].tools,requests[2].tools);
+  assert.equal(JSON.parse(requests[2].input[2].content).lastDecisionRejection,undefined);
+});
