@@ -38,17 +38,11 @@ jobs:
         run: |
           umask 077
           node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
-      - name: Candidate-only retry (3p cap, within original experiment allowance)
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Verify two hourly pursuits against the live copy (no paid calls)
         run: |
           umask 077
-          set +e
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-only --paid-cap-pence 3 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
-          rc=$?
-          set -e
-          if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
-          test -s "$RUNNER_TEMP/replay.json"
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-only --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json" || { cat "$RUNNER_TEMP/replay.json"; exit 1; }
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({snapshot:r.snapshot,capturedAt:r.capturedAt,decisions:r.decisions,plans:r.plans.length,stop:r.stop,mode:r.mode})); if(r.plans.length!==2||r.mode!=="scripted")process.exit(1)' "$RUNNER_TEMP/replay.json"
       - name: Remove private snapshot
         if: always()
         run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
