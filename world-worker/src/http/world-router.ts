@@ -17,7 +17,7 @@ import { sketchbookSnapshot, sketchbookPage, type SketchFilter } from "../sketch
 import { recentTrace } from "../action-trace";
 import {listSocialDrafts} from "../social-drafts";
 import { decisionAuditExport } from "../decision-input-audit";
-import { hourlyAuditExport } from "../decision/live-hourly";
+import { hourlyAuditExport, hourlyIntentionView } from "../decision/live-hourly";
 import { advanceJourney, journeySnapshot, pauseJourney, resumeJourney } from "../journeys";
 import { publicEvents, journalPage, writtenJournalPage, type EventRow } from "../journal/events";
 import { exportLedger } from "../journal/export-ledger";
@@ -175,19 +175,21 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       await setHungerRate(env.DB,body.rate);
       return json({hungerRate:await hungerRate(env.DB)});
     }
-    if (path === "/snapshot/live" && request.method === "GET") {
+    if ((path === "/snapshot/live" || path === "/snapshot/live/owner") && request.method === "GET") {
+      const owner=path==="/snapshot/live/owner";
       try {
         const [world,position,journey,enabled] = await Promise.all([
           getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
         ]);
         world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest") };
         delete world.state.saleQuote;
+        const hourlyIntention=owner?hourlyIntentionView(world.state.hourlyPlanning):null;
         delete world.state.hourlyPlanning;
         delete world.state.actionSequence;
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
         const now=new Date();
-        return json({world,position,journey,...restAndEnergy(env,world.state,now),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        return json({world,position,journey,...(owner?{hourlyIntention}:{}),...restAndEnergy(env,world.state,now),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);
@@ -260,8 +262,8 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,snapshot));
         const publicSnapshot={...snapshot,...restAndEnergy(env,snapshot.world.state,new Date())};
         if(!owner)return json({...publicSnapshot,offline:false});
-        const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,documents:workspace,actionTrace:traces,availableTools:AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest"),hungerRate:rate,offline:false});
+        const [workspace,traces,rate,ownerWorld]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB),getWorld(env.DB)]);
+        return json({...publicSnapshot,hourlyIntention:hourlyIntentionView(ownerWorld.state.hourlyPlanning),documents:workspace,actionTrace:traces,availableTools:AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest"),hungerRate:rate,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);

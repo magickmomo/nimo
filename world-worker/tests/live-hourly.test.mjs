@@ -56,7 +56,29 @@ test("production tick persists hourly plan, shares budget, retires verified comp
  await Promise.all(background);
  assert.equal(JSON.parse(f.archives.get("snapshots/world-public-v1.json")).snapshot.world.state.hourlyPlanning,undefined);
  assert.equal(snapshot.status,200);
- assert.equal((await snapshot.json()).world.state.hourlyPlanning,undefined);
+ const publicBody=await snapshot.json();
+ assert.equal(publicBody.world.state.hourlyPlanning,undefined);
+ assert.equal(publicBody.hourlyIntention,undefined);
+ const readSnapshot=async path=>{
+   const response=await worker.fetch(new Request("https://world.test"+path,{headers:{Authorization:"Bearer test"}}),f.env,{waitUntil:p=>background.push(p)});
+   assert.equal(response.status,200);
+   return response.json();
+ };
+ for(const path of ["/snapshot/owner","/snapshot/live/owner"]){
+   const body=await readSnapshot(path);
+   assert.equal(body.world.state.hourlyPlanning,undefined);
+   assert.deepEqual(body.hourlyIntention,{
+     startedAt:f.state().hourlyPlanning.startedAt,expiresAt:f.state().hourlyPlanning.expiresAt,status:"active",
+     goal:answer.selected.goal,type:"interest",why:answer.selected.why,successCriteria:answer.selected.successCriteria,
+     firstStep:answer.selected.firstStep,matchedEvents:0,requiredEvents:1,
+   });
+ }
+ const livePublic=await readSnapshot("/snapshot/live");
+ assert.equal(livePublic.hourlyIntention,undefined);
+ assert.equal(livePublic.world.state.hourlyPlanning,undefined);
+ assert.equal((await worker.fetch(new Request("https://world.test/snapshot/live/owner"),f.env)).status,401);
+ await Promise.all(background);
+ assert.equal(JSON.parse(f.archives.get("snapshots/world-public-v1.json")).snapshot.hourlyIntention,undefined);
  const denied=await worker.fetch(new Request("https://world.test/hourly-pursuit/export?date=2026-12-20"),f.env);
  assert.equal(denied.status,401);
  const audit=await worker.fetch(new Request("https://world.test/hourly-pursuit/export?date=2026-12-20",{headers:{Authorization:"Bearer test"}}),f.env);

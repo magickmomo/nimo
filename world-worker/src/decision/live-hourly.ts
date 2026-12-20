@@ -1,9 +1,19 @@
 import type {Env} from "../bindings";
+import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
 import {budgetFetch,BudgetBlocked} from "../api-budget";
 import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,type Selected} from "./hourly-pursuit.mjs";
 
 export type HourlyState={startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
+/** Deliberately exclude raw prompts, candidates, and evidence identifiers. */
+export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntentionView|null {
+ if(!state)return null;
+ const selected=state.selected;
+ return {startedAt:state.startedAt,expiresAt:state.expiresAt,status:state.status,
+   goal:selected?.goal??null,type:selected?.type??null,why:selected?.why??null,
+   successCriteria:selected?.successCriteria??[],firstStep:selected?.firstStep??null,
+   matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
+}
 type Event={id:number;kind:string;action:string|null;content:string;created_at:string};
 type Raw=Record<string,unknown>&{history:Event[];fullness:number;garden:{coins:number|null;inventoryUsed:number}};
 type ActorPursuit=Omit<Selected,"completionProof"|"type">&{type?:Selected["type"];expiresAt:number};

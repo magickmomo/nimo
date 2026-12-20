@@ -5,6 +5,7 @@ import {useState} from "react";
 import WorldObjectCard, {type ObjectView} from "./world-object-card";
 import IsometricWorld from "./isometric-world";
 import WorldInventory from "./world-inventory";
+import WorldIntentions from "./world-intentions";
 import {worldActivityLabel} from "./world-activity-status";
 import GardenActivityPill from "./garden-activity-pill";
 import type {WorldEvent} from "../../lib/world";
@@ -53,6 +54,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
                   </div>
                 );
               })}
+              <WorldIntentions goal={state.currentGoal} hourly={isOwner&&!data.offline?data.hourlyIntention:undefined} isOwner={isOwner} offline={data.offline} clock={clock}/>
           </section>
           <div className="nimo-coin-counter" role="status" aria-label={coins===undefined?"Coin balance unavailable":`Nimo has ${coins} coins`}>
             <span className="nimo-coin-symbol" aria-hidden="true" />

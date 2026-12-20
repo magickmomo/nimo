@@ -183,7 +183,6 @@ export default function WorldJournalPanel({data,isOwner,mobilePanelOpen,onClose,
         <div className="world-sidebar-mobile-head"><strong>Nimo’s activity log</strong><button type="button" onClick={onClose}>Close</button></div>
       {state && <div className="world-status-meta">
             <div className="world-status-meta-item"><strong>Activity</strong><span>{state.currentActivity}</span></div>
-            <div className="world-status-meta-item"><strong>Goal</strong><span>{state.currentGoal || "Not yet formed"}</span></div>
             <div className="world-status-meta-item"><strong>Status</strong>
               <span>{data?.offline ? "Offline" : (data?.scheduledAsleep === true || data?.autonomousEnabled === false) ? "Sleeping" : pause ? pauseLabel : "Awake"} · Decision #{state.tickCount}</span>
             </div>

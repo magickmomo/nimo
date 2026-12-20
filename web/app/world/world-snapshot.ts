@@ -1,3 +1,4 @@
+import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {GalleryArtwork} from "../../../shared/world-model/gallery-wall";
 import type {DiscoveryMarker} from "../../../shared/world-model/discovery-marker";
 import type {AllotmentCrop} from "../../../shared/world-model/allotment-crops";
@@ -16,6 +17,7 @@ export type TraceRecord = {
 };
 export type Snapshot = {
   offline?:boolean;
+  hourlyIntention?:HourlyIntentionView|null;
   activeRest?:{until:string;atNook:boolean}|null;
   energy?:number|null;
   curiosity?:number|null;
