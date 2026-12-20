@@ -30,7 +30,7 @@ export function planningContext(c){
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
 const selected={type:"object",additionalProperties:false,required:["type","goal","why","successCriteria","firstStep"],properties:{type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"}}};
 export function plannerRequest(context){
- return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:2200,
+ return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
  input:[{role:"developer",content:INSTRUCTIONS},{role:"user",content:JSON.stringify(context)}],
  text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected}}}}};
 }
