@@ -15,8 +15,8 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true) {
-  const world=await getWorld(db);
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>) {
+  const world=suppliedWorld??await getWorld(db);
   world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest")};
   delete world.state.lastSocialInvitationDay;
   delete world.state.lastDecisionRejection;
