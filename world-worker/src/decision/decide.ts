@@ -225,9 +225,19 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   let actionHistory:string[]=[];
   if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
     try{
-      actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
-        menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
-      }));
+      const query=actionEvidenceQuery({menu,garden,needs,goal:state.currentGoal,vending,mealsOnly});
+      // When fullness is falling, include measured effects for previously seen
+      // fruit even before it is in the bag. These facts do not offer an eat action.
+      if(mealsOnly&&needs.includes("fullness")){
+        const targets=new Set(query.options.filter(o=>o.action==="eat_fruit").map(o=>o.target));
+        for(const tree of food.trees){
+          if(tree.seen_fruit&&!targets.has(tree.seen_fruit)){
+            targets.add(tree.seen_fruit);
+            query.options.push({action:"eat_fruit",target:tree.seen_fruit});
+          }
+        }
+      }
+      actionHistory=await actionOutcomeFacts(env.DB,query);
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
@@ -312,6 +322,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
     ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Work toward this pursuit while it is useful; essential needs and visitors may take priority. Once its success criteria are met, choose other useful actions; do not repeat completed work."}}:{}),
+    ...(!hourlyPursuit&&state.hourlyPlanning?.status==="completed"&&
+      Date.now()<state.hourlyPlanning.expiresAt&&state.hourlyPlanning.selected
+      ?{completedHourlyPursuit:{goal:state.hourlyPlanning.selected.goal.slice(0,180),
+        successCriteria:state.hourlyPlanning.selected.successCriteria.slice(0,2).map(c=>c.slice(0,120))}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
