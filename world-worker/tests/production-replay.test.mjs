@@ -174,3 +174,22 @@ test("lean replay keeps safe rejection codes and recovers with the offered-actio
   assert.equal(report.requests[1].status,"ok");
   assert.ok(!JSON.stringify(report).includes("private-invalid-target"));
 });
+
+test("hourly pursuit reaches the real actor, rotates after an hour and stays private",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  let plans=0,seen=0;
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:32,arm:"hourly-pursuit",hourlyCadence:true,
+    planRespond:payload=>{
+      plans++;const ctx=JSON.parse(payload.input[1].content);
+      if(plans===1)assert.equal(ctx.fullness,90);
+      if(plans===2)assert.equal(ctx.previousPursuit.goal,"Inspect an object "+(plans-1));
+      return {candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object "+plans,why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object"}};
+    },
+    respond:payload=>{
+      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+      assert.equal(ctx.hourlyPursuit.goal,"Inspect an object "+plans);seen++;
+      return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
+    }});
+  assert.equal(report.stop,"complete");assert.equal(plans,2);assert.equal(seen,32);
+  assert.equal(report.plans.length,2);assert.ok(!JSON.stringify(report).includes("Inspect an object"));
+});
