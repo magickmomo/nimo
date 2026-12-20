@@ -62,7 +62,7 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,captureHourly=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
@@ -81,10 +81,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
-  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
+  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[],hourlyTrace=[];
   const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
+    const trace=captureHourly?{at:new Date(ms).toISOString(),prompt:payload}:null;
+    if(trace)hourlyTrace.push(trace);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*0.25+payload.max_output_tokens*0.5)*1.25);
     if(!budget.reserve(reserve)){stop="cap";throw Error("Hourly cap");}
@@ -96,6 +98,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     call.input=usage.input_tokens;call.output=usage.output_tokens;call.reasoningTokens=usage.output_tokens_details?.reasoning_tokens??null;
     call.charge=Math.ceil((usage.input_tokens*0.25+usage.output_tokens*0.5)*1.25);budget.settle(call.charge);
     const message=data.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).find(c=>c.type==="output_text");
+    if(trace)Object.assign(trace,{providerStatus:data.status,response:message?.text??null,usage:data.usage});
     if(!message||data.status!=="completed"){stop=data.incomplete_details?.reason==="max_output_tokens"?"planner_output_limit":"planner_incomplete";throw Error("Incomplete hourly choice");}
     return JSON.parse(message.text);
   }}):undefined;
@@ -189,7 +192,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         const kind=event?db.prepare("SELECT action FROM events WHERE id=?").get(event)?.action:null;
         steps.push({seconds:(ms-start)/1000,action:step.action,queued:step.queued,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
-          change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
+          change:transition(before,after),...(captureHourly?{at:new Date(ms).toISOString(),hour:plans.length,goalBefore:before.currentGoal??null,goalAfter:after.currentGoal??null}:{}),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
@@ -203,7 +206,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,plans,plannerCalls,pursuitClosures,...(captureHourly?{hourlyTrace}:{}),microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
@@ -236,10 +239,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "paid-cap-pence":{type:"string"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
+      "capture-hourly":{type:"boolean"},"paid-cap-pence":{type:"string"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
-      decisions:Number(values.decisions),resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
+      decisions:Number(values.decisions),captureHourly:values['capture-hourly'],resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
         undefined:Number(values["paid-cap-pence"])};
     let report;
     if(values["hourly-compare"]){
