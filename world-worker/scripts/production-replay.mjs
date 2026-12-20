@@ -81,9 +81,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
-  const requests=[],steps=[],plans=[],plannerCalls=[];
-  const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),choose:async payload=>{
-    if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object"}};
+  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
+  const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
+    if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*0.25+payload.max_output_tokens*0.5)*1.25);
@@ -203,7 +203,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,plans,plannerCalls,microGBP:budget?.total??null,
+      ...stats,plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);

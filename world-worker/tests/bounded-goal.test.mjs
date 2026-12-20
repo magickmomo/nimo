@@ -200,7 +200,7 @@ for(const scenario of [
   const goal="Collect a nearby wildflower while making use of the available patch.";
   let calls=0;
   mock(()=>++calls===1?set(goal,{outcomes:["pick_flowers"],targets:[scenario.target],stopAfter:3,at:null}):
-    {now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+    {now:scenario.full?{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"}:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],doneWhen:null});
   await run();await run();
   assert.equal(calls,2);
   const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED'").get();
@@ -238,7 +238,7 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
   const contract={outcomes:["pick_flowers"],targets:[null],stopAfter:5,at:null};
   sqlite.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES(?,9,9,3,0)").run(patch);
   sqlite.exec("UPDATE world_position SET x=9,y=9");
-  for(let i=0;i<8;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+  for(let i=0;i<7;i++)sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
   sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',1,'$.currentGoal',?,'$.boundedGoal',json(?))")
     .run(goal,JSON.stringify({goal,contract,evidence:[],withoutProgress:2}));
   t.mock.method(Math,"random",()=>0.5);
@@ -250,14 +250,16 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
     if(++calls===1){
       firstRequest=p;
       assert.equal(context.flowerPickingBlocked,undefined);
+      // Capacity can change after the request: the atomic action guard must still protect the bag.
+      sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
       return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
     }
     if(calls===2){
-      assert.equal(context.flowerPickingBlocked,"Needs two free bag slots.");
+      assert.match(context.flowerPickingBlocked,/Free 1 more slot/);
       assert.ok(!(context.availability?.availableHere??context.availableActions).includes("pick_flowers"));
       if(cached){
         assert.deepEqual(p.input[0],firstRequest.input[0],"the cacheable prefix is unchanged");
-        assert.deepEqual(p.tools,firstRequest.tools,"the full cached tool schema is unchanged");
+        assert.ok(!p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]).some(v=>v.properties.action.enum[0]==="pick_flowers"));
         assert.ok(!context.availability.localTargets.some(action=>action.name==="pick_flowers"));
       }
       return {now:{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"},

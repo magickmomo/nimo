@@ -2,6 +2,7 @@ import {isAllotmentSeed} from "../../shared/world-model/allotment-crops";
 import { objectById } from "../../shared/world-model/world-map";
 import type { ActionMenu } from "./action-menu";
 import type { GardenState } from "./garden";
+import {FLOWER_PICK_REQUIRED_SLOTS} from "./wildflowers";
 import {itemDefinition,isSaleableItem} from "../../shared/world-model/item-registry";
 
 /** Stable world mechanics, separate from the location-specific executable menu.
@@ -68,7 +69,7 @@ export function buildCapabilityCatalogue(
     ["pick_flowers","Pick one wildflower from a blooming patch; each pick has a one-in-five chance to yield a seed",[
       "Stand on the patch or one tile north, south, east, or west",
       "The patch must have at least one bloom",
-      garden.capacity-garden.inventoryUsed>=2?"Two inventory slots free for the flower and possible seed":"Free two inventory slots before picking"
+      garden.capacity-garden.inventoryUsed>=FLOWER_PICK_REQUIRED_SLOTS?"Two inventory slots free for the flower and possible seed":`Picking needs two free slots for the flower and possible seed; free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s)`
     ]],
     ["plant_wildflower_seed","Plant a gathered flower seed in open grass",[
       "Carry a flower seed",

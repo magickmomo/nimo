@@ -75,7 +75,7 @@ async function pendingVisitorMessage(db: D1Database): Promise<PendingVisitorMess
 
 // Optional isolated replay hook; production callers never supply it.
 type HourlyPursuit = {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number};
-type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit:HourlyPursuit;rotated:boolean}>;
+type HourlyHook = (context:unknown,now:Date)=>Promise<{pursuit?:HourlyPursuit;rotated:boolean;completed?:boolean}>;
 export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const isAwake = experiment ? manualAutonomousEnabled : autonomousEnabled;
   const now = new Date();
@@ -195,10 +195,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
     ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
-  // Let the first attempt discover the rule. A confirmed capacity failure
-  // applies to all patches until the shared bag actually has enough room.
-  if(garden.capacity-garden.inventoryUsed>=FLOWER_PICK_REQUIRED_SLOTS)
-    delete state.flowerPickBagBlocked;
+  // Capacity is a live prerequisite, not something that must be learned by failing.
+  const flowerPickBagBlocked=garden.capacity-garden.inventoryUsed<FLOWER_PICK_REQUIRED_SLOTS;
+  delete state.flowerPickBagBlocked; // Clear the legacy persisted failure latch.
   if(!allowRest){
     delete state.restPause;
     delete state.lastRestRecap;
@@ -273,13 +272,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:state.flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
+     {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
-  if(state.flowerPickBagBlocked&&!pendingMessage)baseMenu.flowerPickBagBlocked=true;
+  if(flowerPickBagBlocked&&!pendingMessage)baseMenu.flowerPickBagBlocked=true;
   if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
@@ -343,6 +342,11 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     memories:longTermMemories,history,
   },now):undefined;
   if(hourlySelection?.rotated){
+    // Persist the retirement before asking the actor. A failed actor response
+    // must not resurrect the old goal on the next tick of the replay.
+    const reset=await env.DB.prepare("UPDATE world SET state=json_remove(json_set(state,'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress') WHERE id=1 AND next_tick=?")
+      .bind(leaseUntil).run();
+    if(reset.meta.changes!==1)return {status:"already_claimed"};
     state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;
   }
   const queued=state.actionSequence;
@@ -364,7 +368,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
     if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
-      const content=hourlySelection?.rotated?"Plan stopped: hourly pursuit renewed.":queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
+      const content=hourlySelection?.rotated?(hourlySelection.completed?"Plan stopped: hourly pursuit completed.":"Plan stopped: hourly pursuit renewed."):queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
         :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
@@ -574,8 +578,6 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
-    ...(actionOutcome?.action==="pick_flowers"&&actionOutcome.result==="blocked"&&actionOutcome.condition==="bag_full"
-      ?{flowerPickBagBlocked:true as const}:{}),
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     ...(d.toolCall?.name===TERMINAL_ACTION?{lastTerminalAttemptDay:day(now),...(!toolFailed?{lastTerminalDraftDay:day(now)}:{})}:{}),

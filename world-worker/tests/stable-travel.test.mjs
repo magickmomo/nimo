@@ -6,10 +6,11 @@ const {tick}=await loadWorldWorker();
 const ask={action:"ask_oracle",question:"Why do leaves change colour?"};
 const draft={action:"write_code_draft",slug:"garden",readme:"A garden.",indexHtml:"<p>Garden</p>",stylesheet:null,script:null};
 const travelVariant=req=>req.tools[0]?.parameters.properties.now?.anyOf.find(v=>
-  v.properties.choice?.anyOf.length===1&&v.properties.choice.anyOf[0].properties.action.enum[0]==="travel_to_object");
+  v.properties.choice?.anyOf?.[0]?.properties.action.enum[0]==="travel_to_object");
 const stableSchema=req=>{
   const tools=structuredClone(req.tools);
-  if(travelVariant(req))tools[0].parameters.properties.now.anyOf.pop();
+  const now=tools[0].parameters.properties.now;
+  now.anyOf=now.anyOf.filter(v=>!v.properties.choice?.anyOf?.every(a=>["travel_to_object","eat_fruit","eat_item","sell_item","pick_flowers"].includes(a.properties.action.enum[0])));
   return tools;
 };
 const harvest={action:"harvest_crop",plotId:"plot_001"};

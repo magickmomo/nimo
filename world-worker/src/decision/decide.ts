@@ -33,7 +33,7 @@ import type {recentOracle} from "../oracle";
 import type {PriorityPolicy} from "../priority-policy";
 import type {projectList} from "../projects";
 import type {sketchbookSnapshot} from "../sketchbook";
-import type {visibleFlowerPatches} from "../wildflowers";
+import {FLOWER_PICK_REQUIRED_SLOTS,type visibleFlowerPatches} from "../wildflowers";
 import type {vendingSnapshot} from "../vending";
 import type {DocumentRow} from "../workspace/documents";
 import type {environmentMemory} from "../world/environment-memory";
@@ -48,7 +48,7 @@ Your world can develop through your actions and creations. You can build tools, 
 World and capabilities:
 - Move around the garden, visit objects, inspect adjacent objects and record observations. Coordinates are one-based; north decreases y and east increases x.
 - Fruit trees contain fruit that regrows. Pick, eat or discard fruit. Learn its effects from observed outcomes; measurements at meter boundaries may understate the effect.
-- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Bag capacity is nine items.
+- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs two free bag slots for the flower and possible seed. Bag capacity is nine items.
 - With a sketchpad, create drawings using pencil or brush strokes, revise them, finish them and display them in your gallery. Artwork inspection provides a visual description.
 - At the terminal, create code drafts and small websites. Keep text documents in your workspace, read them and revise them; writing replaces existing content. You can maintain up to three unfinished projects with objectives and next steps.
 - The Oracle provides knowledge about subjects beyond the garden, including science, nature, history, art, language, mathematics and technology. Research is asynchronous; retrieve completed answers using search_memory. Oracle answers are external knowledge, not verified events in your world.
@@ -285,7 +285,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const workingContext={
     ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
-    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:"Needs two free bag slots."}:{}),
+    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,registered:!!t.registered,tested:!!t.tested})),
       ...(menu.tools.includes("manage_tool")?{utilityApi:WORLD_API_GUIDE}:{}),
@@ -308,7 +308,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
-    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Pursue this hourly objective through concrete actions and bounded subgoals. Respond to essential needs and visitors when necessary. If accomplished, find a distinct worthwhile extension; do not repeat completed work."}}:{}),
+    ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Work toward this pursuit while it is useful; essential needs and visitors may take priority. Once its success criteria are met, choose other useful actions; do not repeat completed work."}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
