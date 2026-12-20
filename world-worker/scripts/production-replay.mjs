@@ -88,12 +88,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const reserve=Math.ceil(((Buffer.byteLength(body)+4096)*0.25+payload.max_output_tokens*0.5)*1.25);
     if(!budget.reserve(reserve)){stop="cap";throw Error("Hourly cap");}
     const response=await send("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.OPENAI_API_KEY},body,signal:AbortSignal.timeout(120000)});
-    if(!response.ok){stop="planner_error";throw Error("Hourly provider failure");}
+    if(!response.ok){stop="planner_http_"+response.status;throw Error("Hourly provider failure");}
     const data=await response.json(), usage=data.usage;
-    if(!usage||!Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens)){stop="planner_error";throw Error("Missing hourly usage");}
+    if(!usage||!Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens)){stop="planner_missing_usage";throw Error("Missing hourly usage");}
     budget.settle(Math.ceil((usage.input_tokens*0.25+usage.output_tokens*0.5)*1.25));
     const message=data.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).find(c=>c.type==="output_text");
-    if(!message||data.status!=="completed"){stop="planner_error";throw Error("Incomplete hourly choice");}
+    if(!message||data.status!=="completed"){stop=data.incomplete_details?.reason==="max_output_tokens"?"planner_output_limit":"planner_incomplete";throw Error("Incomplete hourly choice");}
     return JSON.parse(message.text);
   }}):undefined;
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
@@ -233,7 +233,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "paid-cap-pence":{type:"string"},"hourly-compare":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
+      "paid-cap-pence":{type:"string"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
       decisions:Number(values.decisions),resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
@@ -246,7 +246,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
       const control=await replay({...opts,hourlyCadence:true,paidCapPence:controlCap});
       const candidate=await replay({...opts,hourlyCadence:true,arm:"hourly-pursuit",paidCapPence:cap===undefined?undefined:cap-controlCap});
       report={control,candidate,capPence:cap??null,comparable:control.stop==="complete"&&candidate.stop==="complete"&&control.snapshot===candidate.snapshot&&control.decisions===candidate.decisions};
-    } else report=values.compare?await compare(opts,values.compare):await replay(opts);
+    } else if(values["hourly-only"])report=await replay({...opts,hourlyCadence:true,arm:"hourly-pursuit"});
+    else report=values.compare?await compare(opts,values.compare):await replay(opts);
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
     if([report.control??report,report.candidate].some(r=>r&&r.stop!=="complete"))process.exitCode=2;
   }catch{
