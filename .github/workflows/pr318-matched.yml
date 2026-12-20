@@ -1,0 +1,66 @@
+name: PR 318 matched live-snapshot replay
+on:
+  push:
+    branches: [experiment/pr318-matched-20261220]
+    paths: ['.github/workflows/pr318-matched.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pr318-matched-20261220
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.repository == 'magickmomo/nimo' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'a14ac1709542fb900873c21540bcecd5fd95de86'
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund && npm install --prefix baseline/world-worker --no-audit --no-fund
+      - name: Test exact candidate
+        run: npm run typecheck --prefix world-worker && npm test --prefix world-worker
+      - name: Export one private read-only live snapshot
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Free preflight on both copies
+        run: |
+          umask 077
+          cp world-worker/scripts/pr318-test-harness.mjs baseline/world-worker/scripts/
+          for root in baseline .; do
+            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 2 >"$RUNNER_TEMP/offline.json"
+            jq -e '.stop=="complete" and (.plannerCalls|length)>=1' "$RUNNER_TEMP/offline.json" >/dev/null
+          done
+      - name: Matched Luna replay (2p hard cap per arm)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          for arm in baseline candidate; do
+            root=.
+            if [[ "$arm" == baseline ]]; then root=baseline; fi
+            rc=0
+            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 8 --paid-cap-pence 2 >"$RUNNER_TEMP/$arm.json" || rc=$?
+            jq -c '{snapshot,capturedAt,resumedAt,stop,decisions,rejected,accepted,counts,goals,milestones,microGBP,actorFacts:[.requests[].outcomeFacts],planner:[.plannerCalls[]|{input,cached,bytes,outcomeFacts}],closures:.pursuitClosures,actorInputs:[.requests[].input],fullness:[.steps[].fullness]}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
+            printf '%s exit=%s ' "$arm" "$rc"; cat "$RUNNER_TEMP/$arm-summary.json"
+          done
+          jq -s -e '.[0].snapshot==.[1].snapshot' "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json" >/dev/null
+      - name: Remove private snapshot and replay output
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline.json" "$RUNNER_TEMP/baseline.json" "$RUNNER_TEMP/candidate.json"
