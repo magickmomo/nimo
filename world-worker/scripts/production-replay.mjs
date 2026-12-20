@@ -115,8 +115,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(tag==="NIMO_DECISION_OUTCOME")outcome=JSON.parse(raw);
       // Fixed reason codes and schema-derived diagnostics only; no raw model arguments.
       if(tag==="NIMO_PILOT_REJECTION"&&request){
-        const {reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount}=JSON.parse(raw);
-        request.rejection={reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount};
+        const {reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount,missingFields,unexpectedFieldCount}=JSON.parse(raw);
+        request.rejection={reasonCode,rejectionStage,problem,attemptedAction,field,offeredValueCount,missingFields,unexpectedFieldCount};
       }
       if(tag==="NIMO_PILOT_RESERVATION")reservation=JSON.parse(raw);
       if(tag==="NIMO_PILOT_CHARGE")charge=JSON.parse(raw);
