@@ -5,3 +5,4 @@ export const successEvents:readonly string[];
 export function planningContext(context:Record<string,unknown>):Record<string,unknown>;
 export function plannerRequest(context:Record<string,unknown>):Record<string,unknown>;
 export function validatePlan(plan:unknown):Selected;
+export function matchesCompletionEvent(requirement:Proof["events"][number],event:{kind:string;action:string|null;content:string},raw:Record<string,unknown>):boolean;

@@ -2,7 +2,7 @@ import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
 import {budgetFetch,BudgetBlocked} from "../api-budget";
-import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,type Selected} from "./hourly-pursuit.mjs";
+import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
 
 export type HourlyState={startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
 /** Deliberately exclude raw prompts, candidates, and evidence identifiers. */
@@ -47,8 +47,7 @@ function advanceReceipt(state:HourlyState,raw:Raw){
  for(const e of ordered){
    const next=requirements[ids.length];
    if(!next)break;
-   if(e.id>(ids.at(-1)??state.baselineId)&&e.action===next.action&&
-     (next.contains===null||e.content.toLowerCase().includes(next.contains.toLowerCase())))ids.push(e.id);
+   if(e.id>(ids.at(-1)??state.baselineId)&&matchesCompletionEvent(next,e,raw))ids.push(e.id);
  }
  const proof=state.selected?.completionProof;
  const enough=(target:number|null,actual:number|null,minimum:boolean)=>target===null||typeof actual==="number"&&Number.isFinite(actual)&&(minimum?actual>=target:actual<=target);

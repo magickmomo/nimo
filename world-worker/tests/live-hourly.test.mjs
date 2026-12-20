@@ -121,3 +121,28 @@ test("budget denial is recorded without a provider request or retry storm",async
  f.sqlite.exec("DELETE FROM api_budget_stop");f.advance(120000);
  assert.equal((await tick(f.env)).status,"ok");assert.equal(requests.filter(isPlan).length,0);
 });
+
+test("live crop sale closes from the committed turnip receipt and counters, not a quote or unrelated sale",async t=>{
+ const f=fixture(t),requests=[];
+ const selected={...answer.selected,goal:"Sell one stored crop, freeing a bag slot and raising the coin balance.",
+  completionProof:{events:[{action:"SELL_ITEM_OK",contains:"crop"}],minimumFullness:null,minimumCoins:9,maximumBagUsed:7}};
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  return isPlan(p)?Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:9408,output_tokens:2864}}):actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.sqlite.exec("UPDATE vending_state SET coins=9; DELETE FROM garden_inventory; DELETE FROM world_food_inventory; DELETE FROM wildflower_inventory;");
+ const event=(action,content)=>Number(f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool',?,?,?)").run(action,content,new Date().toISOString()).lastInsertRowid);
+ f.advance(120000);
+ event("SELL_QUANTITY_REQUEST","Shop: How many crops to sell?");
+ event("SELL_ITEM_OK","SELL_ITEM OK: Sold 1 × amber fruit for 1 coin(s); freed 1 bag slot(s).");
+ assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"active");
+ f.advance(120000);
+ const sale=event("SELL_ITEM_OK","SELL_ITEM OK: Sold 1 × turnip for 3 coin(s); freed 1 bag slot(s).");
+ assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.deepEqual(f.state().hourlyPlanning.receipts,[sale]);
+ assert.ok([...f.archives.values()].map(JSON.parse).some(a=>a.format==="nimo-hourly-closure-v1"&&a.status==="completed"&&a.evidenceIds[0]===sale));
+ assert.equal(requests.filter(isPlan).length,1);
+});
