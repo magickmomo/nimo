@@ -40,7 +40,7 @@ export function validatePlan(plan){
  !active||!["problem","interest"].includes(active.type)||!validText(active.goal,240)||!validText(active.why)||
  !validText(active.firstStep)||!Array.isArray(active.successCriteria)||active.successCriteria.length<1||
  active.successCriteria.length>4||!active.successCriteria.every(c=>validText(c,240))||
- /^(?:rest|wait|do nothing|reflect|idle)(?:\\s|$)/i.test(active.goal.trim()))throw Error("Invalid hourly pursuit");
+ /^(?:rest|wait|do nothing|reflect|idle)(?:\s|$)/i.test(active.goal.trim()))throw Error("Invalid hourly pursuit");
  return active;
 }
 export function hourlyController({choose,onPlan=()=>{}}){
