@@ -334,7 +334,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   let carrySequence:ActionSequence|undefined;
   let pickedFruitToEat:number|undefined;
   const hourlySelection=hourly&&!pendingMessage?await hourly({
-    at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(fullnessFromHunger(state.emotions.hunger)),
+    at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
