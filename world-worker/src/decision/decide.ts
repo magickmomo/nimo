@@ -283,6 +283,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
+    ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:"Needs two free bag slots."}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,registered:!!t.registered,tested:!!t.tested})),
@@ -478,7 +480,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(integrated&&calls[0].name!==queueDecisionName)
     throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
-  const integratedSelection=integrated?unpackQueueDecision(stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices):null;
+  const integratedSelection=integrated?unpackQueueDecision(stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices,stableMode):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;
