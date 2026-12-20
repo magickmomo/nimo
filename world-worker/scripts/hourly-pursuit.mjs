@@ -10,8 +10,8 @@ const guide=`16×16 persistent garden. Coordinates in perception are one-based. 
 const text=(v,n)=>String(v??"").slice(0,n);
 export function planningContext(c){
  const history=c.history.filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
- const counts={};for(const e of history)if(e.action)counts[e.action]=(counts[e.action]??0)+1;
- const context={guide,at:c.at,priorGoal:c.priorGoal,fullness:c.fullness,position:c.position,
+ const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
+ const context={guide,at:c.at,priorGoal:c.priorGoal,previousPursuit:c.previousPursuit??null,fullness:c.fullness,position:c.position,
   knownObjects:c.objects,localPerception:c.perception,knownTools:c.tools,localMenu:c.menu,
   food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.wildflowers,
   projects:c.projects.slice(0,8),workspace:c.workspace,sketchbook:c.sketchbook,
@@ -48,7 +48,7 @@ export function hourlyController({choose,onPlan=()=>{}}){
  return async (raw,now)=>{
   const ms=now.getTime();
   if(current&&ms<current.expiresAt)return {pursuit:current,rotated:false};
-  const ctx=planningContext(raw), result=await choose(plannerRequest(ctx));
+  const ctx=planningContext({...raw,previousPursuit:current}), result=await choose(plannerRequest(ctx));
   const plan=validatePlan(result);
   current={...plan,expiresAt:ms+HOUR_MS};
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});
