@@ -151,15 +151,23 @@ test("live crop sale closes from the committed turnip receipt and counters, not 
 
 test("recent milestones persist across hours and measured food evidence reaches the planner",async t=>{
  const f=fixture(t),requests=[];
+ f.env.ACTION_OUTCOME_RECALL="contextual";
  const {rememberActionOutcome}=await importTypeScriptForHourly(new URL("../src/memory/index.ts",import.meta.url));
  const {mealActionOutcome}=await importTypeScriptForHourly(new URL("../src/turn/action-outcome.ts",import.meta.url));
  await rememberActionOutcome(f.env.DB,101,mealActionOutcome("amber",40,75,false));
- f.sqlite.exec("UPDATE world_food_trees SET seen_fruit='amber',last_seen_stock=2 WHERE id='tree_004'");
+ await rememberActionOutcome(f.env.DB,102,{action:"discard_fruit",target:"red",result:"applied",
+   changes:[{metric:"bagSlotsFree",delta:1}]});
+ f.sqlite.exec(`UPDATE world_food_trees SET seen_fruit='amber',last_seen_stock=2 WHERE id='tree_004';
+   INSERT OR IGNORE INTO world_seen(x,y) VALUES(1,7);
+   INSERT INTO world_food_inventory(fruit) SELECT 'red' FROM json_each('[1,2,3,4,5,6,7,8,9]');`);
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
    const p=JSON.parse(init.body);requests.push(p);return isPlan(p)?planReply():actorReply();
  });
  assert.equal((await tick(f.env)).status,"hourly_planned");
  assert.ok(context(requests[0]).observedActionHistory.some(s=>s.includes("amber")&&s.includes("+35")));
+ assert.ok(context(requests[0]).observedActionHistory.some(s=>s.includes("discard_fruit(red)")&&s.includes("bagSlotsFree +1")));
+ f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','WRITE_OK','Document saved',?)")
+   .run(new Date(Date.now()+60000).toISOString());
  f.advance(3600001);
  assert.equal((await tick(f.env)).status,"hourly_planned");
  f.advance(3600001);
@@ -168,4 +176,5 @@ test("recent milestones persist across hours and measured food evidence reaches 
  assert.equal(last.previousPursuit.status,"expired");
  assert.equal(last.recentPursuits.length,1);
  assert.equal(last.recentPursuits[0].goal,answer.selected.goal);
+ assert.equal(last.recentPursuits[0].status,"completed");
 });
