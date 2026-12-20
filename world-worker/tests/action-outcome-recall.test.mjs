@@ -165,7 +165,7 @@ test("a full-bag harvest prompt can recall a sale before Nimo reaches the shop",
   payloads.push(JSON.parse(init.body));
   return Response.json({output:[{type:"function_call",name:"think",arguments:'{"text":"Offline test","intentDisposition":"keep"}'}]});
  });
- for(const state of ["baseline","treatment","bag-space"]){
+ for(const state of ["baseline","treatment","bag-space","contextual"]){
   const {DB,sqlite}=setup();
   sqlite.exec(`UPDATE world_position SET x=9,y=10;
     UPDATE world SET state=json_set(state,'$.currentGoal','Harvest the carrot');
@@ -177,10 +177,11 @@ test("a full-bag harvest prompt can recall a sale before Nimo reaches the shop",
   await rememberActionOutcome(DB,1,{action:"harvest_crop",target:"carrot",result:"blocked",condition:"bag_full"});
   await rememberActionOutcome(DB,2,{action:"sell_item",target:"amber",location:"store_001",result:"applied",changes:[{metric:"bagSlotsFree",delta:2}]});
   assert.equal((await tick({DB,OPENAI_API_KEY:"mock",COMPACT_CONTEXT:"true",
-    ACTION_OUTCOME_MEMORY:state==="baseline"?"control":"true"},true)).status,"ok");
+    ACTION_OUTCOME_MEMORY:state==="baseline"?"control":"true",
+    ACTION_OUTCOME_RECALL:state==="contextual"?"contextual":undefined},true)).status,"ok");
  }
- assert.equal(payloads.length,3);
- const [baseline,known,space]=payloads.map(p=>JSON.parse(p.input.split("\n\n",3)[1]));
+ assert.equal(payloads.length,4);
+ const [baseline,known,space,contextual]=payloads.map(p=>JSON.parse(p.input.split("\n\n",3)[1]));
  assert.equal(baseline.observedActionHistory,undefined);
  assert.equal(known.availableActions.some(a=>a.name==="sell_item"),false);
  assert.match(known.observedActionHistory[0],/carrot.*failed with bag_full/);
@@ -189,4 +190,10 @@ test("a full-bag harvest prompt can recall a sale before Nimo reaches the shop",
  assert.deepEqual(payloads[0].tools,payloads[1].tools);
  assert.ok(!payloads[0].input.includes("free after"));
  assert.equal(space.observedActionHistory,undefined);
+ assert.deepEqual(contextual.observedActionHistory,known.observedActionHistory);
+ assert.deepEqual(contextual.availableActions,known.availableActions);
+ const requestBytes=p=>Buffer.byteLength(JSON.stringify(p));
+ assert.ok(requestBytes(payloads[3])-requestBytes(payloads[0])<=384);
+ if (process.env.NIMO_ACTION_RECALL_PAYLOADS)
+   writeFileSync(process.env.NIMO_ACTION_RECALL_PAYLOADS+".full-bag",JSON.stringify([payloads[0],payloads[3]]));
 });
