@@ -10,7 +10,7 @@ const file=readFileSync(new URL("../src/decision/world-prompt-pilot.ts",import.m
 const digest=Buffer.from(file.match(/DIGEST="([a-f0-9]{64})"/)[1],"hex");
 const reply=args=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
   usage:{input_tokens:5300,output_tokens:100,input_tokens_details:{cached_tokens:3257}}});
-const liveNames=new Set(["travel_to_object","eat_fruit","eat_item","sell_item"]);
+const liveNames=new Set(["travel_to_object","eat_fruit","eat_item","sell_item","pick_flowers"]);
 const variants=p=>p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
 const stableTools=p=>{const tools=structuredClone(p.tools);const now=tools[0].parameters.properties.now;now.anyOf=now.anyOf.filter(n=>!n.properties.choice?.anyOf?.every(v=>liveNames.has(v.properties.action.enum[0])));return tools;};
 const remember={now:{action:"remember",text:"Sample memory.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
@@ -440,4 +440,30 @@ test("live action schema only offers reachable object IDs, carried fruit and loc
   assert.ok(!variants(requests[2]).some(a=>["eat_fruit","sell_item"].includes(a.properties.action.enum[0])));
   assert.deepEqual(stableTools(requests[0]),stableTools(requests[2]));
   console.log("Live-target request bytes (empty/local-stock/remote)",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+
+test("flower picking is a known capability but only offered with enough room and a live patch",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true"});
+  sqlite.exec("UPDATE world_position SET x=13,y=11; DELETE FROM world_food_inventory; DELETE FROM garden_inventory; DELETE FROM wildflower_inventory;");
+  sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES "+Array(8).fill("('wildflower')").join(","));
+  const requests=[];
+  t.mock.method(Math,"random",()=>0.5);
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    const p=JSON.parse(req.body);requests.push(p);
+    const ctx=JSON.parse(p.input[2].content),pick=variants(p).find(a=>a.properties.action.enum[0]==="pick_flowers");
+    assert.match(p.input[0].content[0].text,/Picking needs two free bag slots/);
+    if(requests.length===2){
+      assert.equal(ctx.flowerPickingBlocked,undefined);
+      assert.deepEqual(pick.properties.patchId.enum,["wildflowers_001"]);
+      return reply({...remember,now:{choice:{action:"pick_flowers",patchId:"wildflowers_001"},goal:null,intentDisposition:"keep"}});
+    }
+    assert.equal(pick,undefined);
+    assert.match(ctx.flowerPickingBlocked,/Free 1 more slot/);
+    return requests.length===1?reply({...remember,now:{choice:{action:"discard_wildflower",kind:"wildflower"},goal:null,intentDisposition:"keep"}}):reply(remember);
+  });
+  for(let i=0;i<3;i++)assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);
+  assert.deepEqual(stableTools(requests[0]),stableTools(requests[1]));
+  assert.deepEqual(stableTools(requests[0]),stableTools(requests[2]));
+  console.log("Flower blocker request bytes (blocked/available/blocked)",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });

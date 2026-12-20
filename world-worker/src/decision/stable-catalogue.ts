@@ -13,7 +13,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],_fixedTrav
     .json_schema.schema.properties.toolCall as {anyOf:Variant[]};
   const offered=new Map(variants(false).anyOf.map(
     ({properties})=>[properties?.name?.enum?.[0],properties]));
-  const liveActions=new Set(["travel_to_object","eat_fruit","eat_item","sell_item"]);
+  const liveActions=new Set(["travel_to_object","eat_fruit","eat_item","sell_item","pick_flowers"]);
   const choices=variants(!restrictToCurrentMenu).anyOf.flatMap(({properties})=>{
     const action=properties?.name?.enum?.[0];
     if(!properties||!action||liveActions.has(action)||

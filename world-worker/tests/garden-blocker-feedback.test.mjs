@@ -49,9 +49,10 @@ test("fruit picking reports shared bag capacity, then succeeds at the same tree 
 });
 
 test("standing on a visible wildflower patch permits picking without bypassing the two-slot rule",async t=>{
+ let first=true;
  const f=fixture(t,"pick_flowers",{patchId:"wildflowers_001"},`
    UPDATE world_position SET x=13,y=11;
-   ${flowers(8)}`);
+   ${flowers(7)}`,db=>{if(first){first=false;db.exec(flowers(1));}});
  const blooms=()=>f.sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id='wildflowers_001'").get().blooms;
  assert.match((await f.run()).toolOutcome,/two free bag slots/);
  assert.deepEqual(f.tool(0).parameters.properties.patchId.enum,["wildflowers_001"]);
@@ -78,7 +79,7 @@ test("standing on a visible wildflower patch permits picking without bypassing t
  assert.equal(blooms(),3);
 });
 
-test("flower capacity failure survives other actions and patches until two slots open",async t=>{
+test("flower prerequisite is visible before any failure and reopens at two free slots",async t=>{
  const {DB,sqlite}=isolatedWorld();
  t.after(()=>sqlite.close());
  sqlite.exec(`
@@ -91,11 +92,10 @@ test("flower capacity failure survives other actions and patches until two slots
  `);
  t.mock.method(Math,"random",()=>0.5);
  const actions=[
-  ["pick_flowers",{patchId:"wildflowers_001"}],
   ["discard_wildflower",{kind:"wildflower"}],
   ["discard_wildflower",{kind:"wildflower"}],
   ["pick_flowers",{patchId:"wildflowers_test"}],
-  ["pick_flowers",{patchId:"wildflowers_test"}],
+  ["discard_wildflower",{kind:"wildflower"}],
  ];
  const requests=[];
  t.mock.method(globalThis,"fetch",async (_url,init)=>{
@@ -106,31 +106,23 @@ test("flower capacity failure survives other actions and patches until two slots
  const run=()=>tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
  const tool=(i,name)=>requests[i].tools.find(t=>t.name===name);
  const ctx=i=>JSON.parse(requests[i].input.split("\n\n")[1]);
- const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
- assert.match((await run()).toolOutcome,/two free bag slots/);
- assert.ok(tool(0,"pick_flowers"));
- assert.equal(ctx(0).flowerPickingBlocked,undefined);
- assert.equal(state().flowerPickBagBlocked,true);
- assert.equal(count(sqlite,"wildflower_inventory"),7);
  await run();
- assert.equal(ctx(1).garden.bagSlotsFree,0);
- assert.equal(ctx(1).flowerPickingBlocked,"Needs two free bag slots.");
- assert.equal(tool(1,"pick_flowers"),undefined);
- assert.ok(tool(1,"discard_wildflower"));
+ assert.equal(ctx(0).garden.bagSlotsFree,0);
+ assert.match(ctx(0).flowerPickingBlocked,/Free 2 more slot/);
+ assert.equal(tool(0,"pick_flowers"),undefined);
+ assert.ok(tool(0,"discard_wildflower"));
  sqlite.exec("UPDATE world_position SET x=0,y=0");
  await run();
- assert.equal(ctx(2).garden.bagSlotsFree,1);
- assert.equal(ctx(2).flowerPickingBlocked,"Needs two free bag slots.");
- assert.equal(tool(2,"pick_flowers"),undefined);
- assert.equal(state().flowerPickBagBlocked,true);
+ assert.equal(ctx(1).garden.bagSlotsFree,1);
+ assert.match(ctx(1).flowerPickingBlocked,/Free 1 more slot/);
+ assert.equal(tool(1,"pick_flowers"),undefined);
  assert.match((await run()).toolOutcome,/Picked a wildflower/);
- assert.equal(ctx(3).garden.bagSlotsFree,2);
- assert.equal(ctx(3).flowerPickingBlocked,undefined);
- assert.deepEqual(tool(3,"pick_flowers").parameters.properties.patchId.enum,["wildflowers_test"]);
- assert.equal(state().flowerPickBagBlocked,undefined);
- assert.match((await run()).toolOutcome,/two free bag slots/);
- assert.ok(tool(4,"pick_flowers"),"a later shortage is discoverable again");
- assert.equal(state().flowerPickBagBlocked,true);
+ assert.equal(ctx(2).garden.bagSlotsFree,2);
+ assert.equal(ctx(2).flowerPickingBlocked,undefined);
+ assert.deepEqual(tool(2,"pick_flowers").parameters.properties.patchId.enum,["wildflowers_test"]);
+ await run();
+ assert.match(ctx(3).flowerPickingBlocked,/Free 1 more slot/);
+ assert.equal(tool(3,"pick_flowers"),undefined);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);
 });
 
