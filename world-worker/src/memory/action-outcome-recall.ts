@@ -37,6 +37,8 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
       .map((p) => p.crop ?? "turnip"),
     buy_item: menu.vendingItemIds,
     sell_item: menu.saleItems,
+    discard_fruit: menu.discardFruitChoices ?? menu.heldFruit,
+    discard_wildflower: menu.heldFlowerKinds,
   };
   for (const action of menu.tools) {
     for (const target of new Set(targets[action] ?? [])) {
@@ -53,6 +55,31 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
   }
   if (menu.saleQuote) options.push({ action: "sell_item", target: menu.saleQuote.item });
   return { options, needs: [...resources], goal, carried, locations: menu.travelObjectIds };
+}
+
+export type OutcomeRecallContext = Omit<Context, "needs" | "mealsOnly"> & {
+  fullness: number;
+  scope: "contextual" | "meals" | "experiment";
+  foodTrees?: readonly { id: string; seen_fruit: string | null; last_seen_stock: number | null }[];
+};
+
+/** Both cognition paths use the same observed outcomes and prompt allowance. */
+export async function recallActionOutcomes(db: D1Database, context: OutcomeRecallContext) {
+  const { menu, fullness, scope, foodTrees = [] } = context;
+  const needs = fullness < 0.65 ? ["fullness"] : [];
+  const query = actionEvidenceQuery({ ...context, needs, mealsOnly: scope === "meals" });
+  if (scope === "contextual" && needs.length) {
+    const knownDestinations = new Set([...menu.pickTreeIds, ...(menu.travelObjectIds ?? [])]);
+    const observedFruits = new Set(foodTrees.flatMap(tree =>
+      tree.seen_fruit && (tree.last_seen_stock ?? 0) > 0 && knownDestinations.has(tree.id) ? [tree.seen_fruit] : [],
+    ));
+    for (const target of observedFruits) {
+      if (!query.options.some(option => option.action === "eat_fruit" && option.target === target)) {
+        query.options.push({ action: "eat_fruit", target });
+      }
+    }
+  }
+  return actionOutcomeFacts(db, query);
 }
 
 const signed = (n: number) => {
