@@ -10,7 +10,7 @@ const travelVariant=req=>req.tools[0]?.parameters.properties.now?.anyOf.find(v=>
 const stableSchema=req=>{
   const tools=structuredClone(req.tools);
   const now=tools[0].parameters.properties.now;
-  now.anyOf=now.anyOf.filter(v=>!v.properties.choice?.anyOf?.every(a=>["travel_to_object","eat_fruit","sell_item"].includes(a.properties.action.enum[0])));
+  now.anyOf=now.anyOf.filter(v=>!v.properties.choice?.anyOf?.every(a=>["travel_to_object","eat_fruit","eat_item","sell_item"].includes(a.properties.action.enum[0])));
   return tools;
 };
 const harvest={action:"harvest_crop",plotId:"plot_001"};
