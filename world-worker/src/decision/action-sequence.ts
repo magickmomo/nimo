@@ -31,7 +31,7 @@ function firstChoices(menu:ActionMenu){
   add("discard_fruit",menu.heldFruit);
   add("discard_wildflower",menu.heldFlowerKinds);
   add("buy_item",menu.vendingItemIds);
-  add("plant_seed",menu.plantPlotIds??menu.gardenPlotIds,menu.gardenSeedIds?.length?menu.gardenSeedIds:[null]);
+  add("plant_seed",menu.plantPlotIds??menu.gardenPlotIds);
   add("water_plot",menu.waterPlotIds);
   add("harvest_crop",menu.harvestPlotIds??menu.gardenPlotIds);
   add("sell_item",menu.saleItems);
@@ -54,7 +54,7 @@ export function sequenceTool(menu:ActionMenu){
     },
   }};
 }
-export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is the packet ID for planting, otherwise null. Failure stops the plan.";
+export const sequenceGuidance="\nOptional plan_actions: choose an offered first step; next holds 0–2 dependent steps. Use the object/tree/fruit/item/plot ID as target, quantity as text for confirm_sale, well_001 for take_can/fill_can. Seed is resolved from live inventory when planting; use null. Failure stops the plan.";
 
 export type ActionSequence={remaining:DecisionTool[];expiresAt:number;criticalAtStart:boolean;length?:number;modelNotBefore?:number;integrated?:boolean;nextPickedFruitId?:number;travelIntent?:"keep"|"complete"};
 export function actionDecision(tool:DecisionTool,goal:string|null):Decision {
@@ -97,8 +97,7 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
     case "discard_fruit":
     case "eat_fruit": return menu.heldFruit.includes(tool.fruit);
     case "buy_item": return menu.vendingItemIds.includes(tool.itemId);
-    case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId)&&
-      (tool.seed ? !!menu.gardenSeedIds?.includes(tool.seed) : !menu.gardenSeedIds?.length);
+    case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId);
     case "water_plot": return !!menu.waterPlotIds?.includes(tool.plotId);
     case "harvest_crop": return (menu.harvestPlotIds??menu.gardenPlotIds).includes(tool.plotId);
     case "take_can":

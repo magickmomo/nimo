@@ -24,7 +24,7 @@ export function stableQueueTool(menu:ActionMenu,mental:NativeAction[],_fixedTrav
       // Only the recovery call uses changing IDs; steady-state cache remains fixed.
       const liveEnum=key!=="status"&&key!=="changeType";
       const current=restrictToCurrentMenu?offered.get(action)?.[key]:undefined;
-      fields[key]=current?.enum?.length?current:(!restrictToCurrentMenu&&action==="plant_seed"&&key==="seed")?{type:["string","null"],description:"Held seed packet ID, or null when no seeds are held."}:field.enum&&liveEnum?{type:field.type}:field;
+      fields[key]=current?.enum?.length?current:field.enum&&liveEnum?{type:field.type}:field;
     }
     return [object(fields)];
   });

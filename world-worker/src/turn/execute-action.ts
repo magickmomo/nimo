@@ -6,7 +6,8 @@ import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
 import {executeWebsite} from "../website-projects";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
-import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
+import {resolveAction,type PendingActionResolution} from "../decision/action-resolution";
+import {isAllotmentSeed,type AllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {effectFromExperience,observedPosition,type ObservableEffect} from "./observable-effects";
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
@@ -64,6 +65,8 @@ export async function executeAction(env: Env, {
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
+  let newActionResolution:PendingActionResolution|undefined;
+  let resolvedSeed:AllotmentSeed|undefined;
   let pickedFruit:Awaited<ReturnType<typeof pickFruit>>|undefined;
   let flowerGoalTargets: string[] | undefined;
   let startedSketch: {id:number;title:string} | undefined;
@@ -302,16 +305,42 @@ export async function executeAction(env: Env, {
           actionOutcome=result.outcome;
           noveltyEvidence=verifiedActivityEvidence("sell_item",{subject:item,completed:true});
         }
+      } else if(call.name==="cancel_action_resolution"){
+        if(!state.pendingActionResolution)throw Error("No pending action to cancel");
+        const current=resolveAction(state.pendingActionResolution,menu);
+        toolFailed=call.reason==="unavailable";
+        toolOutcome=call.reason==="unavailable"&&current.status==="blocked"?current.reason:"Action cancelled. Nothing changed.";
+        await recordToolEvent(env.DB,"tool",toolOutcome,call.reason==="unavailable"?"ACTION_RESOLUTION_BLOCKED":"ACTION_RESOLUTION_CANCELLED");
       } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop") {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
         if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
         if(call.name==="water_plot"&&!menu.waterPlotIds?.includes(call.plotId))throw Error("Choose a planted, dry plot to water.");
-        if(call.name==="plant_seed"&&call.seed&&!menu.gardenSeedIds?.includes(call.seed))
-          throw Error("Seed packet not offered for planting");
+        if(call.name==="plant_seed"){
+          const pending:PendingActionResolution={action:"plant_seed",target:call.plotId};
+          const resolution=resolveAction(pending,menu);
+          if(resolution.status==="blocked"){
+            toolFailed=true;
+            toolOutcome="Planting blocked: "+resolution.reason;
+            await recordToolEvent(env.DB,"tool",toolOutcome,"ACTION_RESOLUTION_BLOCKED");
+            return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
+              walkedSteps,drawMarks,flowerGoalTargets,startedSketch,committedEvent,newActionResolution,newSaleQuote,pickedFruit,effect:undefined};
+          }
+          if(d.actionResolutionConfirmed){
+            if(state.pendingActionResolution?.action!==pending.action||state.pendingActionResolution.target!==pending.target||
+              !call.seed||!menu.gardenSeedIds?.includes(call.seed))throw Error("Selected seed is no longer available");
+            resolvedSeed=call.seed;
+          }else if(resolution.status==="choose"){
+            newActionResolution=resolution.pending;
+            toolOutcome=resolution.question+" Available: "+resolution.options.map(o=>o.label).join(", ")+", or cancel. Nothing planted yet.";
+            await recordToolEvent(env.DB,"tool",toolOutcome,"ACTION_RESOLUTION_REQUEST");
+            return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
+              walkedSteps,drawMarks,flowerGoalTargets,startedSketch,committedEvent,newActionResolution,newSaleQuote,pickedFruit,effect:undefined};
+          }else if(resolution.tool.name==="plant_seed")resolvedSeed=resolution.tool.seed;
+        }
         const result=await traced(env.DB,"vending",`Execute ${call.name}`,async()=>{
           if(call.name==="take_can")return takeCan(env.DB,position,decisionKey);
           if(call.name==="fill_can")return fillCan(env.DB,position,decisionKey);
-          if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey,call.seed);
+          if(call.name==="plant_seed")return plantSeed(env.DB,position,call.plotId,decisionKey,resolvedSeed);
           if(call.name==="water_plot")return waterPlot(env.DB,position,call.plotId,decisionKey);
           if(call.name==="harvest_crop"){
             const harvested=await harvestCropResult(env.DB,position,call.plotId,decisionKey);
@@ -421,20 +450,20 @@ export async function executeAction(env: Env, {
       if(call.name==="manage_tool"||call.name==="run_tool"){
         toolOutcome="Utility failed: "+(err instanceof Error&&/^(Utility |Daily utility |Test the current )/.test(err.message)?err.message:"execution unavailable");
         await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
-        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newActionResolution:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
       if(call.name===WEBSITE_ACTION){
         toolOutcome="Website project action not confirmed; check the private result.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_PROJECT_FAILED");
-        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newActionResolution:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
       if(call.name===TERMINAL_ACTION){
         toolOutcome="Terminal could not confirm a private draft save.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_FAILED");
-        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newActionResolution:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       }
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
-        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newSaleQuote:undefined,pickedFruit:undefined};
+        noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newActionResolution:undefined,newSaleQuote:undefined,pickedFruit:undefined};
       toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
       if(call.name==="travel_to") {
         const reason=err instanceof JourneyError ? err.code : "execution_error";
@@ -447,6 +476,6 @@ export async function executeAction(env: Env, {
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
     walkedSteps,drawMarks,flowerGoalTargets,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
-    newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
+    newActionResolution:toolFailed?undefined:newActionResolution,newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }
 

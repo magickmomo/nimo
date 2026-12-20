@@ -356,10 +356,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   if(hourlySelection?.rotated){
     // Persist the retirement before asking the actor. A failed actor response
     // must not resurrect the old goal on the next tick of the replay.
-    const reset=await env.DB.prepare("UPDATE world SET state=json_remove(json_set(state,'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress') WHERE id=1 AND next_tick=?")
+    const reset=await env.DB.prepare("UPDATE world SET state=json_remove(json_set(state,'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress','$.pendingActionResolution') WHERE id=1 AND next_tick=?")
       .bind(leaseUntil).run();
     if(reset.meta.changes!==1)return {status:"already_claimed"};
-    state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;
+    state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;delete state.pendingActionResolution;
   }
   const queued=state.actionSequence;
   // Claim a saved step at most once. A crash drops the plan rather than replaying
@@ -370,7 +370,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+  if(queued&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
     (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
@@ -525,7 +525,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
@@ -590,6 +590,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
+    pendingActionResolution:newActionResolution??(pendingMessage||urgentNeed?state.pendingActionResolution:undefined),
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
     ...(d.toolCall?.name===TERMINAL_ACTION?{lastTerminalAttemptDay:day(now),...(!toolFailed?{lastTerminalDraftDay:day(now)}:{})}:{}),
@@ -602,7 +603,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,
     pendingIntent:nextVisitorIntent(state.pendingIntent,pendingMessage?.id??null,d.replyIntent,
-      d.intentDisposition,!!d.toolCall&&!toolFailed,now.toISOString()),
+      d.intentDisposition,!!d.toolCall&&!toolFailed&&!newActionResolution,now.toISOString()),
     tickCount: state.tickCount + 1, lastTick: now.toISOString(),
   };
   delete next.lastRestRecap;
@@ -676,7 +677,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     const outcomeStatus=toolFailed?"failed"
       : (effect?.kind==="inspection"&&effect.comparison==="unchanged")||
         (effect?.kind==="position"&&effect.destination==="already_there")?"unchanged"
-      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote?"pending"
+      : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote||newActionResolution?"pending"
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
       d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,
@@ -698,7 +699,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const mayCarry=newSaleQuote
     ?nextStep?.name==="confirm_sale"&&nextStep.quantity<=newSaleQuote.max
     :outcomeEventId!==null&&nextStep?.name!=="confirm_sale";
-  if(!enteredRest&&!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
+  if(!newActionResolution&&!enteredRest&&!boundedResolved&&!toolFailed&&(!d.goalReview?.deferCompletion||Boolean(insertedDestination))&&pickMatches&&mayCarry&&nextStep&&await isAwake(env.DB))next.actionSequence=carrySequence;
   if(fastQueue&&next.actionSequence){
     next.actionSequence={...next.actionSequence,modelNotBefore:Math.max(nextPaidAt,Date.now() + DECISION_INTERVAL_MS)};
   }
@@ -721,10 +722,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       return {status:"already_claimed"};
     }
     console.log("NIMO_REFLECTION_COMMITTED",JSON.stringify({decisionKey,goal:next.currentGoal,project:d.reflectionCommitment.project?.kind??null}));
-  } else if(next.actionSequence){
+  } else if(next.actionSequence||next.pendingActionResolution){
     await env.DB.prepare(`UPDATE world SET state=CASE
       WHEN (SELECT autonomous_enabled FROM world_control WHERE id=1)=1 THEN ?
-      ELSE json_remove(?,'$.actionSequence') END WHERE id=1`).bind(saved,saved).run();
+      ELSE json_remove(?,'$.actionSequence','$.pendingActionResolution') END WHERE id=1`).bind(saved,saved).run();
   } else await env.DB.prepare("UPDATE world SET state=? WHERE id=1").bind(saved).run();
   if(oracleEncounter.invitation && !pendingMessage){
     await log(env.DB,"world",oracleEncounter.invitation,"ORACLE_WHISPER");

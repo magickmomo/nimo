@@ -26,6 +26,7 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
   delete world.state.lastTerminalDraftDay;
   delete world.state.lastTerminalAttemptDay;
   delete world.state.saleQuote;
+  delete world.state.pendingActionResolution;
   delete world.state.actionSequence;
   delete world.state.lastActionPlan;
   delete world.state.actionQueueStats;

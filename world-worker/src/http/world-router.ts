@@ -183,6 +183,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         ]);
         world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>env.REST_ACTION_ENABLED!=="false"||tool!=="rest") };
         delete world.state.saleQuote;
+        delete world.state.pendingActionResolution;
         const hourlyIntention=owner?hourlyIntentionView(world.state.hourlyPlanning):null;
         delete world.state.hourlyPlanning;
         delete world.state.actionSequence;
@@ -285,8 +286,8 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
       const toggle=env.DB.prepare(
         "UPDATE world_control SET autonomous_enabled=?, updated_at=? WHERE id=1"
       ).bind(body.enabled ? 1 : 0, changedAt.toISOString());
-      if(!body.enabled&&env.ACTION_SEQUENCES==="true")await env.DB.batch([toggle,env.DB.prepare(
-        "UPDATE world SET state=json_remove(state,'$.actionSequence') WHERE id=1 AND json_type(state,'$.actionSequence') IS NOT NULL"
+      if(!body.enabled)await env.DB.batch([toggle,env.DB.prepare(
+        "UPDATE world SET state=json_remove(state,'$.actionSequence','$.pendingActionResolution') WHERE id=1 AND (json_type(state,'$.actionSequence') IS NOT NULL OR json_type(state,'$.pendingActionResolution') IS NOT NULL)"
       )]);
       else await toggle.run();
       if (body.enabled && !scheduledAsleep(changedAt)) await resumeJourney(env.DB,changedAt);
