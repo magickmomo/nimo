@@ -34,7 +34,7 @@ jobs:
           ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
           test -s "$RUNNER_TEMP/world.sql"
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
-      - name: Offline matched replay against the live copy
+      - name: Verify compacted context against a fresh live copy
         run: |
           umask 077
           node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
