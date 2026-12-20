@@ -343,6 +343,11 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     memories:longTermMemories,history,
   },now):undefined;
   if(hourlySelection?.rotated){
+    // Persist the retirement before asking the actor. A failed actor response
+    // must not resurrect the old goal on the next tick of the replay.
+    const reset=await env.DB.prepare("UPDATE world SET state=json_remove(json_set(state,'$.currentGoal',json('null'),'$.boundedGoal',json('null')),'$.intentionProgress') WHERE id=1 AND next_tick=?")
+      .bind(leaseUntil).run();
+    if(reset.meta.changes!==1)return {status:"already_claimed"};
     state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;
   }
   const queued=state.actionSequence;
