@@ -38,13 +38,13 @@ jobs:
         run: |
           umask 077
           node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
-      - name: Paid matched replay (5p total hard cap)
+      - name: Candidate-only retry (3p cap, within original experiment allowance)
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
           set +e
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-compare --paid-cap-pence 5 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-only --paid-cap-pence 3 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
           rc=$?
           set -e
           if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
