@@ -1,4 +1,5 @@
 // Shared pure planning contract for replay and live hourly planning.
+import {SALEABLE_ITEMS,itemDefinition} from "../../../shared/world-model/item-registry.ts";
 export const HOUR_MS=3600000;
 export const INSTRUCTIONS=`You are Nimo, living in a persistent digital garden. Decide what is worth pursuing over the coming hour.
 Use the supplied world, resources, capabilities, memories, projects and verified recent outcomes together.
@@ -59,6 +60,48 @@ export function validatePlan(plan){
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
+// Match committed event facts, not incidental words. The sale journal renders
+// inventory labels (e.g. Turnip), while the planner can use canonical item IDs.
+// Sketch draw/finish events carry a durable sketch ID rather than a title.
+export function matchesCompletionEvent(requirement,event,raw){
+ if(event.kind!=="tool"||event.action!==requirement.action||!successEvents.includes(event.action))return false;
+ const content=String(event.content??"");
+ const wanted=requirement.contains?.trim().toLowerCase()??null;
+ if(event.action==="SELL_ITEM_OK"){
+   const sale=/^SELL_ITEM OK: Sold ([1-9]\d*) × (.+?) for (\d+) coin\(s\); freed (\d+) bag slot\(s\)\.$/i.exec(content);
+   if(!sale)return false;
+   const item=SALEABLE_ITEMS.find(kind=>itemDefinition(kind).label.toLowerCase()===sale[2].toLowerCase());
+   if(!item)return false;
+   const definition=itemDefinition(item);
+   const quantity=Number(sale[1]);
+   if(quantity!==Number(sale[4])||quantity*definition.saleValue!==Number(sale[3]))return false;
+   if(wanted===null)return true;
+   if(wanted==="crop")return definition.category==="produce";
+   const canonical=SALEABLE_ITEMS.find(kind=>kind===wanted||itemDefinition(kind).label.toLowerCase()===wanted);
+   if(canonical)return item===canonical;
+   // Other phrases retain the original case-insensitive receipt semantics.
+   return content.toLowerCase().includes(wanted);
+ }
+ if(event.action==="SKETCH_STARTED"){
+   const title=/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(content)?.[1];
+   return !!title&&(wanted===null||title.toLowerCase().includes(wanted));
+ }
+ if(event.action==="SKETCH_DRAWN"||event.action==="SKETCH_FINISHED"){
+   const id=event.action==="SKETCH_DRAWN"
+     ?/^Added [1-9]\d* (?:pencil strokes|brush strokes|pencil and brush strokes) to sketch #(\d+); total [1-9]\d*\./i.exec(content)?.[1]
+     :/^Finished drawing #(\d+)$/i.exec(content)?.[1];
+   // SKETCH_FINISHED is also emitted for abandoned sketches. Never certify one.
+   if(!id)return false;
+   if(wanted===null)return true;
+   if(wanted==="#"+id)return true;
+   const drawings=raw.sketchbook?.drawings??[];
+   const candidates=drawings.filter(d=>typeof d.title==="string"&&d.title.toLowerCase().includes(wanted));
+   // A title alias must resolve unambiguously to the committed drawing ID.
+   if(candidates.length)return candidates.length===1&&candidates[0].id===Number(id);
+   return content.toLowerCase().includes(wanted);
+ }
+ return wanted===null||content.toLowerCase().includes(wanted);
+}
 // Require distinct, committed post-selection receipts in chronological order.
 // Retain evidence across the hour even if the recent history window rolls over.
 function completionReceipts(proof,events,raw){
@@ -69,8 +112,7 @@ function completionReceipts(proof,events,raw){
  const ordered=[...events.values()].sort((a,b)=>a.id-b.id);
  const ids=[];let cursor=0;
  for(const requirement of proof.events){
-   const i=ordered.findIndex((e,i)=>i>=cursor&&e.action===requirement.action&&
-     (requirement.contains===null||String(e.content).toLowerCase().includes(requirement.contains.toLowerCase())));
+   const i=ordered.findIndex((e,i)=>i>=cursor&&matchesCompletionEvent(requirement,e,raw));
    if(i<0)return null;
    ids.push(ordered[i].id);cursor=i+1;
  }

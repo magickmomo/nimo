@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {hourlyController,planningContext,validatePlan,HOUR_MS} from "../scripts/hourly-pursuit.mjs";
+import {hourlyController,planningContext,validatePlan,HOUR_MS,matchesCompletionEvent} from "../scripts/hourly-pursuit.mjs";
 const raw={at:"2026-12-20T06:00:00Z",history:[{id:1,kind:"visitor",content:"private"},{id:2,kind:"tool",action:"PICK_OK",created_at:"2026-12-20T05:50:00Z",content:"picked"}],projects:[],memories:[],tools:["inspect"],menu:{tools:["inspect"]}};
 const answer={candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
 test("hourly context uses factual outcome counts and excludes visitor messages",()=>{
@@ -48,11 +48,35 @@ test("completed hourly pursuit retires once, uses new receipts only, and replans
 test("crop completion requires distinct ordered committed receipts and coin threshold, not a sale quote",async()=>{
  const t=Date.parse(raw.at),proof={events:[{action:"HARVEST_CROP_OK",contains:"carrot"},{action:"SELL_ITEM_OK",contains:"carrot"}],minimumFullness:null,minimumCoins:8,maximumBagUsed:null};
  const controller=hourlyController({choose:async()=>({...answer,selected:{...answer.selected,completionProof:proof}})});
- const event=(id,action)=>({id,kind:"tool",action,content:"carrot",created_at:new Date(t+id*1000).toISOString()});
+ const event=(id,action)=>({id,kind:"tool",action,content:action==="SELL_ITEM_OK"?"SELL_ITEM OK: Sold 1 × carrot for 5 coin(s); freed 1 bag slot(s).":"carrot",created_at:new Date(t+id*1000).toISOString()});
  await controller({...raw,garden:{coins:6}},new Date(t));
  const quote=event(3,"SELL_QUANTITY_REQUEST"),harvest=event(4,"HARVEST_CROP_OK");
  assert.ok((await controller({...raw,history:[quote,harvest],garden:{coins:8}},new Date(t+5000))).pursuit);
  const sale=event(5,"SELL_ITEM_OK");
  assert.ok((await controller({...raw,history:[sale],garden:{coins:7}},new Date(t+6000))).pursuit);
  assert.equal((await controller({...raw,history:[],garden:{coins:8}},new Date(t+7000))).pursuit,undefined);
+});
+
+
+test("canonical sale facts match the generic crop target but never fruit, a quote or a different named item",()=>{
+ const check=(contains,content,action="SELL_ITEM_OK")=>matchesCompletionEvent({action:"SELL_ITEM_OK",contains},{kind:"tool",action,content},{});
+ const sale=(label,price)=>"SELL_ITEM OK: Sold 1 × "+label+" for "+price+" coin(s); freed 1 bag slot(s).";
+ assert.equal(check("crop",sale("turnip",3)),true);
+ assert.equal(check("crop",sale("carrot",5)),true);
+ assert.equal(check("turnip",sale("turnip",3)),true);
+ assert.equal(check("crop",sale("amber fruit",1)),false);
+ assert.equal(check("crop",sale("picked wildflower",1)),false);
+ assert.equal(check("carrot",sale("turnip",3)),false);
+ assert.equal(check("crop",sale("turnip",3),"SELL_QUANTITY_REQUEST"),false);
+ assert.equal(check("crop",sale("turnip",99)),false);
+});
+test("sketch proof matches committed drawing ID to title and rejects abandoned or ambiguous drawings",()=>{
+ const drawings=[{id:42,title:"Red-Fruited Pause",status:"finished"},{id:43,title:"Other sketch",status:"finished"}];
+ const check=(action,content,contains="Red-Fruited Pause",rows=drawings)=>matchesCompletionEvent({action,contains},{kind:"tool",action,content},{sketchbook:{drawings:rows}});
+ assert.equal(check("SKETCH_STARTED","Started sketch: Red-Fruited Pause. Paper #fff. Intention: study a tree"),true);
+ assert.equal(check("SKETCH_DRAWN","Added 3 pencil strokes to sketch #42; total 3."),true);
+ assert.equal(check("SKETCH_FINISHED","Finished drawing #42"),true);
+ assert.equal(check("SKETCH_FINISHED","Finished drawing #43"),false);
+ assert.equal(check("SKETCH_FINISHED","Abandoned sketch #42",null),false);
+ assert.equal(check("SKETCH_FINISHED","Finished drawing #42","Red-Fruited Pause",[...drawings,{id:44,title:"Red-Fruited Pause"}]),false);
 });
