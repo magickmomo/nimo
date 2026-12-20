@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {importTypeScript as importTypeScriptForHourly} from "./import-typescript.mjs";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const {tick,default:worker}=await loadWorldWorker();
@@ -46,6 +47,7 @@ test("production tick persists hourly plan, shares budget, retires verified comp
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  assert.equal(context(requests[2]).hourlyPursuit,undefined);
  assert.equal(context(requests[2]).currentIntention,null);
+ assert.equal(context(requests[2]).completedHourlyPursuit.goal,answer.selected.goal);
  assert.equal(f.state().hourlyPlanning.status,"completed");
  assert.equal(requests.filter(isPlan).length,1);
  f.advance(3600000);assert.equal((await tick(f.env)).status,"hourly_planned");
@@ -145,4 +147,25 @@ test("live crop sale closes from the committed turnip receipt and counters, not 
  assert.deepEqual(f.state().hourlyPlanning.receipts,[sale]);
  assert.ok([...f.archives.values()].map(JSON.parse).some(a=>a.format==="nimo-hourly-closure-v1"&&a.status==="completed"&&a.evidenceIds[0]===sale));
  assert.equal(requests.filter(isPlan).length,1);
+});
+
+test("recent milestones persist across hours and measured food evidence reaches the planner",async t=>{
+ const f=fixture(t),requests=[];
+ const {rememberActionOutcome}=await importTypeScriptForHourly(new URL("../src/memory/index.ts",import.meta.url));
+ const {mealActionOutcome}=await importTypeScriptForHourly(new URL("../src/turn/action-outcome.ts",import.meta.url));
+ await rememberActionOutcome(f.env.DB,101,mealActionOutcome("amber",40,75,false));
+ f.sqlite.exec("UPDATE world_food_trees SET seen_fruit='amber',last_seen_stock=2 WHERE id='tree_004'");
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body);requests.push(p);return isPlan(p)?planReply():actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.ok(context(requests[0]).observedActionHistory.some(s=>s.includes("amber")&&s.includes("+35")));
+ f.advance(3600001);
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(3600001);
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ const last=context(requests.at(-1));
+ assert.equal(last.previousPursuit.status,"expired");
+ assert.equal(last.recentPursuits.length,1);
+ assert.equal(last.recentPursuits[0].goal,answer.selected.goal);
 });
