@@ -1,12 +1,12 @@
-name: Nimo hourly pursuit paid retest
+name: Nimo three-hour pursuit replay
 on:
   push:
-    branches: [experiment/hourly-pursuit-retest-20261220]
+    branches: [experiment/hourly-pursuit-three-hours-20261220]
     paths: ['.github/workflows/hourly-pursuit-experiment.yml']
 permissions:
   contents: read
 concurrency:
-  group: nimo-hourly-pursuit-retest-20261220
+  group: nimo-hourly-pursuit-three-hours-20261220
   cancel-in-progress: false
 jobs:
   replay:
@@ -34,28 +34,63 @@ jobs:
           ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
           test -s "$RUNNER_TEMP/world.sql"
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
-      - name: Verify compacted context against a fresh live copy
+      - name: Verify three-hour horizon using scripted actions
         run: |
           umask 077
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --hourly-compare --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json" || { cat "$RUNNER_TEMP/offline-replay.json"; exit 1; }
-      - name: Paid matched replay after schema fix (5p total hard cap)
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 120 --hours 3 --hourly-only --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({stop:r.stop,plans:r.plans.length,decisions:r.decisions})); if(r.stop!=="duration_complete"||r.plans.length!==3)process.exit(1)' "$RUNNER_TEMP/offline-replay.json"
+      - name: Paid three-hour replay (10p hard cap)
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
           set +e
-          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --hourly-compare --paid-cap-pence 5 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 120 --hours 3 --hourly-only --capture-hourly --paid-cap-pence 10 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
           rc=$?
           set -e
           if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
           test -s "$RUNNER_TEMP/replay.json"
-          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({capPence:r.capPence, comparable:r.comparable, control:{...r.control,steps:undefined,requests:undefined},candidate:{...r.candidate,steps:undefined,requests:undefined}}))' "$RUNNER_TEMP/replay.json"
-      - name: Remove private snapshot
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify({...r,steps:undefined,requests:undefined,hourlyTrace:undefined}))' "$RUNNER_TEMP/replay.json"
+      - name: Encrypt detailed report before upload
         if: always()
-        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
+        run: |
+          umask 077
+          test -s "$RUNNER_TEMP/replay.json" || exit 0
+          cat > "$RUNNER_TEMP/cert.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEHTCCAoWgAwIBAgIUDzGFIb6E3VhFcvJ/45Blr3zMGmQwDQYJKoZIhvcNAQEL
+          BQAwHjEcMBoGA1UEAwwTTmltbyBSZXBsYXkgQXJjaGl2ZTAeFw0yNjEyMjAwNjAx
+          NDBaFw0yNjEyMjIwNjAxNDBaMB4xHDAaBgNVBAMME05pbW8gUmVwbGF5IEFyY2hp
+          dmUwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCdkz3esSEDN6zN8Nuj
+          rOwlnN0+3SHA63MRssxoURXgvFBtKOb6pqL9i2o7ASRSzMHN67KGvWdCWiXwpZrW
+          qY6CcRNjlGppG49e8j/UIR+xuxH5G/+tSNNBoqiMYcJ9yI/2MeeRykXfwE+LmREP
+          5fnxFNefVSGWoN0LjSNUSGiJzVlbkd5n+YmgAOUqd3NEw1J/MDS01a3KscEQbJzp
+          /0ankugGmpOrDg/W3Axj0bYchwOiZpEwFXXjosLyCTZmPerV1Swrxh8aRjQKGsLE
+          F6nys7ouU9lW8+gwRO9kdmya18XWYZbiUQSpnWeEXCigc+6nCQi4670rzV4Zkilr
+          0XzyL6leV4bLJQjPvScw2RmVBNZbur7n1Hf8opH8/kqsYUFaXNg21KRbe/lB4wO2
+          L5lL2FbGT1MpfuKxPMQQvKtAO7A+EBp1PyUplipkqcnjA1RaC77jrSt8UQVD5POT
+          AknisJbz0m+kPF5zxrDEdRNHpq3JAVI3AO9PopbnKAyfl28CAwEAAaNTMFEwHQYD
+          VR0OBBYEFHnCK4/3tkgdIfAlHWDUvRPtbStyMB8GA1UdIwQYMBaAFHnCK4/3tkgd
+          IfAlHWDUvRPtbStyMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+          AI/p0ja7ahMh4lBJTOpNUpismUNCDK43PJtgIoTXxkftBiDIyGC7LkmNCAdBy7r9
+          b1ZGKLCo+2ya+cDDJaSxibNVwB6Mz8nqlp/1YuOcQOPRj5hJfRdhQR2vtp63mwLm
+          CocnU2gA+MFZN1WCLr7V6kflODzUmBEQlV8YHQq7hSq7zkIRR3LQ+NGgepn83wRu
+          6DuPKgrP01JZGSwO6dRrN1yvTScV9ML+/Svj4CXjQ21C4cJWpg8HELy871eg5TTV
+          Gn8qGHX+zUYty1qAdW7Y7Pgr7/X7ieOqxdMqAr2L+BDNMfk3emMqx3EFliJrXUfE
+          CR/Aze/QN11q5M4XYXZ0fxKNjzYjiB5c27VwmGqgT+PkstVa3bGzIbgH53it14LA
+          dKOt4qj+k4rcalID10fzX3cUGxA0a2SA/pCLMjv/kas7CO3k5P6KqqTbMWyg7LAq
+          PoO/FES5Xxgx5fDbWJIFHLTzY+hlBZDWHVqpkNpBjmw/ZM+M6JUb6sB9DZPICqZE
+          mg==
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/replay.json" -outform DER -out "$RUNNER_TEMP/replay.cms" "$RUNNER_TEMP/cert.pem"
+          test -s "$RUNNER_TEMP/replay.cms"
+      - name: Remove private unencrypted data
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json" "$RUNNER_TEMP/replay.json" "$RUNNER_TEMP/cert.pem"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hourly-replay-summary
-          path: ${{ runner.temp }}/replay.json
+          name: hourly-replay-encrypted
+          path: ${{ runner.temp }}/replay.cms
           retention-days: 7
