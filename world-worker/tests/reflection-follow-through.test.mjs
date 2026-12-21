@@ -13,7 +13,7 @@ test("elapsed time, rest, unchanged inspection and failed thought do not reset r
  assert.equal(reflectionSpent([event(4,"tool","PICK_OK"),think]),false);
 });
 test("food shortlist uses only observed harm and preserves discard options",()=>{
- const menu={tools:["eat_fruit","discard_fruit","discard_wildflower","pick_fruit","travel_to_object","rest"],heldFruit:["blue"],pickTreeIds:["one"],travelObjectIds:["two","three"]};
+ const menu={tools:["eat_item","discard_fruit","discard_wildflower","pick_fruit","travel_to_object","rest"],heldFruit:["blue"],edibleItems:["blue"],pickTreeIds:["one"],travelObjectIds:["two","three"]};
  const trees=[{id:"one",seen_fruit:"blue",last_seen_stock:2,last_inspected_at:"yes"},{id:"two",seen_fruit:"amber",last_seen_stock:1,last_inspected_at:"yes"},{id:"three",seen_fruit:"red",last_seen_stock:3,last_inspected_at:null}];
  const evidence=[event(1,"tool","EAT_OK","Ate blue fruit. Fullness 50% → 30% (-20 percentage points).")];
  const constrained=immediateFullnessMenu(menu,trees,true,evidence);
@@ -21,5 +21,5 @@ test("food shortlist uses only observed harm and preserves discard options",()=>
  assert.deepEqual(constrained.travelObjectIds,["two"]);
  assert.deepEqual(constrained.discardFruitChoices,["blue"]);
  assert.equal(immediateFullnessMenu(menu,[],true,evidence),null);
- assert.ok(immediateFullnessMenu(menu,trees,false,[]).tools.includes("eat_fruit"));
+ assert.ok(immediateFullnessMenu(menu,trees,false,[]).tools.includes("eat_item"));
 });

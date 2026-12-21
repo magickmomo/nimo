@@ -101,3 +101,15 @@ test("a full planner context stays within the compact byte budget",()=>{
  assert.equal(ctx.knownObjects.length,40);
  assert.equal(ctx.recentOutcomeCounts.INSPECT_OK,80);
 });
+
+test("essential world state may exceed the compact target but not the existing hard ceiling",()=>{
+ const fixture=size=>({at:"2026-12-21T09:00:00Z",history:[],projects:[],memories:[],
+   observedActionHistory:["eat_item(amber): fullness +35 (n=1)"],garden:{state:"x".repeat(size)}});
+ const bytes=ctx=>Buffer.byteLength(JSON.stringify(ctx));
+ assert.ok(bytes(planningContext(fixture(100)))<18000);
+ const large=planningContext(fixture(20000));
+ assert.ok(bytes(large)>18000&&bytes(large)<=42000);
+ assert.equal(large.garden.state.length,20000);
+ assert.deepEqual(large.observedActionHistory,["eat_item(amber): fullness +35 (n=1)"]);
+ assert.throws(()=>planningContext(fixture(43000)),/Hourly context exceeds maximum/);
+});

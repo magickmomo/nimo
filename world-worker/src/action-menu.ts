@@ -52,7 +52,6 @@ export type ActionMenu = {
 /** Food identity follows the executable menu. Retain original fruit keys for existing saves. */
 export function offeredMeals(menu:ActionMenu){
   return [
-    ...(menu.tools.includes("eat_fruit")?menu.heldFruit.map(target=>({action:"eat_fruit",target})):[]),
     ...(menu.tools.includes("eat_item")?(menu.edibleItems??[]).map(target=>({action:"eat_item",target})):[]),
   ];
 }
@@ -100,7 +99,7 @@ export function buildActionMenu(
   const pickTreeIds=adjacentTreeIds.filter(id=>food.trees.some(t=>t.id===id && (t.last_seen_stock??0)>0));
   const heldFruit=[...new Set(food.inventory.map(item=>item.fruit))];
   if(pickTreeIds.length)tools.push("pick_fruit");
-  if(heldFruit.length)tools.push("eat_fruit","discard_fruit");
+  if(heldFruit.length)tools.push("eat_item","discard_fruit");
   const vendingItemIds=vending.adjacent&&vending.inspected?vending.itemIds:[];
   if(vendingItemIds.length)tools.push("buy_item");
   tools.push(...garden.tools);
@@ -119,7 +118,7 @@ export function buildActionMenu(
   if(flowers.plantDirections.length&&flowers.carriedKinds.includes("flower_seed"))tools.push("plant_wildflower_seed");
   if(flowers.carriedKinds.length)tools.push("discard_wildflower");
   if(restAtNook)tools.push("rest");
-  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
+  return {tools,inspectDirections,noteObjectIds,pickTreeIds,heldFruit,edibleItems:heldFruit,vendingItemIds,gardenPlotIds:garden.plotIds,waterPlotIds:garden.waterPlotIds,plantPlotIds:garden.plantPlotIds,harvestPlotIds:garden.harvestPlotIds,gardenSeedIds:garden.seedIds,gardenTools:garden.tools,saleItems:garden.saleItems,saleCounts:garden.saleCounts,...(garden.saleQuote?{saleQuote:garden.saleQuote}:{}),projectIds:projects.editableIds,sketchIds:sketchbook.activeId===null?[]:[sketchbook.activeId],inspectArtworkIds:[...inspectableArtworkIds],flowerPatchIds:flowers.pickableIds,flowerPlantDirections:flowers.plantDirections,heldFlowerKinds:flowers.carriedKinds,restAtNook,travelObjectIds:travelTargets};
 }
 
 export function withGalleryChoices(menu:ActionMenu,choices:readonly {id:number;title:string}[]):ActionMenu {
@@ -197,7 +196,6 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
     if(catalogue||menu.tools.includes("eat_item")&&menu.edibleItems?.length)
       variants.push(obj({name:{type:"string",enum:["eat_item"]},item:{type:"string",enum:menu.edibleItems}}));
-    if(catalogue||menu.heldFruit.length)variants.push(obj({name:{type:"string",enum:["eat_fruit"]},fruit:{type:"string",enum:menu.heldFruit}}));
     if(catalogue||(menu.discardFruitChoices??menu.heldFruit).length)variants.push(obj({name:{type:"string",enum:["discard_fruit"]},fruit:{type:"string",enum:menu.discardFruitChoices??menu.heldFruit}}));
     if(catalogue||menu.vendingItemIds.length)variants.push(obj({name:{type:"string",enum:["buy_item"]},itemId:{type:"string",enum:menu.vendingItemIds}}));
     if(catalogue||menu.inspectArtworkIds.length)variants.push(obj({name:{type:"string",enum:["inspect_artwork"]},sketchId:{type:"integer",enum:menu.inspectArtworkIds}}));

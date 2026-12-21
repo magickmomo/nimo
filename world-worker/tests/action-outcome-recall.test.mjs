@@ -4,7 +4,7 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
 
-const {actionOutcomeFacts,rememberActionOutcome,actionEvidenceQuery}=await importTypeScript(new URL("../src/memory/index.ts",import.meta.url));
+const {actionOutcomeFacts,rememberActionOutcome,actionEvidenceQuery,recallActionOutcomes}=await importTypeScript(new URL("../src/memory/index.ts",import.meta.url));
 const {mealActionOutcome}=await importTypeScript(new URL("../src/turn/action-outcome.ts",import.meta.url));
 const migration=readFileSync(new URL("../migrations/049_action_effects.sql",import.meta.url),"utf8");
 const meal=(item,before,after,censored=false)=>mealActionOutcome(item,before,after,censored);
@@ -122,7 +122,7 @@ test("real decision tick preserves ordinary recall; treatment does not add a mod
  assert.equal(payloads.length,4);
  for(let i=0;i<payloads.length;i+=2){
  const [a,b]=payloads.slice(i,i+2).map(p=>JSON.parse(p.input.split("\n\n",3)[1]));
- assert.deepEqual(b.observedActionHistory,["eat_fruit(amber): fullness +35 (n=1)","eat_fruit(red): fullness -18 (n=1)"]);
+ assert.deepEqual(b.observedActionHistory,["eat_item(amber): fullness +35 (n=1)","eat_item(red): fullness -18 (n=1)"]);
  assert.equal(a.observedActionHistory,undefined);
  assert.deepEqual(a.availableActions,b.availableActions);
  assert.deepEqual(payloads[i].tools,payloads[i+1].tools);
@@ -196,4 +196,27 @@ test("a full-bag harvest prompt can recall a sale before Nimo reaches the shop",
  assert.ok(requestBytes(payloads[3])-requestBytes(payloads[0])<=384);
  if (process.env.NIMO_ACTION_RECALL_PAYLOADS)
    writeFileSync(process.env.NIMO_ACTION_RECALL_PAYLOADS+".full-bag",JSON.stringify([payloads[0],payloads[3]]));
+});
+
+test("unified meal recall uses legacy fruit evidence and prefers a single current fact",async t=>{
+ const {DB,sqlite}=setup();
+ t.after(()=>sqlite.close());
+ await rememberActionOutcome(DB,1,meal("amber",30,65));
+ await rememberActionOutcome(DB,2,meal("blue",30,30));
+ await rememberActionOutcome(DB,3,mealActionOutcome("carrot",30,55,false,"eat_item"));
+ const query={
+   menu:{tools:["eat_item"],heldFruit:["amber","blue"],edibleItems:["amber","blue","carrot"],heldFlowerKinds:[],pickTreeIds:[],travelObjectIds:["tree_004"]},
+   garden:{plots:[],inventory:[],inventoryUsed:3,capacity:9},
+   fullness:0.3,scope:"meals",
+ };
+ assert.deepEqual(await recallActionOutcomes(DB,query),[
+   "eat_item(amber): fullness +35 (n=1)","eat_item(blue): fullness 0 (n=1)","eat_item(carrot): fullness +25 (n=1)",
+ ]);
+ const remote={...query,scope:"contextual",
+   menu:{...query.menu,heldFruit:[],edibleItems:[]},
+   foodTrees:[{id:"tree_004",seen_fruit:"amber",last_seen_stock:2}]};
+ assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=1)"]);
+ await rememberActionOutcome(DB,4,mealActionOutcome("amber",30,65,false,"eat_item"));
+ assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=1)"]);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM action_outcomes").get().n,4);
 });

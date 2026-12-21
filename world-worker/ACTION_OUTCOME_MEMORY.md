@@ -5,6 +5,7 @@
 The production configuration records the supported interactions and retrieves
 measured outcomes relevant to the current menu, needs, resources and goals. The hourly
 planner and ordinary decisions share the same retrieval path and fact allowance.
+Fruit lookup accepts old eat_fruit evidence, but the model sees only one eat_item fact per food.
 Previous observations do not change which actions are executable.
 There is no extra model call. New evidence accumulates from deployment onward.
 

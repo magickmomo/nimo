@@ -36,7 +36,7 @@ test("invalid configured footprints and blocked start tiles fail before any turn
 test("live worker rules retain food effects and stay separate from public map exports",()=>{
  assert.deepEqual(LIVE_GARDEN_RULES.fruit.hungerDelta,{amber:-35,blue:0,red:18});
  assert.deepEqual(LIVE_GARDEN_RULES.fruit.regrowth,{seed:48162,minSeconds:75,spreadSeconds:46});
- assert.equal(LIVE_GARDEN_RULES.cropGrowthMs,300000);
+ assert.equal(LIVE_GARDEN_RULES.cropGrowthMs,600000);
  assert.equal(LIVE_GARDEN_RULES.inventoryCapacity,9);
  assert.ok(Object.keys(LIVE_GARDEN_RULES.fruit.trees).every(id=>live.objectById(id)?.kind==="tree"));
  assert.ok(!("LIVE_GARDEN_RULES" in live));

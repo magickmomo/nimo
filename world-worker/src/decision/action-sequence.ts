@@ -3,7 +3,7 @@ import type {ActionMenu} from "../action-menu";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
 
 const targetFields={
-  travel_to_object:"objectId",pick_fruit:"treeId",eat_fruit:"fruit",buy_item:"itemId",
+  travel_to_object:"objectId",pick_fruit:"treeId",eat_fruit:"fruit",eat_item:"item",buy_item:"itemId",
   plant_seed:"plotId",water_plot:"plotId",harvest_crop:"plotId",sell_item:"item",
   confirm_sale:"quantity",discard_fruit:"fruit",discard_wildflower:"kind",take_can:null,fill_can:null,
   pick_flowers:"patchId",plant_wildflower_seed:"direction",
@@ -15,7 +15,7 @@ const chainable=[
   "take_can","fill_can","plant_seed","water_plot","harvest_crop",
 ] as const satisfies readonly QueueAction[];
 export const chainActions:ReadonlySet<string>=new Set(chainable);
-export const integratedActions=[...chainable,"eat_fruit","buy_item","sell_item"] as const;
+export const integratedActions=[...chainable,"eat_item","buy_item","sell_item"] as const;
 export const sequenceToolName="plan_actions";
 const STRICT_MAX=3;
 type Step={action:string;target:string;seed:string|null};
@@ -27,7 +27,7 @@ function firstChoices(menu:ActionMenu){
   };
   add("travel_to_object",menu.travelObjectIds);
   add("pick_fruit",menu.pickTreeIds);
-  add("eat_fruit",menu.heldFruit);
+  add("eat_item",menu.edibleItems);
   add("discard_fruit",menu.heldFruit);
   add("discard_wildflower",menu.heldFlowerKinds);
   add("buy_item",menu.vendingItemIds);
@@ -48,7 +48,7 @@ export function sequenceTool(menu:ActionMenu){
       first:{type:"string",enum:choices},
       next:{type:"array",maxItems:STRICT_MAX-1,items:{type:"object",additionalProperties:false,
         required:["action","target","seed"],properties:{
-          action:{type:"string",enum:legacyActions},target:{type:"string"},seed:{type:["string","null"]},
+          action:{type:"string",enum:legacyActions.filter(name=>name!=="eat_fruit")},target:{type:"string"},seed:{type:["string","null"]},
         }},
       },
     },
@@ -107,6 +107,7 @@ export function trimRepeatedPlotSteps(first:DecisionTool|null,tail:DecisionTool[
 }
 
 export function canRunStep(tool:DecisionTool,menu:ActionMenu){
+  if(tool.name==="eat_fruit")return menu.heldFruit.includes(tool.fruit);
   if(!menu.tools.includes(tool.name))return false;
   switch(tool.name){
     case "travel_to_object": return !!menu.travelObjectIds?.includes(tool.objectId);
@@ -114,8 +115,8 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
     case "pick_flowers": return menu.flowerPatchIds.includes(tool.patchId);
     case "plant_wildflower_seed": return menu.flowerPlantDirections.includes(tool.direction);
     case "discard_wildflower": return !!menu.heldFlowerKinds?.includes(tool.kind);
-    case "discard_fruit":
-    case "eat_fruit": return menu.heldFruit.includes(tool.fruit);
+    case "discard_fruit": return menu.heldFruit.includes(tool.fruit);
+    case "eat_item": return !!menu.edibleItems?.includes(tool.item);
     case "buy_item": return menu.vendingItemIds.includes(tool.itemId);
     case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId);
     case "water_plot": return !!menu.waterPlotIds?.includes(tool.plotId);

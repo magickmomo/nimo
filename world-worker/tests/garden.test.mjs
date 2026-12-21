@@ -36,6 +36,22 @@ test("a planted but dry crop does not mature; watering starts the growth clock",
  assert.equal(garden.plotStage(plot,now+garden.GARDEN_GROW_MS),"ready");
 });
 
+test("each watered crop has three equal growth stages and is ready only at maturity",()=>{
+ for(const [crop,minutes] of [["turnip",10],["carrot",20],["tomato",30]]){
+  const now=1000000,duration=minutes*60000;
+  const plot={id:"plot_001",x:10,y:10,planted_at:now,watered_at:null,crop};
+  assert.equal(garden.plotGrowthProgress(plot,now),null);
+  plot.watered_at=now;
+  assert.equal(garden.plotGrowthProgress(plot,now),"1/3");
+  assert.equal(garden.plotGrowthProgress(plot,now+duration/3-1),"1/3");
+  assert.equal(garden.plotGrowthProgress(plot,now+duration/3),"2/3");
+  assert.equal(garden.plotGrowthProgress(plot,now+duration*2/3),"3/3");
+  assert.equal(garden.plotStage(plot,now+duration-1),"growing");
+  assert.equal(garden.plotStage(plot,now+duration),"ready");
+  assert.equal(garden.plotGrowthProgress(plot,now+duration),"3/3");
+ }
+});
+
 const driver=`
 import json,sqlite3,sys
 db=sqlite3.connect(sys.argv[1])

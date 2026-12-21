@@ -11,6 +11,6 @@ test("a repeated plot operation stops the dependent tail",()=>{
  assert.deepEqual(trimRepeatedPlotSteps(water("plot_001"),[water("plot_002")]),[water("plot_002")]);
 });
 test("repeated consumable actions remain possible",()=>{
- const eat={name:"eat_fruit",fruit:"amber"};
+ const eat={name:"eat_item",item:"amber"};
  assert.deepEqual(trimRepeatedPlotSteps(eat,[eat,eat]),[eat,eat]);
 });

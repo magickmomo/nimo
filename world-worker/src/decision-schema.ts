@@ -1,5 +1,5 @@
 import {validateCreatedTool,type ManageTool,type RunTool} from "./created-tools";
-import {isConsumable,type AdditionalFood} from "./food";
+import {isConsumable,type EdibleItem} from "./food";
 import {markerNote} from "./world/discovery-marker";
 import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
@@ -42,7 +42,7 @@ export type DecisionTool =
   | { name: "pick_flowers"; patchId:string }
   | { name: "plant_wildflower_seed"; direction:"north"|"south"|"east"|"west" }
   | { name: "discard_wildflower"; kind:"wildflower"|"flower_seed" }
-  | { name: "eat_item"; item: AdditionalFood }
+  | { name: "eat_item"; item: EdibleItem }
   | { name: "eat_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "discard_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "buy_item"; itemId: VendingItemId }

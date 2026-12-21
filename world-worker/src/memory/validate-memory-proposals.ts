@@ -35,7 +35,7 @@ export function eligibleEvent(event:VerifiedEvent):boolean {
 export function reviewExperience(event:VerifiedEvent) {
   const meal=event.action==="EAT_OK"?readMealObservation(event.outcome_json):undefined;
   return {id:event.id,at:event.created_at,kind:event.kind,
-    action:event.action==="EAT_OK"?(meal?.item?"eat_item":"eat_fruit"):event.action,
+    action:event.action==="EAT_OK"?"eat_item":event.action,
     verified:eligibleEvent(event),subject:event.subject??undefined,
     text:event.action==="EAT_OK"?(meal?describeMeal(meal):"Ate fruit. No measured fullness change recorded.") : event.content.slice(0,500),
     outcome:event.action==="EAT_OK"?meal:(event.outcome_json?JSON.parse(event.outcome_json):undefined)};

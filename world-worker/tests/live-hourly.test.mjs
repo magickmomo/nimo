@@ -164,7 +164,7 @@ test("recent milestones persist across hours and measured food evidence reaches 
    const p=JSON.parse(init.body);requests.push(p);return isPlan(p)?planReply():actorReply();
  });
  assert.equal((await tick(f.env)).status,"hourly_planned");
- assert.ok(context(requests[0]).observedActionHistory.some(s=>s.includes("amber")&&s.includes("+35")));
+ assert.ok(context(requests[0]).observedActionHistory.includes("eat_item(amber): fullness +35 (n=1)"));
  assert.ok(context(requests[0]).observedActionHistory.some(s=>s.includes("discard_fruit(red)")&&s.includes("bagSlotsFree +1")));
  f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','WRITE_OK','Document saved',?)")
    .run(new Date(Date.now()+60000).toISOString());
