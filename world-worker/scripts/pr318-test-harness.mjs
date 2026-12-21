@@ -64,11 +64,12 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,nativeHourly=false,minutes}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,nativeHourly=false,minutes,freshCopyAllowance=false}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>(minutes===undefined?50:200)||
     (minutes!==undefined&&(!Number.isInteger(minutes)||minutes<60||minutes>75||!nativeHourly))||
+    (freshCopyAllowance&&minutes===undefined)||
     !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
@@ -84,7 +85,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
-  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[],foodTimeline=[];
+  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[],foodTimeline=[],plannerBudgetBlocks=[];
   let windowEnd=Infinity, initialScreen=null;
   const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
@@ -110,6 +111,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const x=JSON.parse(value);
     if(key.endsWith("-closure.json"))pursuitClosures.push({status:x.status,receipts:x.evidenceIds?.length??0});
     else if(x.status==="selected")plans.push({type:x.selected?.type});
+    else if(x.status==="budget_blocked")plannerBudgetBlocks.push({seconds:(ms-start)/1000});
   }}}:{}),DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",REPLAY_TRACE:"true",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
   busy=true;
@@ -183,6 +185,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
     }
     const resumedAt=new Date(ms).toISOString();
+    if(freshCopyAllowance){
+      // Experimental A/B starts with its own identical spend history.
+      // This is an in-memory SQLite clone, never production. Keep safety stops,
+      // prior days, monthly limits, the normal pacing formula, and both caps.
+      const day=resumedAt.slice(0,10);
+      db.prepare("DELETE FROM api_budget_calls WHERE day=? AND purpose='cognition'").run(day);
+      db.prepare("UPDATE world SET state=json_remove(state,'$.budgetPause') WHERE id=1").run();
+    }
     if(minutes!==undefined){
       windowEnd=ms+minutes*60000;
       const facts=db.prepare("SELECT COUNT(*) AS n FROM action_outcomes WHERE CASE WHEN json_valid(lookup_key) THEN json_extract(lookup_key,'$[0]') END IN ('eat_fruit','eat_item')").get().n;
@@ -243,7 +253,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       stop:stop??(finished?"complete":minutes!==undefined&&requests.length>=decisions?"decision_limit":"time_limit"),waits,initialScreen,windowMinutes:minutes??null,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,plans,plannerCalls:nativeHourly?nativeCalls:plannerCalls,pursuitClosures,microGBP:budget?.total??null,
-      settledMicroGBP:budget?.settled??null,heldMicroGBP:budget?.pending??null,foodTimeline,
+      settledMicroGBP:budget?.settled??null,heldMicroGBP:budget?.pending??null,foodTimeline,plannerBudgetBlocks,freshCopyAllowance,
       elapsedWindowSeconds:sinceRenewal(),endFullness:Math.round(100*(1-state().emotions.hunger)),
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
@@ -277,10 +287,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "minutes":{type:"string"},"paid-cap-pence":{type:"string"},"native-hourly":{type:"boolean"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
+      "minutes":{type:"string"},"fresh-copy-allowance":{type:"boolean"},"paid-cap-pence":{type:"string"},"native-hourly":{type:"boolean"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
-      decisions:Number(values.decisions),minutes:values.minutes===undefined?undefined:Number(values.minutes),nativeHourly:values["native-hourly"],resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
+      decisions:Number(values.decisions),minutes:values.minutes===undefined?undefined:Number(values.minutes),freshCopyAllowance:values["fresh-copy-allowance"],nativeHourly:values["native-hourly"],resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
         undefined:Number(values["paid-cap-pence"])};
     let report;
     if(values["hourly-compare"]){
