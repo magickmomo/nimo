@@ -247,7 +247,7 @@ test("picking and an intention to eat do not establish an effect on fullness",as
 });
 
 
-test("memory consolidation defaults to Luna with reasoning disabled and preserves the strict review schema",async t=>{
+test("memory consolidation defaults to Luna with high reasoning and preserves the strict review schema",async t=>{
  const {consolidatePersonalExperiences}=await loadTs("../src/memory/personal-memory-consolidation.ts");
  const start=new Date(Date.now()-7200000);start.setUTCMinutes(0,0,0);
  const db={prepare(sql){return {bind(){return this;},async first(){return {last_event_id:0,last_completed_hour:null,updated_at:start.toISOString()};},async all(){return {results:sql.includes("FROM events LEFT JOIN")?[{id:1,kind:"thought",action:"THINK",content:"Considered the garden",created_at:start.toISOString()}]:[]};}};}};
@@ -259,7 +259,7 @@ test("memory consolidation defaults to Luna with reasoning disabled and preserve
  const first=requests[0];
  assert.equal(first.url,"https://api.openai.com/v1/chat/completions");
  assert.equal(first.body.model,"gpt-6-luna");
- assert.equal(first.body.reasoning_effort,"none");
+ assert.equal(first.body.reasoning_effort,"high");
  assert.equal(first.body.max_completion_tokens,1800);
  assert.equal(first.body.temperature,undefined);
  assert.equal(first.body.max_tokens,undefined);
