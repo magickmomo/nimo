@@ -14,7 +14,7 @@ import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
-import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
+import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, selectRelevantMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import {travelOptions} from "../decision/travel-options";
 import { BudgetBlocked, nextPilotSlot } from "../api-budget";
 import {continueBudgetBenchRest,isBudgetBenchRestDue,type BudgetPause} from "./bench-rest";
@@ -341,7 +341,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
       drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
     oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),
-    memories:longTermMemories,history,
+    memories:selectRelevantMemories(longTermMemories,{
+      goal:[state.currentGoal,...projects.filter(p=>p.status==="active").map(p=>p.next_step??p.objective)].filter(Boolean).join(" ")||null,
+      activity:state.currentActivity,visibleObjectIds:perception.visibleObjects.map(o=>o.id),
+      availableActions:menu.tools,carriedFruits:food.inventory.map(i=>i.fruit),
+      carriedItems:garden.inventory.map(i=>i.kind),urgentNeed,
+      needs:fullnessFromHunger(state.emotions.hunger)<0.65?["fullness"]:[],
+    },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
     ? hourly?await hourly(hourlyContext(),now)
