@@ -101,7 +101,7 @@ export async function loadOnionNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       if(seated){
         node.rotation.x=-.95;
         node.scale.y=.78;
-        node.position.y=.145;
+        node.position.y=.178; // Keep the boot soles above the bench cushion.
         continue;
       }
       const step=swing*direction;
