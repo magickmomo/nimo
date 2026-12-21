@@ -1,4 +1,4 @@
-name: PR 318 hunger pair with isolated budgets (25p hard cap)
+name: PR 318 hunger pair from the next reachable turn (25p cap)
 on:
   push:
     branches: [experiment/pr318-matched-20261220]
