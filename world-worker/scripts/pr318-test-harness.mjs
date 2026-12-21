@@ -45,7 +45,7 @@ function installClock(db){
 const nativeClock=new DatabaseSync(":memory:");
 
 export function allowance(pence){
-  if(!Number.isSafeInteger(pence)||pence<=0||!Number.isSafeInteger(pence*10000))throw Error("Invalid cap");
+  if(typeof pence!=="number"||pence<=0||!Number.isSafeInteger(pence*10000))throw Error("Invalid cap");
   let used=0, held=0;
   return {
     reserve(value){
@@ -57,7 +57,9 @@ export function allowance(pence){
       if(!held||!Number.isSafeInteger(value)||value<0||value>held)throw Error("Invalid settlement");
       used+=value;held=0;
     },
-    get total(){return used+held;}
+    get total(){return used+held;},
+    get settled(){return used;},
+    get pending(){return held;}
   };
 }
 
@@ -66,7 +68,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>(minutes===undefined?50:200)||
-    (minutes!==undefined&&(!Number.isInteger(minutes)||minutes<60||minutes>75||!nativeHourly||paidCapPence!==undefined))||
+    (minutes!==undefined&&(!Number.isInteger(minutes)||minutes<60||minutes>75||!nativeHourly))||
     !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
@@ -82,7 +84,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
-  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
+  const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[],foodTimeline=[];
   let windowEnd=Infinity, initialScreen=null;
   const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
@@ -147,6 +149,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         ? payload.input.findLast(message=>message.role==="user").content
         : payload.input.slice(payload.input.indexOf("\n\n{")+2));
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),planner:isPlanner,reservedMicroGBP:reservation.reserve,outcomeFacts:context.observedActionHistory?.length??0,
+        fruitEvidence:(context.observedActionHistory??[]).filter(x=>typeof x==='string'&&/\b(amber|red|blue) fruit\b/i.test(x)).length,
         hasGoal:!!context.currentIntention,fullness:context.needsPercent?.fullness??context.fullness??null,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       if(isPlanner)nativeCalls.push(request);else requests.push(request);
@@ -184,10 +187,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       windowEnd=ms+minutes*60000;
       const facts=db.prepare("SELECT COUNT(*) AS n FROM action_outcomes WHERE CASE WHEN json_valid(lookup_key) THEN json_extract(lookup_key,'$[0]') END IN ('eat_fruit','eat_item')").get().n;
       const fresh=db.prepare("SELECT action,COUNT(*) AS n FROM events WHERE julianday(created_at)>=julianday(?) AND action IN ('SKETCH_FINISHED','GALLERY_ARTWORK_HUNG','TERMINAL_DRAFT_SAVED','HARVEST_CROP_OK','SELL_ITEM_OK') GROUP BY action").all(new RealDate(start-7200000).toISOString());
-      initialScreen={storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
+      const amberKnown=db.prepare("SELECT COUNT(*) AS n FROM world_food_trees WHERE fruit='amber' AND last_seen_stock>0").get().n;
+      const amberHeld=db.prepare("SELECT COUNT(*) AS n FROM world_food_inventory WHERE fruit='amber'").get().n;
+      initialScreen={amberKnown,amberHeld,storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
+      if(paid&&(initialScreen.storedFullness>35||facts<2||amberKnown+amberHeld===0))throw Error("Hunger snapshot not eligible");
     }
     if((resumeAwake||resumeCopy)&&(initiallyEnabled||resumeCopy))await resumeJourney(env.DB,new Date(ms));
-    let waits=0;
+    let waits=0,latestEaten=minutes===undefined?0:db.prepare("SELECT COALESCE(MAX(id),0) AS n FROM events").get().n;
+    const sinceRenewal=()=>Math.floor((ms-Date.parse(resumedAt))/1000);
     while(!stop&&ms-start<86400000&&ms<windowEnd){
       const before=state();
       // Drain the final decision's queued actions without buying another turn.
@@ -203,6 +210,15 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds});
       }
       if(request)request.status=result.status;
+      if(minutes!==undefined){
+        const meals=db.prepare("SELECT id,content FROM events WHERE id>? AND action='EAT_OK' ORDER BY id").all(latestEaten);
+        for(const meal of meals){
+          latestEaten=meal.id;
+          const match=meal.content.match(/^Ate ([a-z][a-z0-9 _-]{0,48})[.] Fullness ([0-9.]+)% → ([0-9.]+)%/i);
+          const fruit=match?.[1]?.toLowerCase();
+          foodTimeline.push({seconds:sinceRenewal(),subject:['amber fruit','red fruit','blue fruit'].includes(fruit)?fruit:'other',before:match?Number(match[2]):null,after:match?Number(match[3]):null});
+        }
+      }
       if(stop)break;
       if(result.status==="sleeping"){stop="sleeping";break;}
       if(result.status==="budget_wait")waits++;
@@ -227,6 +243,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       stop:stop??(finished?"complete":minutes!==undefined&&requests.length>=decisions?"decision_limit":"time_limit"),waits,initialScreen,windowMinutes:minutes??null,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,plans,plannerCalls:nativeHourly?nativeCalls:plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      settledMicroGBP:budget?.settled??null,heldMicroGBP:budget?.pending??null,foodTimeline,
+      elapsedWindowSeconds:sinceRenewal(),endFullness:Math.round(100*(1-state().emotions.hunger)),
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
