@@ -8,7 +8,7 @@ import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {nimoPoseHeading,NIMO_VIEWER_HEADING} from "./three-nimo-facing";
 
-const ASSET="/models/world-005/nimo-onion.glb";
+const ASSET="/models/world-005/nimo-onion.glb?v=sprout-refine";
 const FIT=.79;
 
 // No rig, network polling or additional animation loop. The route supplies
@@ -33,6 +33,17 @@ export async function loadOnionNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const object=new Group();
   object.add(pivot);
   illustrateGardenProp(pivot,ramp);
+  // The prop-size ink hull reads as a heavy second stem on a small character.
+  // Keep the leaf and stem meshes opaque and retain their own fine vein detail.
+  sprout.traverse(node=>{
+    if(node.userData.gardenOutline){node.visible=false;return;}
+    if(node instanceof Mesh){
+      for(const material of Array.isArray(node.material)?node.material:[node.material]){
+        material.transparent=false;
+        material.needsUpdate=true;
+      }
+    }
+  });
   const shadow=new Mesh(new CircleGeometry(.30,28),new MeshBasicMaterial({
     color:0x283b32,transparent:true,opacity:.25,depthWrite:false,
   }));

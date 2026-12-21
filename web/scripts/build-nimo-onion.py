@@ -16,7 +16,7 @@ def mat(n,h,e=0):
 cream=mat('Golden onion skin','efd28e'); plum=mat('Plum fabric','543450')
 dark=mat('Dark plum seam','302032'); trim=mat('Soft plum piping','876184')
 glass=mat('Smoked visor','281b2c'); gold=mat('Warm golden eyes','ffdc7f',.52)
-green=mat('Stem green','668837'); leaf=mat('Spring green','9bbc4f'); vein=mat('Leaf vein','6a8836')
+green=mat('Stem green','789b3c'); leaf=mat('Spring green','afc957'); vein=mat('Leaf vein','86a346')
 def empty(n,pos=(0,0,0),parent=None):
  o=bpy.data.objects.new(n,None);bpy.context.collection.objects.link(o);o.parent=parent;o.location=pos;return o
 root=empty('Nimo');shell=empty('Shell',parent=root)
@@ -133,12 +133,12 @@ def blade(n,pts,w,angle):
   pts2=[]
   for i in range(15):
    t=i/16+.05;p,_,b=frame(t);p+=b*(s*(.003+(.002+w*sin(pi*t)**.79)*.24));pts2.append(p)
-  tubes(n+' midrib',pts2,.004,vein,sprout)
+  tubes(n+' midrib',pts2,.0028,vein,sprout)
 stem=[(0,.008,0),(-.029,.013,.118),(-.006,.013,.209),(.043,.019,.260)]
-tubes('Main sprout stem',[bez(stem,i/15) for i in range(16)],.020,green,sprout)
-tubes('Side sprout stem',[bez([(-.018,.012,.106),(-.036,.013,.167),(-.077,.018,.194),(-.111,.021,.218)],i/13) for i in range(14)],.013,green,sprout)
-blade('Tall jade leaf',[(.018,.014,.173),(.052,.060,.265),(.116,.116,.351),(.203,.152,.394)],.068,.87)
-blade('Short sage leaf',[(-.058,.016,.173),(-.095,-.015,.235),(-.164,-.062,.271),(-.216,-.112,.296)],.056,-.81)
+tubes('Main sprout stem',[bez(stem,i/15) for i in range(16)],.015,green,sprout)
+tubes('Side sprout stem',[bez([(-.018,.012,.106),(-.036,.013,.167),(-.077,.018,.194),(-.111,.021,.218)],i/13) for i in range(14)],.010,green,sprout)
+blade('Tall jade leaf',[(.018,.014,.173),(.064,.050,.259),(.128,.100,.339),(.219,.135,.387)],.084,.63)
+blade('Short sage leaf',[(-.058,.016,.173),(-.105,-.020,.244),(-.174,-.072,.284),(-.224,-.115,.314)],.067,-.74)
 bpy.ops.export_scene.gltf(filepath=str(dst/'nimo-onion.glb'),export_format='GLB',export_texcoords=False,export_vertex_color="ACTIVE")
 if "--blend" in sys.argv: bpy.ops.wm.save_as_mainfile(filepath=str(dst/'nimo-onion.blend'))
 if '--render' in sys.argv:
