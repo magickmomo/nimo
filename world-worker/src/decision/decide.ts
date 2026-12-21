@@ -291,6 +291,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
     ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),

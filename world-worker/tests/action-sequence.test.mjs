@@ -157,12 +157,35 @@ test("plan choices expose exact first targets, not stale plot stages or adjacent
     return remember();
   });
   assert.equal((await tick(env,true)).status,"ok");
-  assert.ok(choices.includes("water_plot:plot_001")); // The empty can still has in-world feedback.
+  assert.ok(!choices.includes("water_plot:plot_001"));
+  assert.ok(choices.includes("travel_to_object:well_001"));
   assert.ok(!choices.includes("travel_to_object:plot_001"));
   assert.ok(!choices.some(s=>s.startsWith("plant_seed:plot_001")||s==="harvest_crop:plot_001"));
   sqlite.exec("UPDATE garden_plots SET watered_at=unixepoch()*1000 WHERE id='plot_001'");
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(!choices.includes("water_plot:plot_001"));
+});
+
+test("a queued trip for an already watered crop is cancelled before walking to the well",async t=>{
+  const {env,tick,sqlite}=await fixture();
+  t.after(()=>sqlite.close());
+  const now=Date.now();
+  sqlite.exec(`UPDATE world_position SET x=10,y=9;
+    INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',0);
+    UPDATE garden_plots SET crop='turnip',planted_at=1,watered_at=${now} WHERE id='plot_001';`);
+  const queue={remaining:[{name:"travel_to_object",objectId:"well_001"},{name:"water_plot",plotId:"plot_001"}],
+    expiresAt:now+300_000,criticalAtStart:false};
+  sqlite.prepare("UPDATE world SET state=json_set(state,'$.actionSequence',json(?))").run(JSON.stringify(queue));
+  const stub=t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    const p=JSON.parse(init.body);
+    assert.match(JSON.parse(p.input.split("\n\n")[1]).watering,/already watered/);
+    return remember();
+  });
+  await tick(env,true);
+  assert.equal(stub.mock.callCount(),1);
+  assert.equal(world(sqlite).actionSequence,undefined);
+  assert.deepEqual({...sqlite.prepare("SELECT x,y FROM world_position").get()},{x:10,y:9});
+  assert.match(sqlite.prepare("SELECT content FROM events WHERE action='PLAN_STOPPED'").get().content,/plot_001 is already watered/);
 });
 
 test("matched watering replay compares paid calls, elapsed time and read statements under the normal tick gate",async t=>{
