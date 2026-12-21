@@ -24,10 +24,14 @@ export function planningContext(c){
   recentOutcomeCounts:counts,recentEvidence:history.slice(0,20).map(e=>({id:e.id,action:e.action,kind:e.kind,at:e.created_at,content:text(e.content,120)}))};
  // Keep the planner context compact. Drop oldest optional history and memories
  // before reducing object notes. Preserve valid JSON and current world state.
- while(new TextEncoder().encode(JSON.stringify(context)).length>18000){
+ const bytes=()=>new TextEncoder().encode(JSON.stringify(context)).length;
+ while(bytes()>18000){
    if(context.recentEvidence.length>6)context.recentEvidence.pop();
    else if(context.memories.length>4)context.memories.pop();
    else if(context.knownObjects?.some(o=>o.note)){for(const o of context.knownObjects)o.note="";}
+   // Essential live state can exceed the compact target even after trimming.
+   // Keep main's established hard ceiling rather than losing the whole hour.
+   else if(bytes()<=42000)break;
    else throw Error("Hourly context exceeds maximum");
  }
  return context;
