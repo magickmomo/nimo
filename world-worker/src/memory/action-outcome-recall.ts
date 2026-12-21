@@ -1,3 +1,4 @@
+import {measuredMealFacts} from "./measured-meal-recall";
 import { offeredMeals, type ActionMenu } from "../action-menu";
 import { isItemKind, itemDefinition } from "../../../shared/world-model/item-registry";
 import type { GardenState } from "../garden";
@@ -89,7 +90,20 @@ export async function recallActionOutcomes(db: D1Database, context: OutcomeRecal
       }
     }
   }
-  return actionOutcomeFacts(db, query);
+  const ordinary=await actionOutcomeFacts(db, query);
+  const meals=await measuredMealFacts(db,menu,foodTrees,needs.length>0);
+  const targets=new Set(meals.map(m=>m.target));
+  const other=ordinary.filter(fact=>{
+    const match=/^eat_(?:item|fruit)\(([^)]+)\): fullness /.exec(fact);
+    return !match||!targets.has(match[1]);
+  });
+  const facts:string[]=[];
+  for(const fact of [...meals.map(m=>m.fact),...other]){
+    const next=[...facts,fact];
+    if(new TextEncoder().encode(JSON.stringify({observedActionHistory:next})).length<=384)facts.push(fact);
+    if(facts.length===4)break;
+  }
+  return facts;
 }
 
 const signed = (n: number) => {
