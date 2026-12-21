@@ -12,9 +12,9 @@ test('onion model loads with a biped rig and level visor strap', async () => {
   for (const name of ['Eye_L','Eye_R']) assert.equal(get(name).parent,get('Shell'));
   const bounds=(key)=>new Box3().setFromObject(get(key),true);
   const center=(key)=>bounds(key).getCenter(new Vector3()).y;
-  assert.ok(Math.abs(center('Continuous visor strap')-center('Rear buckle edge'))<.002);
-  assert.ok(Math.abs(center('Continuous visor strap')-get('Eye_L').position.y)<.002);
-  const body=bounds('Outer shell').getSize(new Vector3());
+  assert.ok(Math.abs(center('Continuous_visor_strap')-center('Rear_buckle_edge'))<.002);
+  assert.ok(Math.abs(center('Continuous_visor_strap')-get('Eye_L').position.y)<.002);
+  const body=bounds('Outer_shell').getSize(new Vector3());
   assert.ok(body.z/body.x>.95);
   assert.ok(bytes.length<270000);
 });
