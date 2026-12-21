@@ -49,9 +49,8 @@ test("all four seated feet point forward and stay above the seat",async()=>{
       assert.ok(corners.every(p=>p.forward>0.12),foot.name+" should extend in front of its hip");
     }
   }
-  const renderer=readFileSync(new URL("../app/world/three-nimo.ts",import.meta.url),"utf8");
-  assert.match(renderer,/nimoPoseHeading\(mode,lastHeading,BENCH_ROTATION\)/);
-  assert.match(renderer,/shellRestY-\(seated \? \.26/);
+  // The active renderer’s heading and seated foot clearance are tested
+  // against the actual onion rig in three-nimo-onion-animation.test.mjs.
 });
 
 test("the felt capsule keeps both long leg pairs in a centred, aligned stance",()=>{

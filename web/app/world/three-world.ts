@@ -14,7 +14,7 @@ import {WORLD_OBJECTS} from "../../lib/world-map";
 import {BENCH_ID,BENCH_ROTATION,ORACLE_ID,VENDING_ID,WELL_ID,benchCenter,benchDisplayPoint,facingAngle,oracleDisplayCenter} from "./three-garden-placement";
 import {disposeThreeShop, loadThreeShop, makeShopFooting, orderShop} from "./three-shop";
 import {shopDisplayCenter, SHOP_ID} from "./three-shop-placement";
-import {loadThreeNimo} from "./three-nimo";
+import {loadOnionNimo as loadThreeNimo} from "./three-nimo-onion";
 import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
 import {makePlantingHover} from "./three-planting-hover";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
