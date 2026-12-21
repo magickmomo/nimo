@@ -77,7 +77,7 @@ export async function sandboxRun(loader:UtilityLoader,source:string,snapshot:Wor
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(snapshot)}));
     if(!response.ok||!response.body)throw Error();
     const reader=response.body.getReader();
-    let length=0;const decoder=new TextDecoder("utf-8",{fatal:true});let output="";
+    let length=0;const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:false});let output="";
     try{
       for(;;){const {done,value}=await reader.read();if(done)break;
         length+=value.byteLength;if(length>MAX_OUTPUT_BYTES){void reader.cancel();throw Error();}

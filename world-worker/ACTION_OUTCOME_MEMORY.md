@@ -1,16 +1,18 @@
 # Action outcome memory
 
-## Meal rollout
+## Contextual recall
 
 The production configuration records the supported interactions and retrieves
-only measured outcomes of meals currently on offer. It keeps the full food menu
-after reflection. It leaves the normal shop catalogue and recent journal alone.
+measured outcomes relevant to the current menu, needs, resources and goals. The hourly
+planner and ordinary decisions share the same retrieval path and fact allowance.
+Fruit lookup accepts old eat_fruit evidence, but the model sees only one eat_item fact per food.
+Previous observations do not change which actions are executable.
 There is no extra model call. New evidence accumulates from deployment onward.
 
 | Worker variable | Enabled setting | How to pause |
 | --- | --- | --- |
 | ACTION_OUTCOME_RECORDING | true writes the indexed summaries | false pauses writes without losing previous observations |
-| ACTION_OUTCOME_RECALL | meals adds offered meal history | off removes the field and restores prior reflection behaviour |
+| ACTION_OUTCOME_RECALL | contextual adds relevant observed outcomes | meals limits recall to offered meals; off disables it |
 
 The main branch deployment workflow applies 048 and 049 before the Worker
 update. Both migrations are repeatable. Switching off the projection leaves

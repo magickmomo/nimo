@@ -1,15 +1,19 @@
 import { offeredMeals, type ActionMenu } from "../action-menu";
+import { isItemKind, itemDefinition } from "../../../shared/world-model/item-registry";
 import type { GardenState } from "../garden";
 import { key, readEvidence, type Evidence, type Effect } from "./action-evidence";
 
 type Option = { action: string; target: string; conditions?: string[] };
 type Query = {
   options: Option[];
+  unifiedMeals?: boolean;
   carried?: string[];
   locations?: string[];
   needs: readonly string[];
   goal?: string | null;
 };
+const isFruit = (target: string) => isItemKind(target) && itemDefinition(target).source === "world_food_inventory";
+
 type Context = {
   menu: ActionMenu;
   mealsOnly?: boolean;
@@ -24,9 +28,11 @@ type Context = {
 export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsOnly }: Context): Query {
   const options: Option[] = offeredMeals(menu);
   // Existing evidence may still use the former fruit action name.
-  for(const fruit of menu.heldFruit)options.push({action:"eat_fruit",target:fruit});
+  for (const { target } of [...options]) {
+    if (isFruit(target)) options.push({ action: "eat_fruit", target });
+  }
   // Keep direct meal recall independent of remote locations, resources and other actions.
-  if (mealsOnly) return { options, needs, goal };
+  if (mealsOnly) return { options, unifiedMeals: true, needs, goal };
   const resources = new Set(needs);
   const full = garden.inventoryUsed >= garden.capacity;
   if (full) resources.add("bagSlotsFree");
@@ -39,6 +45,8 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
       .map((p) => p.crop ?? "turnip"),
     buy_item: menu.vendingItemIds,
     sell_item: menu.saleItems,
+    discard_fruit: menu.discardFruitChoices ?? menu.heldFruit,
+    discard_wildflower: menu.heldFlowerKinds,
   };
   for (const action of menu.tools) {
     for (const target of new Set(targets[action] ?? [])) {
@@ -54,7 +62,34 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
     }
   }
   if (menu.saleQuote) options.push({ action: "sell_item", target: menu.saleQuote.item });
-  return { options, needs: [...resources], goal, carried, locations: menu.travelObjectIds };
+  return { options, unifiedMeals: true, needs: [...resources], goal, carried, locations: menu.travelObjectIds };
+}
+
+export type OutcomeRecallContext = Omit<Context, "needs" | "mealsOnly"> & {
+  fullness: number;
+  scope: "contextual" | "meals" | "experiment";
+  foodTrees?: readonly { id: string; seen_fruit: string | null; last_seen_stock: number | null }[];
+};
+
+/** Both cognition paths use the same observed outcomes and prompt allowance. */
+export async function recallActionOutcomes(db: D1Database, context: OutcomeRecallContext) {
+  const { menu, fullness, scope, foodTrees = [] } = context;
+  const needs = fullness < 0.65 ? ["fullness"] : [];
+  const query = actionEvidenceQuery({ ...context, needs, mealsOnly: scope === "meals" });
+  if (scope === "contextual" && needs.length) {
+    const knownDestinations = new Set([...menu.pickTreeIds, ...(menu.travelObjectIds ?? [])]);
+    const observedFruits = new Set(foodTrees.flatMap(tree =>
+      tree.seen_fruit && isFruit(tree.seen_fruit) && (tree.last_seen_stock ?? 0) > 0 && knownDestinations.has(tree.id) ? [tree.seen_fruit] : [],
+    ));
+    for (const target of observedFruits) {
+      for (const action of ["eat_item", "eat_fruit"]) {
+        if (!query.options.some(option => option.action === action && option.target === target)) {
+          query.options.push({ action, target });
+        }
+      }
+    }
+  }
+  return actionOutcomeFacts(db, query);
 }
 
 const signed = (n: number) => {
@@ -69,8 +104,8 @@ function describeEffect(e: Effect) {
   return `${e.metric} ${observed} (n=${e.samples})`;
 }
 
-function describe({ outcome: o, effects, observations }: Evidence) {
-  const label = `${o.action}(${o.target})`;
+function describe({ outcome: o, effects, observations }: Evidence, action = o.action) {
+  const label = `${action}(${o.target})`;
   if (o.result === "blocked") return `${label} failed with ${o.condition} (n=${observations})`;
   const changes = effects.map(describeEffect);
   for (const t of o.transitions ?? []) changes.push(`last ${t.fact} ${t.before}→${t.after}`);
@@ -81,7 +116,7 @@ function describe({ outcome: o, effects, observations }: Evidence) {
  * change never affect its rank. Ties use a stable identity, independent of value. */
 export async function actionOutcomeFacts(
   db: D1Database,
-  { options, needs, goal, carried = [], locations = [] }: Query,
+  { options, needs, goal, unifiedMeals = false, carried = [], locations = [] }: Query,
 ): Promise<string[]> {
   const candidates = new Set<string>();
   for (const option of options) {
@@ -102,11 +137,21 @@ export async function actionOutcomeFacts(
   for (const [id, entry] of evidence) {
     const option = entry.outcome;
     const related = entry.effects.some((e) => needs.includes(e.metric) || matches(e.metric));
-    const topical = matches(option.action) || matches(option.target);
     if (!candidates.has(id) && (option.result === "blocked" || !related)) continue;
+    const legacyMeal = unifiedMeals && option.action === "eat_fruit" && isFruit(option.target);
+    const action = legacyMeal ? "eat_item" : option.action;
+    const canonicalId = legacyMeal ? key(action, option.target, option.result === "blocked" ? option.condition : "") : id;
+    // Give the model one fact per fruit. Prefer eligible evidence written by
+    // the unified action; fall back to its old entry without rewriting D1.
+    if (legacyMeal) {
+      const current = evidence.get(canonicalId);
+      if (current && (candidates.has(canonicalId) || (current.outcome.result !== "blocked" &&
+        current.effects.some((e) => needs.includes(e.metric) || matches(e.metric))))) continue;
+    }
+    const topical = matches(action) || matches(option.target);
     // A matching past condition has the same weight as a matching metric.
     const rank = (related || option.result === "blocked" ? 2 : 0) + (topical ? 1 : 0);
-    ranked.push({ id, rank, fact: describe(entry) });
+    ranked.push({ id: canonicalId, rank, fact: describe(entry, action) });
   }
   const facts: string[] = [];
   for (const { fact } of ranked.sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id))) {

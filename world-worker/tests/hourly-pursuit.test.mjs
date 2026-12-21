@@ -80,3 +80,36 @@ test("sketch proof matches committed drawing ID to title and rejects abandoned o
  assert.equal(check("SKETCH_FINISHED","Abandoned sketch #42",null),false);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #42","Red-Fruited Pause",[...drawings,{id:44,title:"Red-Fruited Pause"}]),false);
 });
+
+test("planning context includes bounded measured evidence and prior milestones",()=>{
+ const ctx=planningContext({...raw,observedActionHistory:["eat_fruit(amber): fullness +35 (n=2)"],
+   recentPursuits:[{goal:"Harvest turnip",status:"completed"},{goal:"Sell turnip",status:"completed"},
+     {goal:"Older goal",status:"expired"}]});
+ assert.equal(ctx.observedActionHistory.length,1);
+ assert.equal(ctx.recentPursuits.length,2);
+ assert.equal(ctx.recentPursuits[0].status,"completed");
+ assert.ok(!JSON.stringify(ctx).includes("Older goal"));
+});
+
+test("a full planner context stays within the compact byte budget",()=>{
+ const objects=Array.from({length:40},(_,i)=>({id:"object_"+i,kind:"tree",x:i%16,y:1,
+   label:"Tree "+i,note:"A long observation of the garden. ".repeat(12)}));
+ const memories=Array.from({length:24},(_,i)=>({id:i,subject:"garden "+i,statement:"A useful remembered outcome. ".repeat(20),confidence:0.9,status:"established"}));
+ const history=Array.from({length:80},(_,i)=>({id:i+10,kind:"tool",action:"INSPECT_OK",created_at:raw.at,content:"Observed the garden. ".repeat(20)}));
+ const ctx=planningContext({...raw,objects,memories,history});
+ assert.ok(Buffer.byteLength(JSON.stringify(ctx))<=18000);
+ assert.equal(ctx.knownObjects.length,40);
+ assert.equal(ctx.recentOutcomeCounts.INSPECT_OK,80);
+});
+
+test("essential world state may exceed the compact target but not the existing hard ceiling",()=>{
+ const fixture=size=>({at:"2026-12-21T09:00:00Z",history:[],projects:[],memories:[],
+   observedActionHistory:["eat_item(amber): fullness +35 (n=1)"],garden:{state:"x".repeat(size)}});
+ const bytes=ctx=>Buffer.byteLength(JSON.stringify(ctx));
+ assert.ok(bytes(planningContext(fixture(100)))<18000);
+ const large=planningContext(fixture(20000));
+ assert.ok(bytes(large)>18000&&bytes(large)<=42000);
+ assert.equal(large.garden.state.length,20000);
+ assert.deepEqual(large.observedActionHistory,["eat_item(amber): fullness +35 (n=1)"]);
+ assert.throws(()=>planningContext(fixture(43000)),/Hourly context exceeds maximum/);
+});

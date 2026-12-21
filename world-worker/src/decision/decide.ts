@@ -20,7 +20,7 @@ import {decisionResponseFormat,DRAFT_ACTION, PROPOSE_MARKER,type ActionMenu} fro
 import {buildCapabilityCatalogue} from "../capability-catalogue";
 import {validateDecision,type Decision} from "../decision-schema";
 import {intentionFields,validateIntention,progressAt,progressView,aggregateProgressView,type IntentionUpdate} from "../intention-progress";
-import {actionEvidenceQuery,actionOutcomeFacts,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
+import {recallActionOutcomes,buildExperienceContext,eligibleEvent,recallEvidenceIds,selectRelevantMemories,type UrgentNeed,type consolidatedMemories,type objectMemory} from "../memory";
 import {navigationContext,localNavigationContext} from "../navigation";
 import {reflectionFields, reflectionIntention, resolveReflection, type ReflectionCommitment} from "../reflection-commitment";
 import {thoughtFields,validateThought,type StructuredThought} from "../structured-thinking";
@@ -144,7 +144,8 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const evidenceTrial=env.ACTION_OUTCOME_RECALL===undefined&&
     (env.ACTION_OUTCOME_MEMORY==="true"||env.ACTION_OUTCOME_MEMORY==="control");
   const mealsOnly=env.ACTION_OUTCOME_RECALL==="meals";
-  const needMenu=!mealsOnly&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
+  const contextualRecall=env.ACTION_OUTCOME_RECALL==="contextual";
+  const needMenu=!mealsOnly&&!contextualRecall&&!evidenceTrial&&followThrough&&urgentNeed?.metric==="fullness"
     ? immediateFullnessMenu(fullMenu,food.trees,garden.inventoryUsed>=garden.capacity,history) : null;
   const menu=needMenu??fullMenu;
   const compact=env.COMPACT_CONTEXT==='true';
@@ -213,8 +214,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const criticalNeedsContext=needMenu ? "\nThe need is critical. Take an offered step toward it." : criticalNeed
     ? "\nHigh priority means the named need is critical. Reconsider whether to continue or pause your current intention; use verified outcomes and available options. Last-seen stock is not guaranteed. You choose what to do and can resume later." : "";
   const needs=modelEmotions.fullness<0.65?["fullness","hunger"]:[];
+  const recallGoal=[state.currentGoal,hourlyPursuit?.goal].filter(Boolean).join(" ")||null;
   const recalledMemories=selectRelevantMemories(longTermMemories,{
-    goal:state.currentGoal,activity:state.currentActivity,
+    goal:contextualRecall?recallGoal:state.currentGoal,activity:state.currentActivity,
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
@@ -223,11 +225,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recent:recentExperiences.slice(0,2).map(e=>e.content),
   });
   let actionHistory:string[]=[];
-  if(!pendingMessage&&(mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
+  if(!pendingMessage&&(contextualRecall||mealsOnly||(evidenceTrial&&env.ACTION_OUTCOME_MEMORY==="true"))){
     try{
-      actionHistory=await actionOutcomeFacts(env.DB,actionEvidenceQuery({
-        menu,garden,needs,goal:state.currentGoal,vending,mealsOnly,
-      }));
+      actionHistory=await recallActionOutcomes(env.DB,{
+        menu,garden,vending,foodTrees:food.trees,fullness:modelEmotions.fullness,
+        goal:contextualRecall?recallGoal:state.currentGoal,
+        scope:contextualRecall?"contextual":mealsOnly?"meals":"experiment",
+      });
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
@@ -312,6 +316,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),
     ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Work toward this pursuit while it is useful; essential needs and visitors may take priority. Once its success criteria are met, choose other useful actions; do not repeat completed work."}}:{}),
+    ...(!hourlyPursuit&&state.hourlyPlanning?.status==="completed"&&
+      Date.now()<state.hourlyPlanning.expiresAt&&state.hourlyPlanning.selected
+      ?{completedHourlyPursuit:{goal:state.hourlyPlanning.selected.goal.slice(0,180),
+        successCriteria:state.hourlyPlanning.selected.successCriteria.slice(0,2).map(c=>c.slice(0,120))}}:{}),
     currentIntention:state.currentGoal,
     ...(citableEvidence?{citableEvidence}:{}),
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),

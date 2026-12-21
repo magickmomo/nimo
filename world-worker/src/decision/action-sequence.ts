@@ -70,7 +70,7 @@ export function sequenceDecision(input:unknown,menu:ActionMenu,goal:string|null)
   const plan=steps.map(step=>decodeSequenceStep(step,goal,legacyActions));
   if(!canRunStep(plan[0],menu))throw new DecisionFailure("plan_first_step_unavailable","First plan step is not available",
     firstStepDiagnostic("action_unavailable",plan[0].name));
-  return {...actionDecision(plan[0],goal),sequenceTail:plan.slice(1)};
+  return {...actionDecision(plan[0],goal),sequenceTail:trimRepeatedPlotSteps(plan[0],plan.slice(1))};
 }
 
 export function decodeSequenceStep(step:unknown,goal:string|null,allowed:readonly QueueAction[]){
@@ -84,6 +84,26 @@ export function decodeSequenceStep(step:unknown,goal:string|null,allowed:readonl
   if(field===null&&target!=="well_001")throw new DecisionFailure("plan_step_invalid","Invalid watering can target");
   const tool={name,...(field===null?{}:{[field]:name==="confirm_sale"?Number(target):target}),...(seed===null?{}:{seed})};
   return decisionStage("plan_step_invalid",()=>validateDecision({action:"ACT",toolCall:tool,goal,monologue:name,activity:name,intentDisposition:"keep"},false).toolCall!);
+}
+
+/** A second identical plot operation in one queue cannot advance the same
+ * plot. Stop the optional tail there so the next decision sees the new state. */
+export function trimRepeatedPlotSteps(first:DecisionTool|null,tail:DecisionTool[]):DecisionTool[]{
+  const seen=new Set<string>();
+  const key=(tool:DecisionTool|null)=>{
+    if(!tool||!["plant_seed","water_plot","harvest_crop"].includes(tool.name)||!("plotId" in tool))return null;
+    return tool.name+":"+tool.plotId;
+  };
+  const initial=key(first);
+  if(initial)seen.add(initial);
+  const kept:DecisionTool[]=[];
+  for(const step of tail){
+    const id=key(step);
+    if(id&&seen.has(id))break;
+    if(id)seen.add(id);
+    kept.push(step);
+  }
+  return kept;
 }
 
 export function canRunStep(tool:DecisionTool,menu:ActionMenu){
