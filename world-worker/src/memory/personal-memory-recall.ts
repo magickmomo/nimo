@@ -9,6 +9,7 @@ export type RecallContext={
   visibleObjectIds:string[];
   availableActions:string[];
   carriedFruits?:string[];
+  carriedItems?:string[];
   urgentNeed?:UrgentNeed;
   needs?:string[];
   recent?:string[];
@@ -38,7 +39,7 @@ export function recallNeedEvidence(memories:MemoryRow[],need?:UrgentNeed):Recall
 }
 /** Rank shared entities and terms from the current decision, with no model call. */
 export function selectRelevantMemories(memories:MemoryRow[],context:RecallContext,max=3):RecalledMemory[]{
-  const focused = terms([context.goal,context.activity,...context.visibleObjectIds,...(context.carriedFruits??[])].join(" "));
+  const focused = terms([context.goal,context.activity,...context.visibleObjectIds,...(context.carriedFruits??[]),...(context.carriedItems??[])].join(" "));
   const supporting = terms([...context.availableActions,...(context.needs??[]),...(context.recent??[])].join(" "));
   if(max<=0)return [];
   const priority=recallNeedEvidence(memories,context.urgentNeed);
