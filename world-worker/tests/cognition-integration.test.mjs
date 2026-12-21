@@ -20,13 +20,13 @@ test("verified eating travels through the shared experience, consolidation and r
     requests.push(request);
     if(String(url).endsWith("/responses")){
       primary++;
-      if(primary===1)return decision("eat_fruit",{fruit:"amber"});
+      if(primary===1)return decision("eat_item",{item:"amber"});
       if(primary===7)return decision("search_memory",{query:"amber fullness"});
       return decision("think",{text:"I am considering what to explore."});
     }
     reviews++;
     const batch=JSON.parse(request.messages[1].content);
-    const eaten=batch.experiences.find(e=>e.action==="eat_fruit");
+    const eaten=batch.experiences.find(e=>e.action==="eat_item");
     assert.ok(eaten?.verified);
     assert.match(eaten.text,/Ate amber fruit\. Fullness .*\(\+35 percentage points\)/);
     assert.doesNotMatch(eaten.text,/success|EAT OK/i);
