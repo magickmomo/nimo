@@ -182,7 +182,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const resumedAt=new Date(ms).toISOString();
     if(minutes!==undefined){
       windowEnd=ms+minutes*60000;
-      const facts=db.prepare("SELECT COUNT(*) AS n FROM action_outcomes WHERE lookup_key LIKE 'eat_fruit:%' OR lookup_key LIKE 'eat_item:%'").get().n;
+      const facts=db.prepare("SELECT COUNT(*) AS n FROM action_outcomes WHERE CASE WHEN json_valid(lookup_key) THEN json_extract(lookup_key,'$[0]') END IN ('eat_fruit','eat_item')").get().n;
       const fresh=db.prepare("SELECT action,COUNT(*) AS n FROM events WHERE julianday(created_at)>=julianday(?) AND action IN ('SKETCH_FINISHED','GALLERY_ARTWORK_HUNG','TERMINAL_DRAFT_SAVED','HARVEST_CROP_OK','SELL_ITEM_OK') GROUP BY action").all(new RealDate(start-7200000).toISOString());
       initialScreen={storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
     }
