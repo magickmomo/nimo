@@ -35,7 +35,8 @@ export async function recallMemories(db:D1Database, includeNeedEvidence=false):P
     SELECT m.id,m.subject,m.statement,m.category,m.confidence,
       CASE WHEN m.status='retired' THEN 'established' ELSE m.status END AS status,
       m.memory_kind,m.created_at,m.updated_at,m.reviewed_at
-    FROM durable_personal_memories p JOIN consolidated_memories_v2 m ON m.id=p.memory_id
+    -- SQLite must visit the bounded retained IDs before evaluating evidence.
+    FROM durable_personal_memories p CROSS JOIN consolidated_memories_v2 m ON m.id=p.memory_id
     WHERE m.status IN ('established','retired') AND m.superseded_by IS NULL
       AND m.confidence>=0.8 AND coalesce(m.memory_kind,'semantic')='semantic'
       AND NOT EXISTS (SELECT 1 FROM memory_evidence_v2 c
