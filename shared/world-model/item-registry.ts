@@ -3,9 +3,9 @@
  * applicable. Inventory instances stay in their existing D1 tables.
  */
 export const ITEM_REGISTRY={
-  amber:{label:"Amber fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
-  blue:{label:"Blue fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
-  red:{label:"Red fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
+  amber:{label:"Amber fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
+  blue:{label:"Blue fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
+  red:{label:"Red fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
   crop:{label:"Turnip",category:"produce",slotCost:1,saleValue:3,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["eat_item","sell_item"]},
   wildflower:{label:"Picked wildflower",category:"nature",slotCost:1,saleValue:1,buyPrice:null,source:"wildflower_inventory",sourceField:"kind",actions:["sell_item","discard_wildflower"]},
   flower_seed:{label:"Wildflower seed",category:"seed",slotCost:1,saleValue:null,buyPrice:null,source:"wildflower_inventory",sourceField:"kind",actions:["plant_wildflower_seed","discard_wildflower"]},
