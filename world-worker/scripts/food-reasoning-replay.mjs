@@ -35,18 +35,22 @@ for(const arm of ["A","B","C"]){
     const response=await transport(url,{...init,body});
     const data=await response.clone().json().catch(()=>null);
     const call={fullness:context.needsPercent?.fullness,hasInjectedFacts:arm!=="A",
+      inventory:(context.food?.inventory??[]).map(i=>i.fruit??i.kind).filter(i=>["amber","blue","red","carrot","tomato","crop"].includes(i)),
+      knownTrees:(context.food?.trees??[]).filter(t=>["amber","blue","red"].includes(t.seen_fruit))
+        .map(t=>({id:t.id,fruit:t.seen_fruit,stock:t.last_seen_stock})),
       effort:p.reasoning.effort,http:response.status,status:data?.status??null,
       input:data?.usage?.input_tokens??null,output:data?.usage?.output_tokens??null,
       reasoning:data?.usage?.output_tokens_details?.reasoning_tokens??null};
     const tool=data?.output?.find(o=>o.type==="function_call");
-    if(tool){try{const a=JSON.parse(tool.arguments)?.now;
+    if(tool){try{const now=JSON.parse(tool.arguments)?.now;
+      const a=now?.choice??now;
       if(a){call.action=a.action; if(["amber","blue","red"].includes(a.item))call.item=a.item;}
     }catch{}}
     calls.push(call);
     return response;
   };
   try{
-    const r=await replay({sql,capturedAt:at,decisions:8,paidCapPence:6,resumeAwake:true,resumeCopy:true});
+    const r=await replay({sql,capturedAt:at,decisions:8,paidCapPence:5,resumeAwake:true,resumeCopy:true});
     results.push({arm,snapshot:r.snapshot,settings:r.settings,stop:r.stop,decisions:r.decisions,
       rejected:r.rejected,initialGoal:r.initialGoal,initialQueue:r.initialQueue,
       initiallyEnabled:r.initiallyEnabled,initialJourney:r.initialJourney,
@@ -56,5 +60,5 @@ for(const arm of ["A","B","C"]){
   if(runsExceeded(results))break;
 }
 function runsExceeded(rs){return rs.some(r=>r.stop!=="complete");}
-process.stdout.write(JSON.stringify({capturedAt:at,facts,capPence:18,results,
+process.stdout.write(JSON.stringify({capturedAt:at,facts,capPence:15,results,
   comparable:results.length===3&&results.every(r=>r.stop==="complete"&&r.decisions===8&&r.snapshot===results[0].snapshot)},null,2)+"\n");
