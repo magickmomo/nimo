@@ -47,7 +47,7 @@ test("measured recall combines old and new meals, including neutral and harmful 
  }finally{sqlite.close();}
 });
 
-test("memory review reasoning is opt-in and uses no live model in previews",async t=>{
+test("memory review defaults to high reasoning and allows explicit overrides in previews",async t=>{
  const {DB,sqlite}=isolatedWorld();
  try{
   const now=new Date(),start=new Date(now);
@@ -60,10 +60,10 @@ test("memory review reasoning is opt-in and uses no live model in previews",asyn
    requests.push(JSON.parse(init.body));
    return Response.json({choices:[{message:{content:JSON.stringify({reviewSummary:"No proposal.",memories:[]})}}]});
   });
-  for(const effort of [undefined,"high"]){
+  for(const effort of [undefined,"none","high"]){
    await consolidatePersonalExperiences({DB,OPENAI_API_KEY:"offline",MEMORY_REASONING_EFFORT:effort},now,start.toISOString());
   }
-  assert.deepEqual(requests.map(r=>r.reasoning_effort),["none","high"]);
+  assert.deepEqual(requests.map(r=>r.reasoning_effort),["high","none","high"]);
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM durable_memory_reviews").get().n,0);
  }finally{sqlite.close();}
 });
