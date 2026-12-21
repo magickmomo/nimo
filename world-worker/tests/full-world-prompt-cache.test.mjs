@@ -433,7 +433,7 @@ test("live action schema only offers reachable object IDs, carried fruit and loc
   sqlite.exec("UPDATE world_position SET x=10,y=4; INSERT INTO world_food_inventory(fruit) VALUES('amber'); INSERT INTO garden_inventory(kind) VALUES('carrot');");
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_fruit"));
-  assert.ok(!variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_item"),"carried crops are not consumable in the current world");
+  assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_item"),"carried carrots are edible");
   assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="sell_item"));
   sqlite.exec("UPDATE world_position SET x=4,y=4; DELETE FROM world_food_inventory;");
   assert.equal((await tick(env,true)).status,"ok");
