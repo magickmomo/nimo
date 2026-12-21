@@ -78,11 +78,7 @@ jobs:
             rc=0
             node world-worker/scripts/pr318-test-harness.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 2 >"$RUNNER_TEMP/offline.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
             printf 'PR318_DIAGNOSTIC lane=%s exit=%s\n' "$lane" "$rc"
-            grep -E '^planner failure: (context_over_limit|budget_blocked|after_request_build|before_request_build)
-      - name: Remove private snapshot and replay output
-        if: always()
-        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline.json" "$RUNNER_TEMP/offline.err" "$RUNNER_TEMP/baseline.json" "$RUNNER_TEMP/candidate.json" "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json"
- "$RUNNER_TEMP/offline.err" || true
+            grep -E '^planner failure: (context_over_limit|budget_blocked|after_request_build|before_request_build)$' "$RUNNER_TEMP/offline.err" || true
             jq -c '{stop,decisions,plannerRequests:(.plannerCalls|length),plannerBytes:[.plannerCalls[].bytes],plans:(.plans|length)}' "$RUNNER_TEMP/offline.json"
           done
       - name: Remove private snapshot and replay output
