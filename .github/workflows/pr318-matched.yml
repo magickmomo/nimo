@@ -1,4 +1,4 @@
-name: PR 318 long hunger pair (25p hard cap)
+name: PR 318 hunger pair with isolated budgets (25p hard cap)
 on:
   push:
     branches: [experiment/pr318-matched-20261220]
@@ -62,10 +62,10 @@ jobs:
             root=.
             if [[ "$arm" == baseline ]]; then root=baseline; fi
             rc=0
-            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 160 --minutes 65 >"$RUNNER_TEMP/$arm.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
+            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 160 --minutes 65 --fresh-copy-allowance >"$RUNNER_TEMP/$arm.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
             printf 'PR318_FREE_WINDOW arm=%s exit=%s stderr_bytes=%s\n' "$arm" "$rc" "$(wc -c < "$RUNNER_TEMP/offline.err")"
             test -s "$RUNNER_TEMP/$arm.json"
-            jq -c '{snapshot,capturedAt,resumedAt,stop,windowMinutes,initialScreen,decisions,accepted,rejected,waits,planCount:(.plans|length),planner:[.plannerCalls[]|{seconds,bytes,outcomeFacts,reservedMicroGBP}],actorMaxReservation:([.requests[].reservedMicroGBP]|max),actorFactExposure:([.requests[]|select(.outcomeFacts>0)]|length)}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
+            jq -c '{snapshot,capturedAt,resumedAt,stop,windowMinutes,initialScreen,plannerBudgetBlocks,freshCopyAllowance,decisions,accepted,rejected,waits,planCount:(.plans|length),planner:[.plannerCalls[]|{seconds,bytes,outcomeFacts,reservedMicroGBP}],actorMaxReservation:([.requests[].reservedMicroGBP]|max),actorFactExposure:([.requests[]|select(.outcomeFacts>0)]|length)}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
             cat "$RUNNER_TEMP/$arm-summary.json"
           done
           jq -s -e '.[0].snapshot==.[1].snapshot and .[0].resumedAt==.[1].resumedAt and all(.[];.stop=="complete" and .planCount>=2 and (.planner|length)>=2)' "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json" >/dev/null
@@ -81,10 +81,10 @@ jobs:
             root=.
             if [[ "$arm" == baseline ]]; then root=baseline; fi
             rc=0
-            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 160 --minutes 65 --paid-cap-pence 12.5 >"$RUNNER_TEMP/$arm.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
+            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 160 --minutes 65 --fresh-copy-allowance --paid-cap-pence 12.5 >"$RUNNER_TEMP/$arm.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
             printf 'PR318_PAID_HUNGER arm=%s exit=%s stderr_bytes=%s\n' "$arm" "$rc" "$(wc -c < "$RUNNER_TEMP/offline.err")"
             test -s "$RUNNER_TEMP/$arm.json"
-            jq -c '{snapshot,capturedAt,resumedAt,stop,windowMinutes,elapsedWindowSeconds,initialScreen,endFullness,decisions,accepted,rejected,waits,counts,goals,milestones,planCount:(.plans|length),planner:[.plannerCalls[]|{seconds,bytes,input,cached,outcomeFacts,fruitEvidence,microGBP}],closures:.pursuitClosures,settledMicroGBP,heldMicroGBP,microGBP,foodTimeline,fruitEvidenceActorCalls:([.requests[]|select(.fruitEvidence>0)]|length),firstActorFullness:.requests[0].fullness}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
+            jq -c '{snapshot,capturedAt,resumedAt,stop,windowMinutes,elapsedWindowSeconds,initialScreen,endFullness,decisions,accepted,rejected,waits,counts,goals,milestones,planCount:(.plans|length),planner:[.plannerCalls[]|{seconds,bytes,input,cached,outcomeFacts,fruitEvidence,microGBP}],closures:.pursuitClosures,plannerBudgetBlocks,freshCopyAllowance,settledMicroGBP,heldMicroGBP,microGBP,foodTimeline,fruitEvidenceActorCalls:([.requests[]|select(.fruitEvidence>0)]|length),firstActorFullness:.requests[0].fullness}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
             cat "$RUNNER_TEMP/$arm-summary.json"
           done
           jq -s -e '.[0].snapshot==.[1].snapshot and .[0].resumedAt==.[1].resumedAt and all(.[]; .microGBP<=125000) and (map(.microGBP)|add)<=250000' "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json" >/dev/null
