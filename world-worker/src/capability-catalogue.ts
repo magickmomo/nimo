@@ -79,7 +79,7 @@ export function buildCapabilityCatalogue(
       known.has("garden_nook_001")?"Stand directly adjacent to garden_nook_001 at (6,13)":"Find the garden nook near (6,13)",
       "This is an optional pause, not a cure for hunger or curiosity"
     ]],
-    ["eat_fruit","Eat carried fruit",["Carry the fruit being eaten"]],
+    ["eat_item","Eat a carried edible item",["Carry the item being eaten"]],
     ["discard_fruit","Discard carried fruit",["Carry the fruit being discarded"]],
     ["buy_item","Buy something from the vending machine",[
       known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",

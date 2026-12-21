@@ -93,10 +93,13 @@ export async function pickFruit(db:D1Database,treeId:string,pos:Point) {
   ]);
   return {fruit:row.fruit,treeId,inventoryId:inserted.meta.last_row_id??null};
 }
-// Food properties stay in the engine. The menu exposes only the available IDs.
+// Food effects stay in the engine. The menu exposes only available IDs.
+export type EdibleItem=Fruit|AdditionalFood;
+export const isFruit=(item:string):item is Fruit=>Object.hasOwn(EFFECTS,item);
 export type AdditionalFood=Exclude<ItemKind,Fruit>;
-export function isConsumable(item:unknown):item is AdditionalFood {
+export function isConsumable(item:unknown):item is EdibleItem {
   if(typeof item!=="string"||!isItemKind(item))return false;
+  if(isFruit(item))return true;
   const {source}=itemDefinition(item);
   return (source==="garden_inventory"||source==="wildflower_inventory")&&
     Object.hasOwn(LIVE_GARDEN_RULES.consumables,item)&&
@@ -108,8 +111,9 @@ function measuredMeal(hunger:number,delta:number,rate:number){
   return {before,after,rate,effectObserved:round(after-before),hunger:after/100,censored:after===0||after===100};
 }
 
-export async function eatItem(db:D1Database,item:AdditionalFood,hunger:number,rate:number){
+export async function eatItem(db:D1Database,item:EdibleItem,hunger:number,rate:number,inventoryId?:number){
   if(!isConsumable(item))throw Error("Item is not edible");
+  if(isFruit(item))return eatFruit(db,item,hunger,rate,inventoryId);
   const delta=LIVE_GARDEN_RULES.consumables[item]!;
   // Only registry-owned table names enter SQL. The item is always a bound value.
   const table=itemDefinition(item).source;

@@ -317,7 +317,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.discoveryMarker&&!pendingMessage?{discoveryMarker:menu.discoveryMarker}:{}),
     ...(progressContext&&shownAttempts?{intentionProgress:aggregateGoalProgress?aggregateProgressView(progressContext):{...progressContext,attempts:shownAttempts.map(a=>{
       if(compact&&a.eventId!==null&&offeredExperienceIds.has(a.eventId))return {...a,outcome:null};
-      if(a.action==="eat_fruit"&&a.status==="observed"&&a.outcome)return {...a,outcome:mealOutcomeForDecision(a.outcome)};
+      if((a.action==="eat_fruit"||a.action==="eat_item")&&a.status==="observed"&&a.outcome)return {...a,outcome:mealOutcomeForDecision(a.outcome)};
       return compact&&a.status==="unverified"&&a.outcome ? {...a,outcome:a.outcome.slice(0,64)} : a;
     })}}:{}),
     pendingIntent:state.pendingIntent??null,

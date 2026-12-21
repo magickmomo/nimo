@@ -41,11 +41,11 @@ export function immediateFullnessMenu(menu:ActionMenu, trees:readonly Tree[], ba
   const heldFruit=menu.heldFruit.filter(f=>!harm.get(f));
   const hasSource=travelObjectIds.length>0||pickTreeIds.length>0;
   const tools=menu.tools.filter(name=>
-    (name==="eat_fruit"&&heldFruit.length>0)||
+    (name==="eat_item"&&(menu.edibleItems??[]).some(item=>!menu.heldFruit.includes(item as typeof heldFruit[number])||heldFruit.includes(item as typeof heldFruit[number])))||
     (name==="travel_to_object"&&travelObjectIds.length>0)||
     (name==="pick_fruit"&&!bagFull&&pickTreeIds.length>0)||
     (bagFull&&hasSource&&(name==="discard_fruit"||name==="discard_wildflower"||name==="sell_item")));
   // A shared fruit enum drives eating and discarding. When harmful fruit is
   // held, preserve it as a discard option via a separate schema field.
-  return tools.length ? {...menu,tools,heldFruit,discardFruitChoices:menu.heldFruit,travelObjectIds,pickTreeIds}:null;
+  return tools.length ? {...menu,tools,heldFruit,edibleItems:menu.edibleItems?.filter(item=>!menu.heldFruit.includes(item as typeof heldFruit[number])||heldFruit.includes(item as typeof heldFruit[number])),discardFruitChoices:menu.heldFruit,travelObjectIds,pickTreeIds}:null;
 }

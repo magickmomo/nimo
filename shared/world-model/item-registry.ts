@@ -3,17 +3,17 @@
  * applicable. Inventory instances stay in their existing D1 tables.
  */
 export const ITEM_REGISTRY={
-  amber:{label:"Amber fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
-  blue:{label:"Blue fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
-  red:{label:"Red fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_fruit","discard_fruit","sell_item"]},
-  crop:{label:"Turnip",category:"produce",slotCost:1,saleValue:3,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["sell_item"]},
+  amber:{label:"Amber fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
+  blue:{label:"Blue fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
+  red:{label:"Red fruit",category:"food",slotCost:1,saleValue:1,buyPrice:null,source:"world_food_inventory",sourceField:"fruit",actions:["eat_item","discard_fruit","sell_item"]},
+  crop:{label:"Turnip",category:"produce",slotCost:1,saleValue:3,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["eat_item","sell_item"]},
   wildflower:{label:"Picked wildflower",category:"nature",slotCost:1,saleValue:1,buyPrice:null,source:"wildflower_inventory",sourceField:"kind",actions:["sell_item","discard_wildflower"]},
   flower_seed:{label:"Wildflower seed",category:"seed",slotCost:1,saleValue:null,buyPrice:null,source:"wildflower_inventory",sourceField:"kind",actions:["plant_wildflower_seed","discard_wildflower"]},
   seed_packet:{label:"Turnip seeds",category:"seed",slotCost:1,saleValue:null,buyPrice:2,source:"garden_inventory",sourceField:"kind",actions:["plant_seed"]},
   carrot_seeds:{label:"Carrot seeds",category:"seed",slotCost:1,saleValue:null,buyPrice:3,source:"garden_inventory",sourceField:"kind",actions:["plant_seed"]},
   tomato_seeds:{label:"Tomato seeds",category:"seed",slotCost:1,saleValue:null,buyPrice:4,source:"garden_inventory",sourceField:"kind",actions:["plant_seed"]},
-  carrot:{label:"Carrot",category:"produce",slotCost:1,saleValue:5,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["sell_item"]},
-  tomato:{label:"Tomato",category:"produce",slotCost:1,saleValue:6,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["sell_item"]},
+  carrot:{label:"Carrot",category:"produce",slotCost:1,saleValue:5,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["eat_item","sell_item"]},
+  tomato:{label:"Tomato",category:"produce",slotCost:1,saleValue:6,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["eat_item","sell_item"]},
   watering_can:{label:"Watering can",category:"tool",slotCost:1,saleValue:null,buyPrice:null,source:"garden_inventory",sourceField:"kind",actions:["fill_can","water_plot"]},
   mining_helmet:{label:"Mining helmet",category:"wearable",slotCost:0,saleValue:null,buyPrice:50,source:null,sourceField:null,actions:[]},
   sketchpad:{label:"Small sketchpad",category:"unlock",slotCost:0,saleValue:null,buyPrice:3,source:null,sourceField:null,actions:["start_sketch","draw_strokes","finish_sketch"]},

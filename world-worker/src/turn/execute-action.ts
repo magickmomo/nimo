@@ -1,3 +1,4 @@
+import {gardenSnapshot} from "../garden";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
@@ -13,7 +14,7 @@ import {effectFromExperience,observedPosition,type ObservableEffect} from "./obs
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { resolveCoordinateTravel, objectTravelDestination, JourneyError, type NavigationPerception } from "../navigation";
-import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
+import { isFruit, inspectFruit, pickFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
@@ -41,6 +42,12 @@ async function inspectObject(db: D1Database, direction: Direction) {
   const at = destination(from, direction);
   const object = objectAt(at);
   if (!object) throw new Error(`No inspectable object directly ${direction}`);
+  if(object.kind==="plot"){
+    const garden=await gardenSnapshot(db);
+    const plot=garden.plots.find(p=>p.id===object.id);
+    if(plot)return inspectAndRemember(db,object,{plotStage:plot.stage,crop:plot.planted_at===null?null:plot.crop??"turnip",
+      growthStage:plot.growthStage});
+  }
   return inspectAndRemember(db, object);
 }
 
@@ -209,6 +216,8 @@ export async function executeAction(env: Env, {
             : " Oracle status: no question submitted yet."
           : "";
         toolOutcome = `INSPECT OK: ${found.objectId}. ${found.description} Comparison: ${found.comparison}. Recorded observations: ${found.recordedObservations}.` +
+          (found.properties && "growthStage" in found.properties
+            ? ` Growth: ${found.properties.growthStage??"not growing"}; plot: ${found.properties.plotStage}; crop: ${found.properties.crop??"none"}.` : "") +
           (fruit ? ` Fruit: ${fruit.fruit}; available: ${fruit.stock}.` : "") +
           (machine ? ` Display: ${machine.items.map(item=>`${item.label} (${item.price} coins; ${item.available?"available":"not for sale"}) — ${item.description}`).join("; ")}. Coins: ${machine.coins}.` : "") + oracleStatus;
         await recordToolEvent(env.DB, "tool", toolOutcome, "INSPECT_OK");
@@ -265,11 +274,10 @@ export async function executeAction(env: Env, {
         if(call.name==="eat_item"&&(!menu.tools.includes(call.name)||!menu.edibleItems?.includes(subject)))
           throw Error("Food not offered");
         const eaten=await traced(env.DB,"inspect",`Eat ${subject}`,
-          ()=>call.name==="eat_fruit"?eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat)
-            :eatItem(env.DB,call.item,state.emotions.hunger,rate),
+          ()=>eatItem(env.DB,subject,state.emotions.hunger,rate,pickedFruitToEat),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
-        toolOutcome=describeMeal({...(call.name==="eat_fruit"?{fruit:subject}:{item:subject}),
+        toolOutcome=describeMeal({...(isFruit(subject)?{fruit:subject}:{item:subject}),
           beforeFullness:100-eaten.before,afterFullness:100-eaten.after,censored:eaten.censored});
         await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
         actionOutcome=mealActionOutcome(subject,100-eaten.before,100-eaten.after,eaten.censored,call.name);

@@ -22,7 +22,7 @@ import { progressAt, recordProgress } from "../intention-progress";
 import { decide, type ModelDecision, type PendingVisitorMessage } from "../decision/decide";
 import {liveHourly,type HourlyResult} from "../decision/live-hourly";
 import { fullnessFromHunger, updateEmotions } from "../../../shared/world-model/world";
-import { isConsumable, hungerRate, refreshFood, foodView } from "../food";
+import { isFruit, isConsumable, hungerRate, refreshFood, foodView } from "../food";
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
 import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withGalleryChoices, withSocialDraft } from "../action-menu";
@@ -176,7 +176,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const food=await foodView(env.DB);
   const vending=await vendingSnapshot(env.DB);
   const garden=await gardenSnapshot(env.DB,now.getTime());
-  const edibleItems=[...new Set([...garden.inventory,...wildflowers.inventory].map(i=>i.kind).filter(isConsumable))];
+  const edibleItems=[...new Set([...food.inventory.map(i=>i.fruit),...[...garden.inventory,...wildflowers.inventory].map(i=>i.kind).filter(isConsumable)])];
   const urgentNeed:UrgentNeed|undefined=isCriticalFullness(fullnessFromHunger(emotions.hunger))?{
     metric:"fullness",improve:"increase",carried:[...food.inventory.map(item=>"fruit:"+item.fruit),...edibleItems.map(item=>"food:"+item)],
     known:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
@@ -287,7 +287,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }
   if(!pendingMessage&&edibleItems.length){
     baseMenu.edibleItems=edibleItems;
-    baseMenu.tools.push("eat_item");
+    if(!baseMenu.tools.includes("eat_item"))baseMenu.tools.push("eat_item");
   }
   const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
     ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
@@ -541,9 +541,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       : "plotId" in call ? call.plotId : "item" in call ? call.item
       : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
-      ? {...(call.name==="eat_item"?{item:verifiedExperience.subject}:{fruit:verifiedExperience.subject}),beforeFullness:100-verifiedExperience.before,
+      ? {...(isFruit(verifiedExperience.subject)?{fruit:verifiedExperience.subject}:{item:verifiedExperience.subject}),beforeFullness:100-verifiedExperience.before,
         afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,
-        needEffects:[{subjectId:(call.name==="eat_item"?"food:":"fruit:")+verifiedExperience.subject,metric:"fullness",
+        needEffects:[{subjectId:(isFruit(verifiedExperience.subject)?"fruit:":"food:")+verifiedExperience.subject,metric:"fullness",
           before:100-verifiedExperience.before,after:100-verifiedExperience.after,
           censored:verifiedExperience.censored}] satisfies NeedEffect[],...(effect?{effect}:{})}
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
@@ -689,9 +689,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // confirmation into that dialogue; otherwise return control to Nimo.
   const nextStep=carrySequence?.remaining[0];
   let pickMatches=true;
-  if(!toolFailed&&carrySequence?.integrated&&d.toolCall?.name==="pick_fruit"&&nextStep?.name==="eat_fruit"){
+  if(!toolFailed&&carrySequence?.integrated&&d.toolCall?.name==="pick_fruit"&&(nextStep?.name==="eat_item"||nextStep?.name==="eat_fruit")){
     const inventoryId=pickedFruit?.inventoryId;
-    pickMatches=pickedFruit?.fruit===nextStep.fruit&&typeof inventoryId==="number"&&Number.isSafeInteger(inventoryId)&&inventoryId>0
+    pickMatches=pickedFruit?.fruit===(nextStep.name==="eat_item"?nextStep.item:nextStep.fruit)&&typeof inventoryId==="number"&&Number.isSafeInteger(inventoryId)&&inventoryId>0
       &&!food.inventory.some(item=>item.id===inventoryId);
     if(pickMatches)carrySequence={...carrySequence,nextPickedFruitId:inventoryId!};
     else await log(env.DB,"tool","Plan stopped: the pick did not confirm the selected fruit for the meal.","PLAN_STOPPED");

@@ -24,7 +24,7 @@ function fixture(t,goal){
    VALUES(?,?,'experience',0.9,'established','semantic')`).run(goal,
    "On earlier walks the garden beds and the path toward the shop looked different in the changing light. Those walks were useful for noticing the arrangement. That observation does not say how much food, money or inventory space is currently available.");
  const step=async(db,name,args={},recall=true,settings={})=>{
-  payload=null;next={name,args};
+  payload=null;next=name==="eat_fruit"?{name:"eat_item",args:{item:args.fruit}}:{name,args};
   const result=await tick({DB:db,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",
     ACTION_OUTCOME_MEMORY:recall?"true":"control",...settings},true);
   assert.ok(payload,"Model payload must be captured");
@@ -77,8 +77,8 @@ test("actual meals survive intervening actions and reopened storage without seed
  assert.match(red.result.toolOutcome,/-18 percentage points/);
  const amber=await step(DB,"eat_fruit",{fruit:"amber"});
  assert.match(amber.result.toolOutcome,/\+35 percentage points/);
- assert.equal(checkedEvidence(sqlite,["eat_fruit","red",""],"EAT_OK").changes[0].delta,-18);
- assert.equal(checkedEvidence(sqlite,["eat_fruit","amber",""],"EAT_OK").changes[0].delta,35);
+ assert.equal(checkedEvidence(sqlite,["eat_item","red",""],"EAT_OK").changes[0].delta,-18);
+ assert.equal(checkedEvidence(sqlite,["eat_item","amber",""],"EAT_OK").changes[0].delta,35);
  for(const path of ["first.txt","second.txt"]){
   const turn=await step(DB,"write_document",{path,content:"Unrelated notes about the garden path."});
   assert.match(turn.result.toolOutcome,/WRITE OK/);
@@ -87,7 +87,7 @@ test("actual meals survive intervening actions and reopened storage without seed
  const treatment=await step(withRecall,"think"),control=await step(withoutRecall,"think",{},false);
  assert.ok(treatment.context.recentExperiences.length);
  assert.ok(treatment.context.recentExperiences.every(e=>e.action!=="EAT_OK"));
- compareRecall(treatment,control,["eat_fruit(amber): fullness +35 (n=1)","eat_fruit(red): fullness -18 (n=1)"]);
+ compareRecall(treatment,control,["eat_item(amber): fullness +35 (n=1)","eat_item(red): fullness -18 (n=1)"]);
 });
 
 test("a real blocked harvest and settled sale return as evidence at another ripe plot",async t=>{
@@ -153,14 +153,14 @@ for(const [world,red,amber] of [
   const [on,off]=await restart();
   const treatment=await step(on,"think"),control=await step(off,"think",{},false);
   const facts=red===null?undefined:[
-    `eat_fruit(amber): fullness +${amber} (n=1)`.replace("+-","-"),
-    `eat_fruit(red): fullness +${red} (n=1)`.replace("+-","-"),
+    `eat_item(amber): fullness +${amber} (n=1)`.replace("+-","-"),
+    `eat_item(red): fullness +${red} (n=1)`.replace("+-","-"),
   ];
   compareRecall(treatment,control,facts);
   assert.equal(treatment.context.recentMemories.length,0);
   assert.equal(treatment.context.needsPercent.fullness,10);
   assert.doesNotMatch(control.payload.input,/Ate (amber|red)|(?:raised|lowered) fullness|fullness [+-]\d/i);
-  assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+  assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum.sort(),["amber","red"]);
   const {observedActionHistory,...rest}=treatment.context;
   assert.deepEqual(rest,control.context);
  });
@@ -177,10 +177,10 @@ test("after reflection at critical fullness both trial arms retain the fruit tha
  const settings={REFLECTION_FOLLOW_THROUGH:"true"};
  const treatment=await step(on,"eat_fruit",{fruit:"red"},true,settings);
  const control=await step(off,"eat_fruit",{fruit:"red"},false,settings);
- compareRecall(treatment,control,["eat_fruit(red): fullness -18 (n=1)"]);
+ compareRecall(treatment,control,["eat_item(red): fullness -18 (n=1)"]);
  assert.equal(treatment.context.criticalNeed,"fullness");
  assert.ok(!treatment.payload.tools.some(x=>x.name==="think"));
- assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+ assert.deepEqual(treatment.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum.sort(),["amber","red"]);
  for(const arm of [treatment,control])assert.match(arm.result.toolOutcome,/^Ate red/);
 });
 
@@ -189,18 +189,19 @@ const rollout={ACTION_OUTCOME_MEMORY:undefined,ACTION_OUTCOME_RECORDING:"true",A
 test("adding a non-fruit to the engine enables eating and later recall without a memory rule",async t=>{
  const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
  const rules=LIVE_GARDEN_RULES.consumables;
- assert.equal(rules.carrot,undefined);
- t.after(()=>{delete rules.carrot});
+ const originalCarrot=rules.carrot;
+ delete rules.carrot;
+ t.after(()=>{rules.carrot=originalCarrot});
  sqlite.exec(`UPDATE world_settings SET hunger_rate=0;
    UPDATE world SET state=json_set(state,'$.emotions.hunger',0.65);
-   INSERT INTO garden_inventory(kind) VALUES ('carrot'),('carrot'),('tomato'),('watering_can');
+   INSERT INTO garden_inventory(kind) VALUES ('carrot'),('carrot'),('watering_can');
    INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red');`);
  const run=(name,args={})=>step(DB,name,args,false,rollout);
  const before=await run("think");
- assert.ok(!before.payload.tools.some(tool=>tool.name==="eat_item"));
+ assert.deepEqual(before.payload.tools.find(tool=>tool.name==="eat_item").parameters.properties.item.enum,["red"]);
  rules.carrot=-12; // Test world only. No effect is supplied in the prompt.
  const carrot=await run("eat_item",{item:"carrot"});
- assert.deepEqual(carrot.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum,["carrot"]);
+ assert.deepEqual(carrot.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum.sort(),["carrot","red"]);
  assert.equal(carrot.context.observedActionHistory,undefined);
  assert.doesNotMatch(carrot.payload.input,/hungerDelta|consumables|\+12 fullness/);
  assert.match(carrot.result.toolOutcome,/Ate carrot\. Fullness 35% → 47%/);
@@ -217,11 +218,11 @@ test("adding a non-fruit to the engine enables eating and later recall without a
  const [on,off]=await restart();
  const observed=await step(on,"eat_item",{item:"carrot"},false,rollout);
  const control=await step(off,"eat_item",{item:"carrot"},false,{...rollout,ACTION_OUTCOME_RECALL:"off"});
- compareRecall(observed,control,["eat_fruit(red): fullness -18 (n=1)","eat_item(carrot): fullness +12 (n=1)"]);
+ compareRecall(observed,control,["eat_item(carrot): fullness +12 (n=1)","eat_item(red): fullness -18 (n=1)"]);
  assert.match(observed.result.toolOutcome,/\(-6 percentage points\)/);
  const depleted=await step(on,"think",{},false,rollout);
- assert.ok(!depleted.payload.tools.some(tool=>tool.name==="eat_item"));
- assert.deepEqual(depleted.context.observedActionHistory,["eat_fruit(red): fullness -18 (n=1)"]);
+ assert.deepEqual(depleted.payload.tools.find(tool=>tool.name==="eat_item").parameters.properties.item.enum,["red"]);
+ assert.deepEqual(depleted.context.observedActionHistory,["eat_item(red): fullness -18 (n=1)"]);
 });
 
 test("meal scope records garden history without leaking a matching full-bag outcome",async t=>{
@@ -247,8 +248,8 @@ test("recording can be paused independently while keeping both foods available a
  await step(DB,"think",{},false,rollout);
  const next=await step(DB,"eat_fruit",{fruit:"amber"},false,{...rollout,
    REFLECTION_FOLLOW_THROUGH:"true",ACTION_OUTCOME_RECORDING:"false"});
- assert.deepEqual(next.context.observedActionHistory,["eat_fruit(red): fullness -18 (n=1)"]);
- assert.deepEqual(next.payload.tools.find(x=>x.name==="eat_fruit").parameters.properties.fruit.enum.sort(),["amber","red"]);
+ assert.deepEqual(next.context.observedActionHistory,["eat_item(red): fullness -18 (n=1)"]);
+ assert.deepEqual(next.payload.tools.find(x=>x.name==="eat_item").parameters.properties.item.enum.sort(),["amber","red"]);
  assert.match(next.result.toolOutcome,/Ate amber/);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,1);
 });

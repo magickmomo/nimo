@@ -11,9 +11,9 @@ export function compareObservations(previous: Record<string,unknown> | null, cur
   return {comparison: changedProperties.length ? "changed" as const : "unchanged" as const, changedProperties};
 }
 
-export async function inspectAndRemember(db:D1Database, object:WorldObject) {
+export async function inspectAndRemember(db:D1Database, object:WorldObject, observed?:Record<string,unknown>) {
   // A single object ID identifies the same piece of scenery across all visits.
-  const properties = observableProperties(object);
+  const properties:ReturnType<typeof observableProperties> & Record<string,unknown> = {...observableProperties(object),...observed};
   const last = await db.prepare("SELECT properties_json FROM object_observations WHERE object_id=? ORDER BY id DESC LIMIT 1")
     .bind(object.id).first<{properties_json:string}>();
   const comparison = compareObservations(last ? JSON.parse(last.properties_json) : null, properties);

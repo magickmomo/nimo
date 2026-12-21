@@ -23,6 +23,8 @@ type Context = {
  * No effect or preferred response is specified by this adapter. */
 export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsOnly }: Context): Query {
   const options: Option[] = offeredMeals(menu);
+  // Existing evidence may still use the former fruit action name.
+  for(const fruit of menu.heldFruit)options.push({action:"eat_fruit",target:fruit});
   // Keep direct meal recall independent of remote locations, resources and other actions.
   if (mealsOnly) return { options, needs, goal };
   const resources = new Set(needs);

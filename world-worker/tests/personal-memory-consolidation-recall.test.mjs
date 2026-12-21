@@ -223,7 +223,7 @@ test("a completed meal is rendered and saved as measured, not as an LLM success 
   {id:12103,kind:"tool",action:"EAT_OK",content:"Ate fruit successfully",outcome_json:meal("red",0,0,true)},
  ];
  const observed=reviewExperience(events[0]);
- assert.equal(observed.action,"eat_fruit");
+ assert.equal(observed.action,"eat_item");
  assert.equal(observed.verified,true);
  assert.equal(observed.text,"Ate red fruit. Fullness 22.18% → 4.18% (-18 percentage points).");
  assert.deepEqual(observed.outcome,JSON.parse(events[0].outcome_json));

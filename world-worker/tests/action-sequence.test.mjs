@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const step=(action,target,seed=null)=>({action,target,seed});
-const plan=[step("travel_to_object","tree_004"),step("pick_fruit","tree_004"),step("eat_fruit","amber")];
+const plan=[step("travel_to_object","tree_004"),step("pick_fruit","tree_004"),step("eat_item","amber")];
 const planArgs=(steps)=>{const [first,...next]=steps;return {first:first ? [first.action,first.target,first.seed].filter(x=>x!==null).join(":") : "",next};};
 const call=(name,args)=>Response.json({output:[{type:"function_call",name,arguments:JSON.stringify(args)}]});
 const remember=()=>call("remember",{text:"Looking around.",intentDisposition:"keep"});
@@ -105,7 +105,7 @@ for(const count of [1,2]){
 }
 test("a plan cannot use an unavailable first action or an unrelated tool",async t=>{
   const {env,tick,sqlite}=await fixture();
-  const invalid=[[step("eat_fruit","amber")],[plan[0],step("draft_social_post","not permitted")],[]];
+  const invalid=[[step("eat_item","amber")],[plan[0],step("draft_social_post","not permitted")],[]];
   t.mock.method(globalThis,"fetch",async()=>call("plan_actions",planArgs(invalid.shift())));
   for(let i=0;i<3;i++)assert.equal((await tick(env,true)).status,"model_error");
   assert.equal(world(sqlite).actionSequence,undefined);
@@ -136,8 +136,8 @@ test("the queue is private and owner pause drops it immediately",async t=>{
   const queued=await route("/action-queue");
   assert.equal(queued.headers.get("cache-control"),"no-store");
   const view=await queued.json();
-  assert.deepEqual(view.remaining.map(x=>x.name),["pick_fruit","eat_fruit"]);
-  assert.deepEqual(view.lastPlan.steps.map(x=>x.name),["travel_to_object","pick_fruit","eat_fruit"]);
+  assert.deepEqual(view.remaining.map(x=>x.name),["pick_fruit","eat_item"]);
+  assert.deepEqual(view.lastPlan.steps.map(x=>x.name),["travel_to_object","pick_fruit","eat_item"]);
   const paused=await route("/control",{method:"POST",body:JSON.stringify({enabled:false})});
   assert.equal(paused.status,200);
   assert.equal(world(sqlite).actionSequence,undefined);
@@ -368,7 +368,7 @@ test("the same offline meal uses three calls with today's single choices and one
       requests.push(request);
       if(integrated)return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
       const [name,args]=[["travel_to_object",{objectId:"tree_004"}],["pick_fruit",{treeId:"tree_004"}],
-        ["eat_fruit",{fruit:"amber"}]][requests.length-1];
+        ["eat_item",{item:"amber"}]][requests.length-1];
       assert.ok(request.tools.some(x=>x.name==="plan_actions"),"baseline has the separate planning option");
       return call(name,{...args,goal:null,intentDisposition:"keep"});
     });
@@ -438,7 +438,7 @@ test("a fuller context keeps typed creative, project and garden options in the s
       const p=JSON.parse(init.body);
       snapshots.push(p);
       const options=integrated?p.tools[0].parameters.properties.now.anyOf.map(x=>x.properties.action.enum[0]):p.tools.map(x=>x.name);
-      for(const action of ["draw_strokes","review_sketch","eat_fruit","update_project","search_memory","update_intention"])assert.ok(options.includes(action),action);
+      for(const action of ["draw_strokes","review_sketch","eat_item","update_project","search_memory","update_intention"])assert.ok(options.includes(action),action);
       return integrated?call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]}):remember();
     });
     assert.equal((await tick({...env,INTENTION_PROGRESS:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",

@@ -1,6 +1,6 @@
 import {oracleBudgetAvailable,oracleLimit,reserveOracleSubmission,ORACLE_RESERVATION,settleOracleSubmission,type OracleBudgetEnv} from "./oracle-budget";
 import {oracleResearchContext,oracleContextGuidance} from "./oracle-context";
-import {GARDEN_GROW_MS} from "./garden";
+import {ALLOTMENT_CROPS} from "../../shared/world-model/allotment-crops";
 import {MAX_INVENTORY,FOOD_TREES} from "./food";
 import {ITEM_REGISTRY} from "../../shared/world-model/item-registry";
 import {withinOracleInteractionArea, type Point} from "../../shared/world-model/world-map";
@@ -102,7 +102,7 @@ export function groundedOraclePrompt(live=false):string {
  const items=Object.entries(ITEM_REGISTRY).map(([id,item])=>({id,label:item.label,buyPrice:item.buyPrice,saleValue:item.saleValue,actions:item.actions}));
  return oraclePrompt+"\nAuthoritative reference for Nimo's private simulated world (not a public game): "+JSON.stringify({
  inventoryCapacity:MAX_INVENTORY,fruitTrees:FOOD_TREES,items,
- gardening:{growthSecondsAfterWatering:GARDEN_GROW_MS/1000,steps:"Buy seed packet, plant in empty plot, obtain can from well, fill can (3 uses), water dry planted plot once, harvest when ready. Crop is saleable, not edible."},
+ gardening:{growthSecondsAfterWatering:Object.fromEntries(Object.entries(ALLOTMENT_CROPS).map(([crop,definition])=>[crop,definition.minutes*60])),steps:"Buy seed packet, plant in empty plot, obtain can from well, fill can (3 uses), water dry planted plot once, harvest when ready. Harvested crops can be eaten or sold. Growth stages are 1/3, 2/3 and 3/3 after watering."},
  commerce:"Sell saleable carried items adjacent to store; buy at vending machine with sufficient coins and inventory space.",
  food:"Inspect adjacent trees before picking; fruit regrows over time. Food effects are intentionally learned by eating; this reference does not specify them.",
  navigation:"16 by 16 world; travel to visible objects selects reachable adjacent tile; inspect and interact from appropriate nearby tiles.",

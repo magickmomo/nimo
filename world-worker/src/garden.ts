@@ -11,11 +11,20 @@ export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
 export type GardenKind = AllotmentSeed | "watering_can" | AllotmentProduce;
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
-export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string})[];coins:number;capacity:number;inventoryUsed:number};
+export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string;growthStage:"1/3"|"2/3"|"3/3"|null})[];coins:number;capacity:number;inventoryUsed:number};
 export const adjacent=(a:Point,b:Point)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1;
 export const nearObject=isBesideObject;
 export const plotStage = (plot:GardenPlot,now:number):"empty"|"dry"|"growing"|"ready"=>
  plot.planted_at===null?"empty":plot.watered_at===null?"dry":now-plot.watered_at>=allotmentGrowthMs(plot.crop??"turnip")?"ready":"growing";
+/** Three equal growing intervals after watering. A mature crop remains harvestable. */
+export function plotGrowthProgress(plot:GardenPlot,now:number):"1/3"|"2/3"|"3/3"|null {
+ if(plot.planted_at===null||plot.watered_at===null)return null;
+ const elapsed=Math.max(0,now-plot.watered_at);
+ const duration=allotmentGrowthMs(plot.crop??"turnip");
+ if(elapsed<duration/3)return "1/3";
+ if(elapsed<duration*2/3)return "2/3";
+ return "3/3";
+}
 const started = (plot:GardenPlot,now:number)=>plotStage(plot,now)==="ready";
 export async function gardenSnapshot(db:D1Database,now=Date.now()):Promise<GardenState>{
  const [items,plots,fruit,flowers,coins]=await Promise.all([
@@ -25,7 +34,7 @@ export async function gardenSnapshot(db:D1Database,now=Date.now()):Promise<Garde
    db.prepare("SELECT count(*) AS n FROM wildflower_inventory").first<{n:number}>(),
    db.prepare("SELECT coins FROM vending_state WHERE id=1").first<{coins:number}>()
  ]);
- return {inventory:items.results,plots:plots.results.map(p=>({...p,ready:started(p,now),stage:plotStage(p,now)})),
+ return {inventory:items.results,plots:plots.results.map(p=>({...p,ready:started(p,now),stage:plotStage(p,now),growthStage:plotGrowthProgress(p,now)})),
    coins:coins?.coins??0,capacity:INVENTORY_CAPACITY,inventoryUsed:items.results.length+(fruit?.n??0)+(flowers?.n??0)};
 }
 
