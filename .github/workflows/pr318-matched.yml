@@ -1,4 +1,4 @@
-name: PR 318 matched replay with bounded planner fallback
+name: PR 318 long-window preflight (free only)
 on:
   push:
     branches: [experiment/pr318-matched-20261220]
@@ -54,38 +54,21 @@ jobs:
           ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
           test -s "$RUNNER_TEMP/world.sql"
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
-      - name: Free preflight on both copies
+      - name: Free sixty-five-minute matched simulation (no provider key)
         run: |
           umask 077
           cp world-worker/scripts/pr318-test-harness.mjs baseline/world-worker/scripts/
-          failed=0
-          for root in baseline .; do
-            rc=0
-            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 2 >"$RUNNER_TEMP/offline.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
-            printf 'PR318_PREFLIGHT arm=%s exit=%s stderr_bytes=%s\n' "$root" "$rc" "$(wc -c < "$RUNNER_TEMP/offline.err")"
-            if test -s "$RUNNER_TEMP/offline.json"; then
-              jq -c '{capturedAt,resumedAt,stop,decisions,requested,waits,simulatedSeconds,initiallyEnabled,initialQueue,plannerRequests:(.plannerCalls|length),plans:(.plans|length),requestStatuses:[.requests[].status]}' "$RUNNER_TEMP/offline.json"
-              jq -e '.stop=="complete" and (.plannerCalls|length)>=1 and (.plans|length)>=1' "$RUNNER_TEMP/offline.json" >/dev/null || failed=1
-            else
-              failed=1
-            fi
-            if [[ "$rc" != 0 ]]; then failed=1; fi
-          done
-          exit "$failed"
-      - name: Matched Luna replay (2p hard cap per arm)
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          umask 077
           for arm in baseline candidate; do
             root=.
             if [[ "$arm" == baseline ]]; then root=baseline; fi
             rc=0
-            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 8 --paid-cap-pence 2 >"$RUNNER_TEMP/$arm.json" || rc=$?
-            jq -c '{snapshot,capturedAt,resumedAt,stop,decisions,rejected,accepted,counts,goals,milestones,microGBP,actorFacts:[.requests[].outcomeFacts],planner:[.plannerCalls[]|{input,cached,bytes,outcomeFacts}],closures:.pursuitClosures,actorInputs:[.requests[].input],fullness:[.steps[].fullness]}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
-            printf '%s exit=%s ' "$arm" "$rc"; cat "$RUNNER_TEMP/$arm-summary.json"
+            node "$root/world-worker/scripts/pr318-test-harness.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --decisions 160 --minutes 65 >"$RUNNER_TEMP/$arm.json" 2>"$RUNNER_TEMP/offline.err" || rc=$?
+            printf 'PR318_FREE_WINDOW arm=%s exit=%s stderr_bytes=%s\n' "$arm" "$rc" "$(wc -c < "$RUNNER_TEMP/offline.err")"
+            test -s "$RUNNER_TEMP/$arm.json"
+            jq -c '{snapshot,capturedAt,resumedAt,stop,windowMinutes,initialScreen,decisions,accepted,rejected,waits,planCount:(.plans|length),planner:[.plannerCalls[]|{seconds,bytes,outcomeFacts,reservedMicroGBP}],actorMaxReservation:([.requests[].reservedMicroGBP]|max),actorFactExposure:([.requests[]|select(.outcomeFacts>0)]|length)}' "$RUNNER_TEMP/$arm.json" >"$RUNNER_TEMP/$arm-summary.json"
+            cat "$RUNNER_TEMP/$arm-summary.json"
           done
-          jq -s -e '.[0].snapshot==.[1].snapshot and .[0].resumedAt==.[1].resumedAt and all(.[]; .stop=="complete" and .decisions==8 and (.planner|length)>=1) and (map(.microGBP)|add)<=40000' "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json" >/dev/null
+          jq -s -e '.[0].snapshot==.[1].snapshot and .[0].resumedAt==.[1].resumedAt and all(.[];.stop=="complete" and .planCount>=2 and (.planner|length)>=2)' "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json" >/dev/null
       - name: Remove private snapshot and replay output
         if: always()
         run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline.json" "$RUNNER_TEMP/offline.err" "$RUNNER_TEMP/baseline.json" "$RUNNER_TEMP/candidate.json" "$RUNNER_TEMP/baseline-summary.json" "$RUNNER_TEMP/candidate-summary.json"
