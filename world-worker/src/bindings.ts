@@ -27,6 +27,7 @@ export type Env = BudgetEnv & {
   COMPACT_CONTEXT?: string;
   ARTWORK_VISION_MODEL?: string;
   MEMORY_MODEL?: string;
+  MEMORY_REASONING_EFFORT?: "none"|"low"|"medium"|"high";
   MEMORY_CONSOLIDATION_ENABLED?: string;
   STRUCTURED_THINKING?: string;
   REFLECTION_COMMITMENTS?: string;
