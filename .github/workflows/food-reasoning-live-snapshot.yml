@@ -32,7 +32,7 @@ jobs:
           ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
           test -s "$RUNNER_TEMP/world.sql"
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
-      - name: Compare isolated matched arms
+      - name: Compare isolated matched arms with food-choice diagnostics
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
