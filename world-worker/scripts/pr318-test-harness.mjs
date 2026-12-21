@@ -184,6 +184,10 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     if(resumeAwake){
       while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
     }
+    if(freshCopyAllowance&&!initial.budgetPause){
+      const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
+      if(Number.isFinite(due)&&due>ms&&due-ms<=3600000)ms=due;
+    }
     const resumedAt=new Date(ms).toISOString();
     if(freshCopyAllowance){
       // Experimental A/B starts with its own identical spend history.
@@ -191,7 +195,9 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       // prior days, monthly limits, the normal pacing formula, and both caps.
       const day=resumedAt.slice(0,10);
       db.prepare("DELETE FROM api_budget_calls WHERE day=? AND purpose='cognition'").run(day);
-      db.prepare("UPDATE world SET state=json_remove(state,'$.budgetPause') WHERE id=1").run();
+      // Remove the copied retry deadline only if it belonged to the budget pause
+      // that this isolated allowance replaces. Preserve ordinary cooldowns.
+      db.prepare("UPDATE world SET next_tick=CASE WHEN json_type(state,'$.budgetPause')='object' AND next_tick>? THEN ? ELSE next_tick END, state=json_remove(state,'$.budgetPause') WHERE id=1").run(resumedAt,resumedAt);
     }
     if(minutes!==undefined){
       windowEnd=ms+minutes*60000;
@@ -199,7 +205,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       const fresh=db.prepare("SELECT action,COUNT(*) AS n FROM events WHERE julianday(created_at)>=julianday(?) AND action IN ('SKETCH_FINISHED','GALLERY_ARTWORK_HUNG','TERMINAL_DRAFT_SAVED','HARVEST_CROP_OK','SELL_ITEM_OK') GROUP BY action").all(new RealDate(start-7200000).toISOString());
       const amberKnown=db.prepare("SELECT COUNT(*) AS n FROM world_food_trees WHERE fruit='amber' AND last_seen_stock>0").get().n;
       const amberHeld=db.prepare("SELECT COUNT(*) AS n FROM world_food_inventory WHERE fruit='amber'").get().n;
-      initialScreen={amberKnown,amberHeld,storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
+      initialScreen={amberKnown,amberHeld,copyHadBudgetPause:!!initial.budgetPause,nextTickAfterResume:db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick,storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
       if(paid&&(initialScreen.storedFullness>35||facts<2||amberKnown+amberHeld===0))throw Error("Hunger snapshot not eligible");
     }
     if((resumeAwake||resumeCopy)&&(initiallyEnabled||resumeCopy))await resumeJourney(env.DB,new Date(ms));
