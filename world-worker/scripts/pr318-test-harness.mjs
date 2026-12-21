@@ -165,7 +165,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const initialJourney=db.prepare("SELECT status FROM world_journey WHERE id=1").get().status;
     // Resume only this isolated SQLite copy when explicitly requested.
     if(resumeCopy&&!initiallyEnabled)db.prepare("UPDATE world_control SET autonomous_enabled=1 WHERE id=1").run();
-    // Advance virtual time to the next scheduled wake.
+    // Start the isolated measurement when the existing plan is due to renew.
+    // Do not delete persisted state or change the live planner's cooldown.
+    const renewal=initial.hourlyPlanning?.expiresAt;
+    if(nativeHourly&&Number.isSafeInteger(renewal)&&renewal>ms){
+      if(renewal-ms>3600000)throw Error("Unexpected hourly plan boundary");
+      ms=renewal+1000;
+    }
+    // Advance virtual time to the next scheduled wake if the copy is asleep.
     const ukHour=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",hour:"2-digit",hourCycle:"h23"});
     if(resumeAwake){
       while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
