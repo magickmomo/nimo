@@ -62,10 +62,11 @@ export function allowance(pence){
 }
 
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,nativeHourly=false}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,nativeHourly=false,minutes}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
-    !Number.isInteger(decisions)||decisions<1||decisions>50||
+    !Number.isInteger(decisions)||decisions<1||decisions>(minutes===undefined?50:200)||
+    (minutes!==undefined&&(!Number.isInteger(minutes)||minutes<60||minutes>75||!nativeHourly||paidCapPence!==undefined))||
     !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
@@ -82,6 +83,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
+  let windowEnd=Infinity, initialScreen=null;
   const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
@@ -144,7 +146,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       const context=JSON.parse(Array.isArray(payload.input)
         ? payload.input.findLast(message=>message.role==="user").content
         : payload.input.slice(payload.input.indexOf("\n\n{")+2));
-      request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),planner:isPlanner,outcomeFacts:context.observedActionHistory?.length??0,
+      request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),planner:isPlanner,reservedMicroGBP:reservation.reserve,outcomeFacts:context.observedActionHistory?.length??0,
         hasGoal:!!context.currentIntention,fullness:context.needsPercent?.fullness??context.fullness??null,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       if(isPlanner)nativeCalls.push(request);else requests.push(request);
@@ -178,9 +180,15 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
     }
     const resumedAt=new Date(ms).toISOString();
+    if(minutes!==undefined){
+      windowEnd=ms+minutes*60000;
+      const facts=db.prepare("SELECT COUNT(*) AS n FROM action_outcomes WHERE lookup_key LIKE 'eat_fruit:%' OR lookup_key LIKE 'eat_item:%'").get().n;
+      const fresh=db.prepare("SELECT action,COUNT(*) AS n FROM events WHERE julianday(created_at)>=julianday(?) AND action IN ('SKETCH_FINISHED','GALLERY_ARTWORK_HUNG','TERMINAL_DRAFT_SAVED','HARVEST_CROP_OK','SELL_ITEM_OK') GROUP BY action").all(new RealDate(start-7200000).toISOString());
+      initialScreen={storedFullness:Math.round(100*(1-initial.emotions.hunger)),mealFacts:facts,milestones:fresh,goalActive:!!initial.currentGoal,queued:!!initial.actionSequence};
+    }
     if((resumeAwake||resumeCopy)&&(initiallyEnabled||resumeCopy))await resumeJourney(env.DB,new Date(ms));
     let waits=0;
-    while(!stop&&ms-start<86400000){
+    while(!stop&&ms-start<86400000&&ms<windowEnd){
       const before=state();
       // Drain the final decision's queued actions without buying another turn.
       if(requests.length>=decisions&&!before.actionSequence)break;
@@ -212,11 +220,11 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         result.status==="action_in_progress"?0:Math.min(due||0,ms+60000));
     }
     const stats=metrics(steps);
-    const finished=!stop&&requests.length===decisions;
+    const finished=!stop&&(minutes===undefined?requests.length===decisions:ms>=windowEnd);
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
-      stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
+      stop:stop??(finished?"complete":minutes!==undefined&&requests.length>=decisions?"decision_limit":"time_limit"),waits,initialScreen,windowMinutes:minutes??null,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,plans,plannerCalls:nativeHourly?nativeCalls:plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
@@ -251,10 +259,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{
       snapshot:{type:"string"},at:{type:"string"},decisions:{type:"string",default:"30"},
-      "paid-cap-pence":{type:"string"},"native-hourly":{type:"boolean"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
+      "minutes":{type:"string"},"paid-cap-pence":{type:"string"},"native-hourly":{type:"boolean"},"hourly-compare":{type:"boolean"},"hourly-only":{type:"boolean"},compare:{type:"string"},"resume-awake":{type:"boolean"},"resume-copy":{type:"boolean"},
     }});
     const opts={sql:readFileSync(values.snapshot,"utf8"),capturedAt:values.at,
-      decisions:Number(values.decisions),nativeHourly:values["native-hourly"],resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
+      decisions:Number(values.decisions),minutes:values.minutes===undefined?undefined:Number(values.minutes),nativeHourly:values["native-hourly"],resumeAwake:values["resume-awake"],resumeCopy:values["resume-copy"],paidCapPence:values["paid-cap-pence"]===undefined?
         undefined:Number(values["paid-cap-pence"])};
     let report;
     if(values["hourly-compare"]){
