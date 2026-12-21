@@ -1,0 +1,48 @@
+name: PR 318 unified-eat free snapshot check
+on:
+  push:
+    branches: [experiment/pr318-unified-recall-free]
+    paths: ['.github/workflows/pr318-unified-recall-free.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'magickmomo/nimo' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and verify the combined Worker
+        run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm run typecheck --prefix world-worker
+          npm test --prefix world-worker
+      - name: Read-only production snapshot for isolated simulation
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ >"$RUNNER_TEMP/captured-at"
+      - name: Verify the real snapshot reaches hourly planning without model calls
+        run: |
+          umask 077
+          unset OPENAI_API_KEY
+          rc=0
+          node world-worker/scripts/pr318-test-harness.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --native-hourly --resume-awake --resume-copy --fresh-copy-allowance --minutes 65 --decisions 160 >"$RUNNER_TEMP/report.json" 2>"$RUNNER_TEMP/replay.err" || rc=$?
+          test -s "$RUNNER_TEMP/report.json"
+          jq -c '{capturedAt,resumedAt,stop,decisions,rejected,planCount:(.plans|length),planner:[.plannerCalls[]|{bytes,outcomeFacts}],microGBP,actorFactsMax:([.requests[].outcomeFacts]|max)}' "$RUNNER_TEMP/report.json"
+          test "$rc" -eq 0
+          jq -e '.stop=="complete" and (.plans|length)>=1 and .microGBP==null' "$RUNNER_TEMP/report.json" >/dev/null
+      - name: Delete all disposable replay data
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/replay.err"
