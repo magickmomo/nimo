@@ -189,11 +189,12 @@ const rollout={ACTION_OUTCOME_MEMORY:undefined,ACTION_OUTCOME_RECORDING:"true",A
 test("adding a non-fruit to the engine enables eating and later recall without a memory rule",async t=>{
  const {sqlite,DB,step,restart}=fixture(t,"Improve fullness");
  const rules=LIVE_GARDEN_RULES.consumables;
- assert.equal(rules.carrot,undefined);
- t.after(()=>{delete rules.carrot});
+ const originalCarrot=rules.carrot;
+ delete rules.carrot;
+ t.after(()=>{rules.carrot=originalCarrot});
  sqlite.exec(`UPDATE world_settings SET hunger_rate=0;
    UPDATE world SET state=json_set(state,'$.emotions.hunger',0.65);
-   INSERT INTO garden_inventory(kind) VALUES ('carrot'),('carrot'),('tomato'),('watering_can');
+   INSERT INTO garden_inventory(kind) VALUES ('carrot'),('carrot'),('watering_can');
    INSERT INTO world_food_inventory(fruit) VALUES ('red'),('red');`);
  const run=(name,args={})=>step(DB,name,args,false,rollout);
  const before=await run("think");
