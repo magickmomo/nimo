@@ -14,7 +14,7 @@ import {effectFromExperience,observedPosition,type ObservableEffect} from "./obs
 import { describeMeal, eligibleEvent, inspectAndRemember, saveObjectNote, searchHistoricalMemory, type VerifiedOutcome } from "../memory";
 import type { ModelDecision } from "../decision/decide";
 import { resolveCoordinateTravel, objectTravelDestination, JourneyError, type NavigationPerception } from "../navigation";
-import { inspectFruit, pickFruit, eatFruit, eatItem, discardFruit, type foodView } from "../food";
+import { isFruit, inspectFruit, pickFruit, eatItem, discardFruit, type foodView } from "../food";
 import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
@@ -274,11 +274,10 @@ export async function executeAction(env: Env, {
         if(call.name==="eat_item"&&(!menu.tools.includes(call.name)||!menu.edibleItems?.includes(subject)))
           throw Error("Food not offered");
         const eaten=await traced(env.DB,"inspect",`Eat ${subject}`,
-          ()=>call.name==="eat_fruit"?eatFruit(env.DB,call.fruit,state.emotions.hunger,rate,pickedFruitToEat)
-            :eatItem(env.DB,call.item,state.emotions.hunger,rate),
+          ()=>eatItem(env.DB,subject,state.emotions.hunger,rate,pickedFruitToEat),
           v=>`Hunger ${v.before}% to ${v.after}%`);
         state.emotions.hunger=eaten.hunger;
-        toolOutcome=describeMeal({...(call.name==="eat_fruit"?{fruit:subject}:{item:subject}),
+        toolOutcome=describeMeal({...(isFruit(subject)?{fruit:subject}:{item:subject}),
           beforeFullness:100-eaten.before,afterFullness:100-eaten.after,censored:eaten.censored});
         await recordToolEvent(env.DB,"tool",toolOutcome,"EAT_OK");
         actionOutcome=mealActionOutcome(subject,100-eaten.before,100-eaten.after,eaten.censored,call.name);
