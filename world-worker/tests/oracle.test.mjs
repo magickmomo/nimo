@@ -126,7 +126,7 @@ test("Oracle has a two-tile speaking area around its 2x2 collision footprint",as
  const bundle=await build({entryPoints:[fileURLToPath(new URL("../src/oracle.ts",import.meta.url))],bundle:true,platform:"node",format:"esm",write:false});
  const oracle=await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].text).toString("base64"));
  const prompt=oracle.groundedOraclePrompt();
- assert.match(prompt,/"growthSecondsAfterWatering":300/);
+ assert.match(prompt,/"growthSecondsAfterWatering":\{"turnip":600,"carrot":1200,"tomato":1800\}/);
  assert.match(prompt,/"inventoryCapacity":9/);
  assert.match(prompt,/do not search the web for Nimo's private world/);
  assert.match(prompt,/external questions use web research/);
