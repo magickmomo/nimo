@@ -6,6 +6,22 @@ import {importTypeScript} from "./import-typescript.mjs";
 const {reviewDurableMemories,recallMemories,rememberActionOutcome,consolidatePersonalExperiences}=await importTypeScript(new URL("../src/memory/index.ts",import.meta.url));
 const {measuredMealFacts}=await importTypeScript(new URL("../src/memory/measured-meal-recall.ts",import.meta.url));
 
+test("protected recall visits retained IDs before checking evidence",async()=>{
+ const {DB,sqlite}=isolatedWorld();
+ try{
+  let plan=[];
+  const traced={prepare(sql){
+   plan=sqlite.prepare("EXPLAIN QUERY PLAN "+sql).all(24,0).map(row=>row.detail);
+   return DB.prepare(sql);
+  }};
+  await recallMemories(traced);
+  const retained=plan.findIndex(detail=>detail==="SCAN p");
+  const memory=plan.findIndex(detail=>detail.includes("SEARCH m USING INTEGER PRIMARY KEY"));
+  const evidence=plan.findIndex(detail=>detail.includes("SEARCH c USING INDEX"));
+  assert.ok(retained>=0 && memory>retained && evidence>memory,plan.join("\n"));
+ }finally{sqlite.close();}
+});
+
 test("daily retention protects supported memories from pruning and respects corrections",async()=>{
  const {DB,sqlite}=isolatedWorld();
  try {
