@@ -2,9 +2,9 @@ import {itemDefinition} from "./item-registry";
 
 /** Each packet plants one crop in an existing allotment plot. */
 export const ALLOTMENT_CROPS={
-  turnip:{seed:"seed_packet",produce:"crop",minutes:5,color:"#bd80b6"},
-  carrot:{seed:"carrot_seeds",produce:"carrot",minutes:8,color:"#df8c46"},
-  tomato:{seed:"tomato_seeds",produce:"tomato",minutes:12,color:"#cb615c"},
+  turnip:{seed:"seed_packet",produce:"crop",minutes:10,color:"#bd80b6"},
+  carrot:{seed:"carrot_seeds",produce:"carrot",minutes:20,color:"#df8c46"},
+  tomato:{seed:"tomato_seeds",produce:"tomato",minutes:30,color:"#cb615c"},
 } as const;
 
 export type AllotmentCrop=keyof typeof ALLOTMENT_CROPS;
