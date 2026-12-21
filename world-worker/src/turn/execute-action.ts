@@ -1,3 +1,4 @@
+import {gardenSnapshot} from "../garden";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
@@ -41,6 +42,12 @@ async function inspectObject(db: D1Database, direction: Direction) {
   const at = destination(from, direction);
   const object = objectAt(at);
   if (!object) throw new Error(`No inspectable object directly ${direction}`);
+  if(object.kind==="plot"){
+    const garden=await gardenSnapshot(db);
+    const plot=garden.plots.find(p=>p.id===object.id);
+    if(plot)return inspectAndRemember(db,object,{plotStage:plot.stage,crop:plot.planted_at===null?null:plot.crop??"turnip",
+      growthStage:plot.growthStage});
+  }
   return inspectAndRemember(db, object);
 }
 
@@ -209,6 +216,8 @@ export async function executeAction(env: Env, {
             : " Oracle status: no question submitted yet."
           : "";
         toolOutcome = `INSPECT OK: ${found.objectId}. ${found.description} Comparison: ${found.comparison}. Recorded observations: ${found.recordedObservations}.` +
+          (found.properties && "growthStage" in found.properties
+            ? ` Growth: ${found.properties.growthStage??"not growing"}; plot: ${found.properties.plotStage}; crop: ${found.properties.crop??"none"}.` : "") +
           (fruit ? ` Fruit: ${fruit.fruit}; available: ${fruit.stock}.` : "") +
           (machine ? ` Display: ${machine.items.map(item=>`${item.label} (${item.price} coins; ${item.available?"available":"not for sale"}) — ${item.description}`).join("; ")}. Coins: ${machine.coins}.` : "") + oracleStatus;
         await recordToolEvent(env.DB, "tool", toolOutcome, "INSPECT_OK");
