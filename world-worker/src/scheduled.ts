@@ -1,5 +1,5 @@
 import {runLiveAffect} from "./affect/live";
-import { consolidatePersonalExperiences } from "./memory";
+import { consolidatePersonalExperiences, reviewDurableMemories } from "./memory";
 import { BudgetBlocked } from "./api-budget";
 import { saveWorldSnapshot } from "./world-snapshot-cache";
 import { researchOracleQuestion } from "./oracle";
@@ -45,6 +45,11 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
     ctx.waitUntil(consolidatePersonalExperiences(env).catch(error=>{
       if(!(error instanceof BudgetBlocked))console.error("Personal memory consolidation unavailable",error);
     }));
+  }
+  // Retain supported memories from the last completed UTC day. Retry during
+  // the day if the first attempt fails; the review is idempotent.
+  if(env.MEMORY_CONSOLIDATION_ENABLED==="true" && new Date().getUTCMinutes()%15===0) {
+    ctx.waitUntil(reviewDurableMemories(env.DB).catch(error=>console.error("Daily memory retention unavailable",error)));
   }
   if(env.AFFECT_SHADOW_ENABLED==="true") ctx.waitUntil(runLiveAffect(env).catch(error=>console.error("Shadow affect unavailable",error)));
   // Research queued questions independently of the awake decision loop.

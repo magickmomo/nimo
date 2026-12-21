@@ -31,6 +31,23 @@ export async function recallMemories(db:D1Database, includeNeedEvidence=false):P
     SELECT id,subject,statement,category,confidence,status,memory_kind,created_at,updated_at,reviewed_at
     FROM consolidated_memories_v2 WHERE status NOT IN ('retired','contradicted') AND category!='knowledge'
     ORDER BY updated_at DESC,id DESC LIMIT ?
+  ), protected AS (
+    SELECT m.id,m.subject,m.statement,m.category,m.confidence,
+      CASE WHEN m.status='retired' THEN 'established' ELSE m.status END AS status,
+      m.memory_kind,m.created_at,m.updated_at,m.reviewed_at
+    -- SQLite must visit the bounded retained IDs before evaluating evidence.
+    FROM durable_personal_memories p CROSS JOIN consolidated_memories_v2 m ON m.id=p.memory_id
+    WHERE m.status IN ('established','retired') AND m.superseded_by IS NULL
+      AND m.confidence>=0.8 AND coalesce(m.memory_kind,'semantic')='semantic'
+      AND NOT EXISTS (SELECT 1 FROM memory_evidence_v2 c
+        WHERE c.memory_id=m.id AND c.relationship='contradicts_prior'
+          AND c.event_id>(SELECT MAX(s.event_id) FROM memory_evidence_v2 s
+            WHERE s.memory_id=m.id AND s.relationship='supports'))
+      AND m.id NOT IN (SELECT id FROM active)
+    ORDER BY (m.confidence+0.06*MIN(6,p.evidence_hours-1)) DESC,
+      p.evidence_hours DESC,p.retained_on DESC,m.id DESC LIMIT 24
+  ), candidates AS (
+    SELECT * FROM active UNION ALL SELECT * FROM protected
   )
   SELECT m.*,0 AS evidence_count,0 AS reinforcement_hours,
     CASE WHEN ? AND m.status='established' AND coalesce(m.memory_kind,'semantic')='semantic'
@@ -42,7 +59,7 @@ export async function recallMemories(db:D1Database, includeNeedEvidence=false):P
         JOIN events e ON e.id=links.event_id
         WHERE e.kind='tool' AND links.relationship='supports'
       ) END AS need_evidence_json
-    FROM active m ORDER BY m.updated_at DESC,m.id DESC`).bind(MAX_ACTIVE_MEMORIES,Number(includeNeedEvidence)).all<MemoryRow>();
+    FROM candidates m ORDER BY m.updated_at DESC,m.id DESC`).bind(MAX_ACTIVE_MEMORIES,Number(includeNeedEvidence)).all<MemoryRow>();
   return result.results;
 }
 export async function recallEvidenceIds(db:D1Database,id:number){

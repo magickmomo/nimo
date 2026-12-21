@@ -220,6 +220,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     visibleObjectIds:perception.visibleObjects.map(o=>o.id),
     availableActions:menu.tools,
     carriedFruits:food.inventory.map(item=>item.fruit),
+    carriedItems:garden.inventory.map(item=>item.kind),
     urgentNeed,
     needs,
     recent:recentExperiences.slice(0,2).map(e=>e.content),

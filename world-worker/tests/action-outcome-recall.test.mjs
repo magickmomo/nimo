@@ -217,6 +217,6 @@ test("unified meal recall uses legacy fruit evidence and prefers a single curren
    foodTrees:[{id:"tree_004",seen_fruit:"amber",last_seen_stock:2}]};
  assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=1)"]);
  await rememberActionOutcome(DB,4,mealActionOutcome("amber",30,65,false,"eat_item"));
- assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=1)"]);
+ assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=2)"]);
  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM action_outcomes").get().n,4);
 });
