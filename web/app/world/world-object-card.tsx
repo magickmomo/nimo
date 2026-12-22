@@ -72,7 +72,8 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
   const options=objectOptions(data,object);
   const shelves=data.vending?.items.length?data.vending.items:VENDING_ITEMS;
   const latest=detail?.observations[0];
-  const showWebsites=isOwner&&object.kind==="terminal";
+  // Preview branch only: show the fixture tab without requiring an owner session.
+  const showWebsites=object.kind==="terminal";
   const isOpen=view!=="card"&&view!=="menu";
   return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
     <header>
