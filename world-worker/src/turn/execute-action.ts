@@ -1,3 +1,4 @@
+import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {gardenSnapshot} from "../garden";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
@@ -98,6 +99,7 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
+      if(documentAction(call.name)&&(!documentsEnabled(env)||menu.documentsDisabled))throw Error("Action unavailable");
       if(call.name==="manage_tool"||call.name==="run_tool"){
         if(env.CREATED_TOOLS_DRY_RUN==="true"){
           if(!menu.utilityDryRun||call.name!=="manage_tool"||!menu.tools.includes(call.name)||!isByUtilityTerminal(position))throw Error("Utility action unavailable");
@@ -138,7 +140,7 @@ export async function executeAction(env: Env, {
         toolOutcome=JSON.stringify(doc);
         await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
       } else if (call.name === "search_memory") {
-        const hits=await searchHistoricalMemory(env.DB,call.query);
+        const hits=await searchHistoricalMemory(env.DB,call.query,documentsEnabled(env)&&!menu.documentsDisabled);
         toolOutcome=JSON.stringify({query:call.query,hits});
         await recordToolEvent(env.DB,"tool",toolOutcome,"RETRIEVAL_OK");
       } else if (call.name === "write_document") {

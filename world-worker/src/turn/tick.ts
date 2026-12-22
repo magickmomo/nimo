@@ -1,3 +1,4 @@
+import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
 import {listUtilities,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
@@ -159,11 +160,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // Recall and perception are read-side preparation, not meaningful autonomous
   // actions. Keep them out of D1 action_trace: each start/finish touches indexed
   // rows and runs for every decision, consuming the daily rows-written quota.
-  const [history,workspace,memory,objects,pendingMessage,projects,creatorRequests,sketchbook,oracleHistory,rate] = await Promise.all([
-    events(env.DB,120),env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
-      .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results),
+  const allowDocuments=documentsEnabled(env);
+  const [rawHistory,workspace,memory,objects,pendingMessage,projects,creatorRequests,sketchbook,oracleHistory,rate] = await Promise.all([
+    events(env.DB,120),allowDocuments?env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
+      .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results):Promise.resolve([]),
     decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
   ]);
+  const history=allowDocuments?rawHistory:withoutDocumentEvents(rawHistory);
   let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
   const position = await getWalkablePosition(env.DB);
   await recordSight(env.DB,position);
@@ -182,7 +185,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     known:food.trees.flatMap(tree=>tree.seen_fruit&&tree.last_inspected_at&&(tree.last_seen_stock??0)>0
       ? ["fruit:"+tree.seen_fruit]:[]),
   }:undefined;
-  const longTermMemories=await recallMemories(env.DB,Boolean(urgentNeed));
+  const recalled=await recallMemories(env.DB,Boolean(urgentNeed));
+  const longTermMemories=allowDocuments?recalled:recalled.filter(m=>!documentMemory(m));
   const actionHistory=recentChoices(world.state.curiosityActionHistory);
   const earlierRewards = await pendingRewards(env.DB, world.state.rewardCursor ?? 0);
   const lastRewardId = earlierRewards.at(-1)?.id ?? (world.state.rewardCursor ?? 0);
@@ -195,7 +199,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   if(curiosityEnabled)emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
-    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest") };
+    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))) };
   // Capacity is a live prerequisite, not something that must be learned by failing.
   const flowerPickBagBlocked=garden.capacity-garden.inventoryUsed<FLOWER_PICK_REQUIRED_SLOTS;
   delete state.flowerPickBagBlocked; // Clear the legacy persisted failure latch.
@@ -206,6 +210,19 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       state.boundedGoal=null;
       state.currentGoal=null;
     }
+  }
+  if(!allowDocuments){
+    if(documentText(state.currentActivity))state.currentActivity="";
+    if(documentText(state.currentGoal)){
+      state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;
+    }
+    if(documentText(state.pendingIntent?.text))state.pendingIntent=null;
+    if(documentText(state.lastBoundedGoal?.goal))delete state.lastBoundedGoal;
+    if(state.intentionProgress)state.intentionProgress={...state.intentionProgress,
+      attempts:state.intentionProgress.attempts.filter(a=>!documentAction(a.action)&&!documentText(a.outcome)),
+      lastTransition:documentText(state.intentionProgress.lastTransition?.goal)||documentText(state.intentionProgress.lastTransition?.reason)?null:state.intentionProgress.lastTransition};
+    if(state.actionSequence?.remaining.some(a=>documentAction(a.name)))delete state.actionSequence;
+    if(documentText(state.lastDecisionRejection?.attemptedAction))delete state.lastDecisionRejection;
   }
   // Update curiosity only after a completed decision; errors and rejected actions
   // must not mutate the meter or the ten-choice history.
@@ -298,6 +315,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }
   if(flowerPickBagBlocked&&!pendingMessage)baseMenu.flowerPickBagBlocked=true;
   if(!allowRest)baseMenu.restDisabled=true;
+  if(!allowDocuments){baseMenu.documentsDisabled=true;baseMenu.tools=baseMenu.tools.filter(t=>!documentAction(t));}
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
     baseMenu.restAnywhere=true;
     baseMenu.tools.push("rest");
@@ -354,7 +372,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const hourlyContext=()=>({
     at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
-    food,garden,vending,wildflowers,projects,workspace,
+    food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
       drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
     oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),

@@ -215,3 +215,16 @@ test("Nimo receives measured movement and inspection effects without being force
   assert.equal(JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state).currentGoal,goal);
   assert.equal(provider.mock.callCount(),11);
 });
+
+test("historical recall keeps journal and learned facts but excludes archived documents",async t=>{
+ const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+ sqlite.exec(`INSERT INTO documents(path,content,revision) VALUES('flowers.txt','purple flowers old note',4);
+ INSERT INTO events(kind,action,content) VALUES('thought','WRITE_JOURNAL','Purple flowers looked beautiful.'),('tool','WRITE_OK','WRITE OK: flowers.txt revision 4');
+ INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence) VALUES('writing:flowers','Revise flowers.txt','experience','established',0.9),('flowers:colour','Purple flowers observed.','experience','established',0.9);`);
+ const old=await worker.searchHistoricalMemory(DB,"purple flowers");
+ assert.ok(old.some(h=>h.source==="document"));
+ const hits=await worker.searchHistoricalMemory(DB,"purple flowers",false);
+ assert.ok(hits.some(h=>h.source==="journal"));
+ assert.ok(hits.some(h=>h.source==="memory"&&h.text.includes("Purple flowers observed")));
+ assert.doesNotMatch(JSON.stringify(hits),/flowers\.txt|WRITE_OK|old note|writing:flowers/);
+});

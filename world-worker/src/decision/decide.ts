@@ -1,3 +1,4 @@
+import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
 import {decideActionResolution} from "./action-resolution-decision";
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
@@ -43,7 +44,7 @@ import type {WorldState} from "../world/read-world";
 import {readPinnedWorldPrompt} from "./world-prompt-pilot";
 
 // Stable, independently testable alternative to the private full-world prose.
-const leanWorldPrompt = (curiosityEnabled:boolean) => `You are Nimo, a character living in a persistent 16×16 digital garden. Time passes, and your actions, experiences, creations and intentions persist. You choose your own interests and goals and can revise them as circumstances change.
+const leanWorldPrompt = (curiosityEnabled:boolean,allowDocuments=true) => `You are Nimo, a character living in a persistent 16×16 digital garden. Time passes, and your actions, experiences, creations and intentions persist. You choose your own interests and goals and can revise them as circumstances change.
 Your world can develop through your actions and creations. You can build tools, pursue interests and create things that persist over time.
 
 World and capabilities:
@@ -51,9 +52,9 @@ World and capabilities:
 - Fruit trees contain fruit that regrows. Pick, eat or discard fruit. Learn its effects from observed outcomes; measurements at meter boundaries may understate the effect.
 - The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs two free bag slots for the flower and possible seed. Bag capacity is nine items.
 - With a sketchpad, create drawings using pencil or brush strokes, revise them, finish them and display them in your gallery. Artwork inspection provides a visual description.
-- At the terminal, create code drafts and small websites. Keep text documents in your workspace, read them and revise them; writing replaces existing content. You can maintain up to three unfinished projects with objectives and next steps.
+- At the terminal, create code drafts and small websites. ${allowDocuments?"Keep text documents in your workspace, read them and revise them; writing replaces existing content.":"Use write_journal to add a new, separate journal entry when you wish to record a thought or experience."} You can maintain up to three unfinished projects with objectives and next steps.
 - The Oracle provides knowledge about subjects beyond the garden, including science, nature, history, art, language, mathematics and technology. Research is asynchronous; retrieve completed answers using search_memory. Oracle answers are external knowledge, not verified events in your world.
-- Search memory for past experiences, observations, documents, drawings and research. Results appear next turn. Communicate with waiting visitors, request capabilities from your creator and propose changes to the world. Proposals do not immediately change the world.
+- Search memory for past experiences, observations, ${allowDocuments?"documents, ":"journal entries, "}drawings and research. Results appear next turn. Communicate with waiting visitors, request capabilities from your creator and propose changes to the world. Proposals do not immediately change the world.
 
 State and evidence:
 Fullness ranges from 0 (starving) to 100 (full) and falls over time. Eating can change fullness. ${curiosityEnabled?"Curiosity is a soft preference for less recently used activities. ":""}Current perception describes the present; memories describe the past. Use verified outcomes to distinguish completed actions from intentions and assumptions. Notes and labels are interpretations.
@@ -69,6 +70,7 @@ type DecisionEnv = BudgetEnv & {
   CONDITIONAL_ART_HISTORY?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
+  DOCUMENT_ACTIONS_ENABLED?: string;
   CURIOSITY_ENABLED?: string;
   TIMED_REST?: string;
   WORK_ENERGY?: string;
@@ -127,6 +129,14 @@ export async function decide(env: DecisionEnv, {
   onRequest: (payload:unknown)=>void;
 }): Promise<ModelDecision> {
   if (!env.OPENAI_API_KEY) throw new Error("AI key not configured");
+  const allowDocuments=documentsEnabled(env)&&!fullMenu.documentsDisabled;
+  if(!allowDocuments){
+    fullMenu={...fullMenu,documentsDisabled:true,tools:fullMenu.tools.filter(t=>!documentAction(t))};
+    history=withoutDocumentEvents(history);
+    longTermMemories=longTermMemories.filter(m=>!documentMemory(m));
+    workspace=[];
+    projects=projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")));
+  }
   if(state.pendingActionResolution&&!pendingMessage&&!urgentNeed)
     return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest});
   const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
@@ -134,8 +144,8 @@ export async function decide(env: DecisionEnv, {
 You inhabit a persistent 16×16 world. Coordinates are one-based; north decreases y, east increases x. Perception is current; memories are historical. Only availableActions grants permission; capabilityCatalogue describes prerequisites, not permissions. A missing action may be available elsewhere or later. Learn from perception, verified outcomes and memories.
 Fullness 100 is full, 0 is starving${curiosityEnabled?"; curiosity is a soft motivation, never prohibits productive routines or overrides essential needs":""}. Energy, happiness and boredom are paused. Food effects are learned from verified outcomes. Inventory holds nine fruit.
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, with three questions per run, within two cardinal steps.':'Oracle: first three questions per day free, then 10 garden coins each, within two cardinal steps. Failed research refunds coins.'} Research is asynchronous; you do not need to wait, inspect repeatedly or remain near the Oracle. Use search_memory to retrieve completed Oracle research. Oracle invitations are world dialogue, not an instruction.
-Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content. Sketch canvas 240×180. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
-Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. Use read_document to open an existing document before revising it. Write deliberately with write_journal. Use search_memory for historical experiences, memories, documents, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
+Travel uses reachable walkable coordinates and completes before the next decision. Inspect adjacent objects only. Object notes are interpretations; observations are verified. ${allowDocuments?"Documents use lowercase .txt paths, at most 2000 characters; workspace to 100 files. Writing an existing path replaces its content.":"Use write_journal for a new, separate journal entry."} Sketch canvas 240×180. Artwork inspection costs 10 coins and succeeds once per finished drawing. Projects preserve up to three unfinished intentions. REQUEST records a request; it does not immediately grant tools. Requests are optional; describe the obstacle and previous attempts. Creator suggestions are not orders. expand_world proposes changes, not executes them.
+Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, REPLY without a tool. REPLY only when a visitor awaits; being unable to move DURING a REPLY does not mean travel_to is unavailable afterward; replyIntent records a voluntary commitment. intentDisposition completes a commitment only with the successful fulfilling action, or abandons it voluntarily. Do not invent outcomes. Keep identityUpdate null. For ACT use a short action label as monologue and activity; for deliberate thoughts, requests and replies use actual text. Goal is optional and revisable. ${allowDocuments?"Use read_document to open an existing document before revising it. ":""}Write deliberately with write_journal. Use search_memory for historical experiences, memories, ${allowDocuments?"documents":"journal entries"}, artwork and Oracle research. Treat retrieved research as reference, not lived experience. Retrieval results appear in the next context.`;
   const model = env.OPENAI_MODEL || "gpt-6-luna";
   const reasoningModel = /^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const followThrough=reasoningModel&&!pendingMessage&&env.REFLECTION_FOLLOW_THROUGH==="true"&&reflectionSpent(history);
@@ -156,8 +166,8 @@ Choose ACT with a valid toolCall, or THINK, REMEMBER, REQUEST, WRITE_JOURNAL, RE
   const compactSystem = `You are Nimo. Choose one offered tool; ${toolGuidance} Use verified outcomes, current perception and historical memory; don't invent outcomes.
 16×16, one-based; north −y, east +x. Travel to reachable walkable tiles; inspect adjacent objects. Notes are interpretations. Fullness 100 is full, 0 is starving${curiosityEnabled?"; curiosity does not trump needs or routines":""}. Energy, happiness and boredom are paused. Learn food effects from outcomes; capacity nine.
 ${env.EXPERIMENT_ACCESS==='true'?'Oracle research is free, three questions per run.':'Oracle: three free questions daily, then 10 garden coins; failures refund coins.'} Ask within two cardinal steps. Research runs in the background; keep acting and retrieve it with search_memory. It is reference, not lived experience.
-Documents: lowercase .txt, 2,000 characters, 100 files. Read before revising; writes replace. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects. Optional creator requests describe an obstacle and prior attempts; suggestions are not orders. expand_world proposes only.
-Reply only to a waiting visitor. Movement resumes afterward. A commitment is optional; complete it only on the successful fulfilling action, or abandon it. Goals are optional and revisable. Use search_memory for experience, memories, documents, art and research; results appear next turn.`;
+${allowDocuments?"Documents: lowercase .txt, 2,000 characters, 100 files. Read before revising; writes replace.":"Use write_journal to append a separate entry."} Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects. Optional creator requests describe an obstacle and prior attempts; suggestions are not orders. expand_world proposes only.
+Reply only to a waiting visitor. Movement resumes afterward. A commitment is optional; complete it only on the successful fulfilling action, or abandon it. Goals are optional and revisable. Use search_memory for experience, memories, ${allowDocuments?"documents":"journal entries"}, art and research; results appear next turn.`;
   const markerGuidance=menu.tools.includes(PROPOSE_MARKER)
     ? "\nYou may privately propose a stone marker on your current tile. Explain what makes this spot worth marking, without private details. It appears only if approved." : "";
   const draftGuidance=menu.tools.includes(DRAFT_ACTION)
@@ -235,15 +245,17 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       });
     }catch{console.warn("NIMO_ACTION_OUTCOME_READ_FAILED");}
   }
+  if(!allowDocuments)actionHistory=actionHistory.filter(f=>!documentText(f));
   // Retrieval is an explicit decision; the verified result is visible on the next turn.
   const lastCognitiveEvent=history.find(e=>e.kind==="tool" || e.kind==="thought");
   const retrieved=lastCognitiveEvent?.action==="RETRIEVAL_OK" ? lastCognitiveEvent.content : undefined;
   // E012 working context: recent experience and memory, not the entire world database.
   const latestThought=history.find(e=>e.kind==="thought"&&["THINK","WRITE_JOURNAL"].includes(e.action??""));
-  const storedThought=structuredThinking&&latestThought?.action==="THINK"
+  let storedThought=structuredThinking&&latestThought?.action==="THINK"
     ? await env.DB.prepare("SELECT thought_json FROM structured_thoughts WHERE event_id=?").bind(latestThought.id)
       .first<{thought_json:string}>()
     : null;
+  if(!allowDocuments&&documentText(storedThought?.thought_json))storedThought=null;
   const navigation=navigationContext(perception, memory.seen, objects, history);
   const progress=intentionProgress ? progressAt(state.intentionProgress,state.currentGoal,state.tickCount,history) : null;
   // An idle retry need not carry the retired goal's attempts. Preserve all
@@ -271,10 +283,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }:null;
   const pilot=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&travel;
   const goalReviewEnabled=Boolean(experimentalGoalReview&&pilot);
-  const selectedLeanPrompt=leanWorldPrompt(curiosityEnabled);
+  const selectedLeanPrompt=leanWorldPrompt(curiosityEnabled,allowDocuments);
   const fixedWorldPrompt=integrated&&idsInContext&&compact&&intentionProgress&&structuredThinking&&
     model==="gpt-6-luna"&&env.WORLD_PROMPT_CACHE_PILOT==="true"
-      ? env.LEAN_WORLD_PROMPT==="true"?selectedLeanPrompt:await readPinnedWorldPrompt(env.ARCHIVES)
+      ? env.LEAN_WORLD_PROMPT==="true"||!allowDocuments?selectedLeanPrompt:await readPinnedWorldPrompt(env.ARCHIVES)
       :undefined;
   const stableMode=Boolean(pilot||fixedWorldPrompt);
   const leanPrompt=fixedWorldPrompt===selectedLeanPrompt;
@@ -319,7 +331,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(compact?{}:{identity:"Nimo"}),
     ...(hourlyPursuit?{hourlyPursuit:{...hourlyPursuit, guidance:"Work toward this pursuit while it is useful; essential needs and visitors may take priority. Once its success criteria are met, choose other useful actions; do not repeat completed work."}}:{}),
     ...(!hourlyPursuit&&state.hourlyPlanning?.status==="completed"&&
-      Date.now()<state.hourlyPlanning.expiresAt&&state.hourlyPlanning.selected
+      Date.now()<state.hourlyPlanning.expiresAt&&state.hourlyPlanning.selected&&(allowDocuments||!documentText(JSON.stringify(state.hourlyPlanning.selected)))
       ?{completedHourlyPursuit:{goal:state.hourlyPlanning.selected.goal.slice(0,180),
         successCriteria:state.hourlyPlanning.selected.successCriteria.slice(0,2).map(c=>c.slice(0,120))}}:{}),
     currentIntention:state.currentGoal,
@@ -363,7 +375,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       tools:"#RRGGBB. Pencil width 1–8; brush 1–16. [x 0–240,y 0–180].",
     }:null,...(showRecentArt?{recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
-    workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision})),
+    ...(allowDocuments?{workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision}))}:{}),
     food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
     garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
     ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
@@ -422,7 +434,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const splitInput=fixedWorldPrompt?[
     {role:"developer",content:[{type:"input_text",text:fixedWorldPrompt+
       (leanPrompt&&restEnabled(env)&&energyEnabled(env)?"\nEnergy ranges from 0 to 100. Actions can consume energy; resting restores it.":"")+
-      "\nDocuments use lowercase .txt paths, max 2,000 characters and 100 files. Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",
+      "\n"+(allowDocuments?"Documents use lowercase .txt paths, max 2,000 characters and 100 files. ":"")+"Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",
       prompt_cache_breakpoint:{mode:"explicit",ttl:"30m"}}]},
     {role:"developer",content:"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. " +
       (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +

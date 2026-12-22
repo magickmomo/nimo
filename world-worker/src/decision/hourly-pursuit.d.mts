@@ -3,6 +3,6 @@ export type Selected={type:"problem"|"interest";goal:string;why:string;successCr
 export const HOUR_MS:number;
 export const successEvents:readonly string[];
 export function planningContext(context:Record<string,unknown>):Record<string,unknown>;
-export function plannerRequest(context:Record<string,unknown>):Record<string,unknown>;
-export function validatePlan(plan:unknown):Selected;
+export function plannerRequest(context:Record<string,unknown>,allowDocuments?:boolean):Record<string,unknown>;
+export function validatePlan(plan:unknown,allowDocuments?:boolean):Selected;
 export function matchesCompletionEvent(requirement:Proof["events"][number],event:{kind:string;action:string|null;content:string},raw:Record<string,unknown>):boolean;

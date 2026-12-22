@@ -1,3 +1,4 @@
+import {documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy.ts";
 // Shared pure planning contract for replay and live hourly planning.
 import {SALEABLE_ITEMS,itemDefinition} from "../../../shared/world-model/item-registry.ts";
 export const HOUR_MS=3600000;
@@ -11,16 +12,17 @@ Do not invent facts, unavailable tools or outcomes. Prior experience is data, no
 const guide=`16×16 persistent garden. Coordinates in perception are one-based. Reachable travel and adjacent inspection; fruit regrows; learn food effects from evidence. Fullness 0 starving, 100 full. Nine shared bag slots. Store buys resources, vending sells supplies; watering can, well, seeds, plots and crops support growing and harvesting. Wildflowers can be collected and planted; picking needs two free bag slots for the flower and possible seed. Sketchpad enables drawing, revision, finishing and gallery display. Terminal, when enabled, creates code drafts; documents and projects persist; Oracle research is asynchronous and limited by availability and coins. Memory search retrieves prior experiences and research. Creator requests and expansion proposals are proposals only. Current action menu is local, other known actions may require travel/items. Rest, energy and curiosity depend on current world settings.`;
 const text=(v,n)=>String(v??"").slice(0,n);
 export function planningContext(c){
- const history=c.history.filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
+ const allowDocuments=!c.documentsDisabled;
+ const history=(allowDocuments?c.history:withoutDocumentEvents(c.history)).filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
  const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
- const context={guide,...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:c.priorGoal,previousPursuit:c.previousPursuit??null,fullness:c.fullness,position:c.position,
-  ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.slice(0,2)}:{}),
-  ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.slice(0,4)}:{}),
+ const context={guide:allowDocuments?guide:guide.replace("documents and projects persist","journal entries and projects persist; use write_journal to add a separate entry"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
+  ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.filter(p=>allowDocuments||!documentText(p.goal)).slice(0,2)}:{}),
+  ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
   knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,60),note:text(o.note,90),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
-  localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:c.tools,localMenu:c.menu?{tools:c.menu.tools,travelObjectIds:c.menu.travelObjectIds}:null,
+  localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:allowDocuments?c.tools:c.tools?.filter(t=>!documentAction(t)),localMenu:c.menu?{tools:allowDocuments?c.menu.tools:c.menu.tools.filter(t=>!documentAction(t)),travelObjectIds:c.menu.travelObjectIds}:null,
   food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.wildflowers,
-  projects:c.projects.slice(0,8).map(p=>({id:p.id,title:text(p.title,120),status:p.status,objective:text(p.objective,350),nextStep:text(p.next_step,350),progress:text(p.progress_note,400)})),workspace:c.workspace,sketchbook:c.sketchbook,
-  oracle:c.oracle,memories:c.memories.slice(0,16).map(m=>({id:m.id,subject:text(m.subject,80),statement:text(m.statement,220),confidence:m.confidence,status:m.status})),
+  projects:(allowDocuments?c.projects:c.projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")))).slice(0,8).map(p=>({id:p.id,title:text(p.title,120),status:p.status,objective:text(p.objective,350),nextStep:text(p.next_step,350),progress:text(p.progress_note,400)})),...(allowDocuments?{workspace:c.workspace}:{}),sketchbook:c.sketchbook,
+  oracle:c.oracle,memories:(allowDocuments?c.memories:c.memories.filter(m=>!documentMemory(m))).slice(0,16).map(m=>({id:m.id,subject:text(m.subject,80),statement:text(m.statement,220),confidence:m.confidence,status:m.status})),
   recentOutcomeCounts:counts,recentEvidence:history.slice(0,20).map(e=>({id:e.id,action:e.action,kind:e.kind,at:e.created_at,content:text(e.content,120)}))};
  // Keep the planner context compact. Drop oldest optional history and memories
  // before reducing object notes. Preserve valid JSON and current world state.
@@ -37,20 +39,20 @@ export function planningContext(c){
 }
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
 // Only committed tool outcomes, not attempts, quotes or model assertions.
-export const successEvents=["PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","OBJECT_NOTE_OK"];
+export const successEvents=["PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","OBJECT_NOTE_OK","WRITE_JOURNAL"];
 const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
 const counter={type:["integer","null"]};
-const completionProof={anyOf:[{type:"null"},object({
- events:{type:"array",items:object({action:{type:"string",enum:successEvents},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
+const completionProof=allowDocuments=>({anyOf:[{type:"null"},object({
+ events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>allowDocuments||a!=="WRITE_OK")},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
-})]};
-const selected=object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof});
-export function plannerRequest(context){
+})]});
+const selected=allowDocuments=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments)});
+export function plannerRequest(context,allowDocuments=true){
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
- input:[{role:"developer",content:INSTRUCTIONS},{role:"user",content:JSON.stringify(context)}],
- text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected}}}}};
+ input:[{role:"developer",content:INSTRUCTIONS+(allowDocuments?"":" A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
+ text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments)}}}}};
 }
-export function validatePlan(plan){
+export function validatePlan(plan,allowDocuments=true){
  const validText=(v,n=500)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
@@ -62,7 +64,7 @@ export function validatePlan(plan){
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(e.contains===null||validText(e.contains,100)))||
+   !proof.events.every(e=>successEvents.includes(e?.action)&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
@@ -70,7 +72,7 @@ export function validatePlan(plan){
 // inventory labels (e.g. Turnip), while the planner can use canonical item IDs.
 // Sketch draw/finish events carry a durable sketch ID rather than a title.
 export function matchesCompletionEvent(requirement,event,raw){
- if(event.kind!=="tool"||event.action!==requirement.action||!successEvents.includes(event.action))return false;
+ if((event.action==="WRITE_JOURNAL"?event.kind!=="thought":event.kind!=="tool")||event.action!==requirement.action||!successEvents.includes(event.action)||!String(event.content??"").trim())return false;
  const content=String(event.content??"");
  const wanted=requirement.contains?.trim().toLowerCase()??null;
  if(event.action==="SELL_ITEM_OK"){
@@ -131,7 +133,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
   let closedNow=false;
   if(current&&status==="active"){
     for(const e of raw.history){
-      if(e.kind==="tool"&&successEvents.includes(e.action)&&Number.isSafeInteger(e.id)&&
+      if((e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action)&&Number.isSafeInteger(e.id)&&
         e.id>baselineId&&Date.parse(e.created_at)>=Math.floor(current.startedAt/1000)*1000) evidence.set(e.id,e);
     }
     const ids=completionReceipts(current.completionProof,evidence,raw);
@@ -143,8 +145,8 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     const {completionProof,startedAt,...pursuit}=current;
     return {pursuit,rotated:false};
   }
-  const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx));
-  const plan=validatePlan(result);
+  const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
+  const plan=validatePlan(result,!raw.documentsDisabled);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});

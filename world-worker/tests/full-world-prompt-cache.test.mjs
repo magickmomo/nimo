@@ -465,3 +465,52 @@ test("flower picking is a known capability but only offered with enough room and
   assert.deepEqual(stableTools(requests[0]),stableTools(requests[2]));
   console.log("Flower blocker request bytes (blocked/available/blocked)",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
+
+test("journal-only mode removes document capabilities, workspace and note memories from cached and ordinary prompts",async t=>{
+ const {env,sqlite}=setup(t,{DOCUMENT_ACTIONS_ENABLED:"false",LEAN_WORLD_PROMPT:"true",REST_ACTION_ENABLED:"false"});
+ sqlite.exec(`INSERT INTO documents(path,content,revision) VALUES('legacy-note.txt','Legacy note sentinel',7);
+ INSERT INTO events(kind,action,content) VALUES('thought','ACT','Revise legacy-note.txt'),('tool','WRITE_OK','WRITE OK: legacy-note.txt revision 7'),('tool','RETRIEVAL_OK','{"path":"legacy-note.txt","content":"Legacy note sentinel","revision":7}');
+ INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence) VALUES('writing:legacy','Revise the legacy-note.txt document','experience','established',0.9);
+ UPDATE world SET state=json_set(state,'$.currentGoal','Revise legacy-note.txt');`);
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,req)=>{
+   const p=JSON.parse(req.body);requests.push(p);
+   const serialized=JSON.stringify(p);
+   assert.doesNotMatch(serialized,/write_document|read_document|legacy-note\.txt|Legacy note sentinel|WRITE_OK|writing:legacy/i);
+   assert.match(serialized,/write_journal/);
+   return reply({...remember,now:{action:"write_journal",text:"Garden entry "+requests.length,intentDisposition:"keep"}});
+ });
+ assert.equal((await tick(env,true)).status,"ok");
+ assert.ok(Array.isArray(requests[0].input));
+ env.WORLD_PROMPT_CACHE_PILOT="false";
+ assert.equal((await tick(env,true)).status,"ok");
+ const entries=sqlite.prepare("SELECT id,content FROM events WHERE action='WRITE_JOURNAL' ORDER BY id").all();
+ assert.deepEqual(entries.map(x=>x.content),["Garden entry 1","Garden entry 2"]);
+ assert.notEqual(entries[0].id,entries[1].id);
+ assert.deepEqual({...sqlite.prepare("SELECT path,content,revision FROM documents").get()},{path:"legacy-note.txt",content:"Legacy note sentinel",revision:7});
+ const world=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+ assert.equal(world.tools.includes("write_document"),false);
+});
+test("a stale provider document choice cannot modify the saved note",async t=>{
+ const {env,sqlite}=setup(t,{DOCUMENT_ACTIONS_ENABLED:"false",LEAN_WORLD_PROMPT:"true"});
+ sqlite.exec("INSERT INTO documents(path,content,revision) VALUES('legacy-note.txt','original',7)");
+ t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"write_document",path:"legacy-note.txt",content:"changed"},goal:null,intentDisposition:"keep"}}));
+ const result=await tick(env,true);assert.ok(["model_error","ok"].includes(result.status));
+ assert.equal(sqlite.prepare("SELECT content FROM documents WHERE path='legacy-note.txt'").get().content,"original");
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_OK'").get().n,0);
+});
+
+test("same archived-note state yields a smaller cached actor request with documents disabled",async t=>{
+ const requests=[];
+ for(const enabled of ["true","false"]){
+   const {env,sqlite}=setup(t,{DOCUMENT_ACTIONS_ENABLED:enabled,LEAN_WORLD_PROMPT:"true"});
+   for(let i=0;i<12;i++)sqlite.prepare("INSERT INTO documents(path,content,revision) VALUES(?,?,?)").run("quiet-note-"+i+".txt","Old saved note "+i,20+i);
+   sqlite.exec("INSERT INTO events(kind,action,content) VALUES('tool','WRITE_OK','WRITE OK: quiet-note-1.txt revision 21')");
+   t.mock.method(globalThis,"fetch",async(_url,req)=>{requests.push(JSON.parse(req.body));return reply(remember);});
+   assert.equal((await tick(env,true)).status,"ok");
+   t.mock.restoreAll();
+ }
+ const original=Buffer.byteLength(JSON.stringify(requests[0])),candidate=Buffer.byteLength(JSON.stringify(requests[1]));
+ assert.ok(candidate<original);
+ console.log("Matched cached actor request bytes with / without legacy documents",original,candidate);
+});

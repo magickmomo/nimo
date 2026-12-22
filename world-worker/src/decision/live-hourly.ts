@@ -1,3 +1,4 @@
+import {documentsEnabled,documentText} from "../workspace/document-policy";
 import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
@@ -50,7 +51,7 @@ async function closure(env:Env,record:HourlyState,now:Date){
 function advanceReceipt(state:HourlyState,raw:Raw){
  const requirements=state.selected?.completionProof?.events??[];
  const ids=[...state.receipts];
- const ordered=raw.history.filter(e=>e.kind==="tool"&&successEvents.includes(e.action??"")&&
+ const ordered=raw.history.filter(e=>(e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action??"")&&
    Number.isSafeInteger(e.id)&&e.id>state.baselineId&&Date.parse(e.created_at)>=Math.floor(state.startedAt/1000)*1000&&Date.parse(e.created_at)<=state.expiresAt)
    .sort((a,b)=>a.id-b.id);
  for(const e of ordered){
@@ -75,9 +76,11 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  }
  const ms=now.getTime();
  let prior=world.hourlyPlanning,rotated=false,completed=false;
+ const allowDocuments=documentsEnabled(env);
  if(prior?.status==="active"){
    const {ids,complete}=advanceReceipt(prior,raw);
-   const status=complete?"completed":ms>=prior.expiresAt?"expired":"active";
+   const unavailable=!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
+   const status=complete?"completed":ms>=prior.expiresAt||unavailable?"expired":"active";
    if(status!=="active"||ids.length!==prior.receipts.length){
      prior={...prior,receipts:ids,status};
      rotated=status!=="active";completed=status==="completed";
@@ -87,7 +90,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  }
  if(prior&&ms<prior.expiresAt)return {...active(prior),rotated,completed};
  if(env.API_BUDGET_ENABLED!=="true"||!env.ARCHIVES)return {rotated,completed};
- const previous=prior?.selected?{...prior.selected,startedAt:prior.startedAt,expiresAt:prior.expiresAt,status:prior.status}:null;
+ const previous=prior?.selected&&(allowDocuments||!documentText(JSON.stringify(prior.selected))&&!prior.selected.completionProof?.events.some(e=>e.action==="WRITE_OK"))?{...prior.selected,startedAt:prior.startedAt,expiresAt:prior.expiresAt,status:prior.status}:null;
  const recentPursuits:PursuitMemory[]=[...(prior?.selected?[{startedAt:prior.startedAt,status:prior.status,goal:prior.selected.goal,type:prior.selected.type}]:[]),...(prior?.recentPursuits??[])].slice(0,3);
  const record:HourlyState={recentPursuits,startedAt:ms,expiresAt:ms+HOUR_MS,status:"attempted",
    baselineId:Math.max(0,...raw.history.map(e=>e.id).filter(Number.isSafeInteger)),receipts:[]};
@@ -110,10 +113,10 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
      }catch{console.warn("NIMO_HOURLY_OUTCOME_READ_FAILED");}
    }
    request=plannerRequest(planningContext({...raw,previousPursuit:previous,
-     recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2),observedActionHistory,
+     recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true",
-       createdTools:env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER}}));
+       createdTools:env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER}}),allowDocuments);
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"attempted",request}));
    const res=await budgetFetch(env,"cognition","https://api.openai.com/v1/responses",{
      method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
@@ -124,7 +127,8 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=validatePlan(JSON.parse(texts.join("")));
+   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments);
+   if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};
    return {rotated:true,attempted:true};
