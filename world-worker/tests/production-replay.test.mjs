@@ -198,12 +198,12 @@ test("fulfilled hourly pursuit disappears from the real actor before the hour en
  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
  let plans=0;
  const report=await replay({testConfig:current,sql,capturedAt,decisions:4,arm:"hourly-pursuit",hourlyCadence:true,
-   planRespond:()=>{plans++;return {candidates:[{type:"interest",pursuit:"Write a note",evidence:"Workspace exists"}],selected:{
-     type:"interest",goal:"Write a note",why:"Record a useful observation",successCriteria:["Document saved"],firstStep:"Write document",
-     completionProof:{events:[{action:"WRITE_OK",contains:null}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}};},
+   planRespond:()=>{plans++;return {candidates:[{type:"interest",pursuit:"Write a journal entry",evidence:"Garden exists"}],selected:{
+     type:"interest",goal:"Write a journal entry",why:"Record a useful observation",successCriteria:["Journal entry added"],firstStep:"Write journal entry",
+     completionProof:{events:[{action:"WRITE_JOURNAL",contains:null}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}};},
    respond:(payload,n)=>{
      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
-     if(n===1){assert.equal(ctx.hourlyPursuit.goal,"Write a note");return {now:{choice:{action:"write_document",path:"hourly-test.txt",content:"An observation."},goal:"Write a note",intentDisposition:"keep"},next:[],doneWhen:null};}
+     if(n===1){assert.equal(ctx.hourlyPursuit.goal,"Write a journal entry");return {now:{action:"write_journal",text:"An observation.",intentDisposition:"keep"},next:[],doneWhen:null};}
      assert.equal(ctx.hourlyPursuit,undefined);assert.equal(ctx.currentIntention,null);
      if(n===2)return {now:{choice:{action:"travel_to_object",objectId:"invalid-retirement-check"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
      return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};

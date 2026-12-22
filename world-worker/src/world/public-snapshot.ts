@@ -1,3 +1,4 @@
+import {documentAction} from "../workspace/document-policy";
 import {readMarker,visibleMarker} from "./discovery-marker";
 import { AVAILABLE_TOOLS } from "./available-tools";
 import { getWorld } from "./read-world";
@@ -15,9 +16,9 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>) {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>,allowDocuments=true) {
   const world=suppliedWorld??await getWorld(db);
-  world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>allowRest||tool!=="rest")};
+  world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool)))};
   delete world.state.lastSocialInvitationDay;
   delete world.state.lastDecisionRejection;
   delete world.state.hourlyPlanning;

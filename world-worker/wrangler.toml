@@ -72,6 +72,8 @@ BOUNDED_GOALS = "true"
 HOURLY_PURSUIT_ENABLED = "true"
 # Retire autonomous rest and work energy for now; keep legacy code for future experiments.
 REST_ACTION_ENABLED = "false"
+# Keep archived notes owner-readable; Nimo writes new journal entries instead.
+DOCUMENT_ACTIONS_ENABLED = "false"
 CURIOSITY_ENABLED = "false"
 TIMED_REST = "false"
 WORK_ENERGY = "false"
