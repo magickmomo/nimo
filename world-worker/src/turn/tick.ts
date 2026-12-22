@@ -11,7 +11,7 @@ import {listGalleryChoices} from "../gallery-wall";
 import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureDiagnostic,failureReason} from "../decision/decision-failure";
 import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
-import {actionDecision,beginActionSequence,canContinueSequence,type ActionSequence} from "../decision/action-sequence";
+import {actionDecision,beginActionSequence,canContinueSequence,alreadyWateredQueueTarget,type ActionSequence} from "../decision/action-sequence";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, selectRelevantMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
@@ -213,16 +213,20 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const seenObjectIds = objects.filter(item=>memory.seen.some(tile=>tile.x===item.x&&tile.y===item.y)).map(item=>item.id);
   const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
-  const hasCan=garden.inventory.some(i=>i.kind==="watering_can");
-  const waterPlotIds=garden.plots.filter(p=>p.stage==="dry"&&adjacent(position,p)).map(p=>p.id);
+  const can=garden.inventory.find(i=>i.kind==="watering_can");
+  const waterUnits=can?.water_units??0;
+  const besideWell=nearObject(position,"well_001");
+  const localPlots=garden.plots.filter(p=>adjacent(position,p));
+  const dryPlots=localPlots.filter(p=>p.stage==="dry");
+  const waterPlotIds=waterUnits>0?dryPlots.map(p=>p.id):[];
   const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
   const saleCounts=new Map<string,number>();
   let saleQuote:WorldState["saleQuote"];
-  if(nearObject(position,"well_001")){
-    if(!hasCan)gardenTools.push("take_can");
-    if(hasCan&&garden.inventory.some(i=>i.kind==="watering_can"&&i.water_units<3))gardenTools.push("fill_can");
+  if(besideWell){
+    if(!can)gardenTools.push("take_can");
+    if(can&&waterUnits<3)gardenTools.push("fill_can");
   }
   const plantPlotIds=garden.plots.filter(p=>p.stage==="empty"&&adjacent(position,p)).map(p=>p.id);
   const harvestPlotIds=garden.plots.filter(p=>p.ready&&adjacent(position,p)).map(p=>p.id);
@@ -279,6 +283,19 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
+  if(!pendingMessage){
+    const dryTargets=dryPlots.map(p=>p.id).join(", ");
+    const routeToWell=besideWell?"":baseMenu.travelObjectIds?.includes("well_001")
+      ?"Travel to well_001, then ":"Reach the well, then ";
+    if(dryPlots.length&&waterUnits<=0){
+      baseMenu.wateringHint=dryTargets+": "+(can
+        ?"can empty. "+(besideWell?"Use fill_can.":routeToWell+"use fill_can.")
+        :"no can. "+(besideWell?"Use take_can, then fill_can.":routeToWell+"take and fill the can."));
+    }else if(!dryPlots.length){
+      const growing=localPlots.filter(p=>p.stage==="growing");
+      if(growing.length)baseMenu.wateringHint=growing.map(p=>p.id).join(", ")+": already watered; harvest when ready.";
+    }
+  }
   if(flowerPickBagBlocked&&!pendingMessage)baseMenu.flowerPickBagBlocked=true;
   if(!allowRest)baseMenu.restDisabled=true;
   if(timedRest&&!pendingMessage&&!baseMenu.restAtNook){
@@ -368,6 +385,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     state.currentGoal=null;state.boundedGoal=null;delete state.intentionProgress;delete state.pendingActionResolution;
   }
   const queued=state.actionSequence;
+  const wateredQueueTarget=queued?alreadyWateredQueueTarget(queued,garden.plots):undefined;
   // Claim a saved step at most once. A crash drops the plan rather than replaying
   // an action whose side effects may already have committed.
   if(queued){
@@ -376,7 +394,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+  if(queued&&!wateredQueueTarget&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
     (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
@@ -389,6 +407,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       const content=hourlySelection?.rotated?(hourlySelection.completed?"Plan stopped: hourly pursuit completed.":"Plan stopped: hourly pursuit renewed."):queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
         :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
+        :wateredQueueTarget?"Plan stopped: "+wateredQueueTarget+" is already watered."
         :"Plan stopped: "+(queued.remaining[0]?.name??"next step")+" is no longer available.";
       const id=await log(env.DB,"tool",content,"PLAN_STOPPED");
       history.unshift({id,kind:"tool",created_at:now.toISOString(),content,action:"PLAN_STOPPED"});

@@ -27,6 +27,7 @@ export type ActionMenu = {
   vendingItemIds: string[];
   gardenPlotIds: string[];
   waterPlotIds?: readonly string[];
+  wateringHint?:string;
   plantPlotIds?: readonly string[];
   harvestPlotIds?: readonly string[];
   gardenSeedIds?: readonly string[];

@@ -126,24 +126,45 @@ test("flower prerequisite is visible before any failure and reopens at two free 
  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);
 });
 
-test("only adjacent dry plots are offered; watering distinguishes a missing and empty can",async t=>{
+test("a dry plot exposes the watering prerequisite instead of offering a no-op",async t=>{
  const f=fixture(t,"water_plot",{plotId:"plot_001"},`
   UPDATE world_position SET x=10,y=9;
   UPDATE garden_plots SET planted_at=1 WHERE id='plot_001';`);
  const watered=()=>f.sqlite.prepare("SELECT watered_at FROM garden_plots WHERE id='plot_001'").get().watered_at;
- assert.match((await f.run()).toolOutcome,/You need a watering can/);
- assert.deepEqual(f.tool(0).parameters.properties.plotId.enum,["plot_001"]);
+ const ctx=i=>JSON.parse(f.requests[i].input.split("\n\n")[1]);
+ await f.run();
+ assert.equal(f.tool(0),undefined);
+ assert.match(ctx(0).watering,/plot_001: no can.*well.*take and fill/i);
  assert.equal(watered(),null);
  f.sqlite.exec("INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',0)");
- assert.match((await f.run()).toolOutcome,/Your watering can is empty/);
+ await f.run();
+ assert.equal(f.tool(1),undefined);
+ assert.match(ctx(1).watering,/plot_001: can empty.*well.*fill_can/i);
  assert.equal(watered(),null);
- assert.ok(f.saw(1,"You need a watering can"));
+ assert.equal(count(f.sqlite,"garden_transactions"),0);
  f.sqlite.exec("UPDATE garden_inventory SET water_units=1 WHERE kind='watering_can'");
  assert.match((await f.run()).toolOutcome,/WATER_PLOT OK/);
+ assert.deepEqual(f.tool(2).parameters.properties.plotId.enum,["plot_001"]);
+ assert.equal(ctx(2).watering,undefined);
  assert.ok(watered()>0);
- assert.ok(f.saw(2,"Your watering can is empty"));
  await f.run();
  assert.equal(f.tool(3),undefined);
+ assert.equal(ctx(3).watering,"plot_001: already watered; harvest when ready.");
+ assert.equal(count(f.sqlite,"garden_transactions"),1);
+});
+
+test("watering still handles the can becoming empty between selection and execution",async t=>{
+ const f=fixture(t,"water_plot",{plotId:"plot_001"},`
+  UPDATE world_position SET x=10,y=9;
+  INSERT INTO garden_inventory(kind,water_units) VALUES('watering_can',1);
+  UPDATE garden_plots SET planted_at=1 WHERE id='plot_001';`,sqlite=>{
+    sqlite.exec("UPDATE garden_inventory SET water_units=0 WHERE kind='watering_can'");
+  });
+ assert.match((await f.run()).toolOutcome,/Your watering can is empty/);
+ assert.equal(count(f.sqlite,"garden_transactions"),0);
+ await f.run();
+ assert.equal(f.tool(1),undefined);
+ assert.ok(f.saw(1,"Your watering can is empty"));
 });
 
 test("taking the can explains a full bag at the well and cannot duplicate the can",async t=>{

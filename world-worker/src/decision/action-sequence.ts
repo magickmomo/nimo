@@ -128,6 +128,17 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
     default:return false;
   }
 }
+/** Don't start a dependency trip for a completed watering objective. Explicit
+ * standalone refills, mixed-purpose queues and harvesting remain available. */
+export function alreadyWateredQueueTarget(queue:ActionSequence,plots:readonly {id:string;stage:string}[]){
+  const last=queue.remaining.at(-1);
+  if(last?.name!=="water_plot")return undefined;
+  const {plotId}=last;
+  if(!queue.remaining.slice(0,-1).every(step=>step.name==="fill_can"||step.name==="take_can"||
+    (step.name==="travel_to_object"&&(step.objectId==="well_001"||step.objectId===plotId))))return undefined;
+  return plots.some(p=>p.id===plotId&&(p.stage==="growing"||p.stage==="ready"))?plotId:undefined;
+}
+
 export function canContinueSequence(queue:ActionSequence,menu:ActionMenu,now:number,critical:boolean){
   return now<=queue.expiresAt&&(!critical||queue.criticalAtStart)&&
     queue.remaining.length>0&&queue.remaining.length<STRICT_MAX&&
