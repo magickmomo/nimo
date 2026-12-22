@@ -1,4 +1,4 @@
-import {documentText,documentMemory} from "../workspace/document-policy";
+import {documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
 import { eligibleEvent, type VerifiedEvent } from "./validate-memory-proposals";
 
 export async function searchHistoricalMemory(db: D1Database, query: string, allowDocuments=true) {
@@ -16,7 +16,7 @@ export async function searchHistoricalMemory(db: D1Database, query: string, allo
     const match = terms.map(()=>`instr(lower(${body}),?)>0`).join(" OR ");
     const {results} = await db.prepare(`${sql} WHERE (${where}) AND (${match}) ORDER BY id DESC LIMIT 12`)
       .bind(...terms).all<{id:number|string}>();
-    return results.filter(row=>(source!=="episodic" || eligibleEvent(row as VerifiedEvent))&&(allowDocuments||!documentText(JSON.stringify(row))&&!documentMemory(row as {subject?:string;statement?:string}))).map(row=>{
+    return results.filter(row=>(source!=="episodic" || eligibleEvent(row as VerifiedEvent))&&(allowDocuments||source==="journal"||(source==="episodic"?withoutDocumentEvents([row as VerifiedEvent]).length>0:!documentText(JSON.stringify(row))&&!documentMemory(row as {subject?:string;statement?:string})))).map(row=>{
       const text = JSON.stringify(row);
       return {source,id:row.id,text:text.slice(0,650),score:terms.filter(t=>text.toLowerCase().includes(t)).length};
     });

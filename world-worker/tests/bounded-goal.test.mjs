@@ -381,3 +381,55 @@ test("real tick: Terminal dry-run offers save then test, and logs intent without
   assert.equal(sqlite.prepare("SELECT count(*) n FROM created_tool_daily").get().n,0);
   assert.equal(sqlite.prepare("SELECT tested+registered approvals FROM created_tools").get().approvals,0);
 });
+
+test("journal receipt can verify only an explicit journal milestone, not claimed external work",()=>{
+ const goal="Write a garden journal entry";
+ const receipt={id:27,event:"WRITE_JOURNAL",journalText:"I noticed an amber tree. I claim I finished a sketch.",position:{x:2,y:2}};
+ const run=(outcome,target,event=receipt)=>applyBoundedGoal({before:null,proposed:goal,abandon:false,
+  contract:{outcomes:[outcome],targets:[target],stopAfter:3,at:null},tick:1,receipt:event});
+ assert.deepEqual(run("journal_entry",null).resolution.evidence,[27]);
+ assert.equal(run("journal_entry","AMBER TREE").resolution.status,"completed");
+ assert.equal(run("journal_entry","carrot").resolution,undefined);
+ assert.equal(run("journal_entry",null,{...receipt,journalText:""}).resolution,undefined);
+ assert.equal(run("journal_entry",null,{...receipt,event:"THINK"}).resolution,undefined);
+ assert.equal(run("finish_sketch",null).resolution,undefined);
+ assert.equal(parseContract({outcomes:["journal_entry"],targets:[null],stopAfter:3,at:{x:4,y:4}}).at,null);
+});
+
+test("real tick: save a new journal entry outside Terminal and close the bounded goal exactly once",async t=>{
+ const {env,sqlite,state,mock,run}=fixture(t);
+ env.DOCUMENT_ACTIONS_ENABLED="false";
+ sqlite.exec("UPDATE world_position SET x=2,y=3");
+ const goal="Write a journal entry about the garden light";
+ let n=0;
+ mock(p=>{
+  assert.match(JSON.stringify(p.tools),/journal_entry/);
+  assert.match(p.input,/saved entry proves|saved entry proves only/i);
+  if(++n===1)return set(goal,{outcomes:["journal_entry"],targets:["garden light"],stopAfter:4,at:null});
+  if(n===2)return {now:{action:"remember",text:"I thought about the garden light.",intentDisposition:"keep"},next:[],doneWhen:null};
+  return {now:{action:"write_journal",text:"The garden light is bright.",intentDisposition:"keep"},next:[],doneWhen:null};
+ });
+ await run();assert.equal(state().currentGoal,goal);
+ await run();assert.equal(state().currentGoal,goal);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_JOURNAL'").get().n,0);
+ await run();assert.equal(state().currentGoal,null);
+ const entries=sqlite.prepare("SELECT id,kind,content FROM events WHERE action='WRITE_JOURNAL'").all();
+ assert.equal(entries.length,1);assert.equal(entries[0].kind,"thought");
+ assert.equal(entries[0].content,"The garden light is bright.");
+ assert.deepEqual(state().lastBoundedGoal.evidence,[entries[0].id]);
+ assert.equal(state().lastBoundedGoal.status,"completed");
+ assert.equal(state().intentionProgress.lastTransition.operation,"complete");
+});
+
+test("real tick: a journal claim about completing a sketch does not close a sketch goal",async t=>{
+ const {env,sqlite,state,mock,run}=fixture(t);
+ env.DOCUMENT_ACTIONS_ENABLED="false";
+ const goal="Finish a sketch";
+ let n=0;
+ mock(()=>++n===1?set(goal,{outcomes:["finish_sketch"],targets:[null],stopAfter:4,at:null}):
+   {now:{action:"write_journal",text:"I finished a sketch.",intentDisposition:"keep"},next:[],doneWhen:null});
+ await run();await run();
+ assert.equal(state().currentGoal,goal);assert.deepEqual(state().boundedGoal.evidence,[]);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_JOURNAL'").get().n,1);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='SKETCH_FINISHED'").get().n,0);
+});

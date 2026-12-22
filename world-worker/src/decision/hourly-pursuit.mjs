@@ -15,7 +15,7 @@ export function planningContext(c){
  const allowDocuments=!c.documentsDisabled;
  const history=(allowDocuments?c.history:withoutDocumentEvents(c.history)).filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
  const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
- const context={guide:allowDocuments?guide:guide.replace("documents and projects persist","journal entries and projects persist; use write_journal to add a separate entry"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
+ const context={guide:allowDocuments?guide:guide.replace("documents and projects persist","projects persist; write_journal adds a separate journal entry wherever offered"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
   ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.filter(p=>allowDocuments||!documentText(p.goal)).slice(0,2)}:{}),
   ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
   knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,60),note:text(o.note,90),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
@@ -49,7 +49,7 @@ const completionProof=allowDocuments=>({anyOf:[{type:"null"},object({
 const selected=allowDocuments=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments)});
 export function plannerRequest(context,allowDocuments=true){
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
- input:[{role:"developer",content:INSTRUCTIONS+(allowDocuments?"":" A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
+ input:[{role:"developer",content:INSTRUCTIONS+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
  text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments)}}}}};
 }
 export function validatePlan(plan,allowDocuments=true){

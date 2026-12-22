@@ -672,6 +672,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
     called&&"sketchId" in called?[String(called.sketchId)]:
     called?.name===TERMINAL_ACTION?[called.slug]:[];
+  // A journal entry is its own committed writing receipt, not a verified
+  // external outcome. Write once before evaluating goal evidence (like tools).
+  const journalEventId=!pendingMessage&&d.action==="WRITE_JOURNAL"
+    ?await log(env.DB,"thought",d.monologue,"WRITE_JOURNAL"):null;
   let boundedUpdate=d.intentionUpdate;
   let boundedResolved=false;
   // Queued steps share the persisted contract, not the original model reply.
@@ -686,7 +690,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     const resolved=applyBoundedGoal({before:state.currentGoal,proposed:next.currentGoal,
       abandon:abandoningGoal,prior:state.boundedGoal,contract:urgentNeed?undefined:d.goalContract,
       pauseStallClock:Boolean(urgentNeed),tick:next.tickCount,
-      receipt:!toolFailed&&toolEventId!==null&&committedEvent&&
+      receipt:journalEventId!==null?{id:journalEventId,event:"WRITE_JOURNAL",position:displayPoint(position),journalText:d.monologue}:
+         !toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
         ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,sketch:sketchReceipt}:undefined});
     next.currentGoal=resolved.goal;
@@ -723,6 +728,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       : (d.toolCall?.name==="travel_to"&&!effect)||d.toolCall?.name==="ask_oracle"||newSaleQuote||newActionResolution?"pending"
       : outcomeEventId!==null?"observed":"unverified";
     next.intentionProgress=recordProgress(prior,state.currentGoal,next.currentGoal,next.tickCount,
+      journalEventId!==null?{action:"write_journal",status:"observed",eventId:journalEventId,outcome:"A separate journal entry was saved."}:
       d.toolCall?{action:d.toolCall.name,status:outcomeStatus,eventId:toolEventId,outcome:toolOutcome?.slice(0,160)??null,...(effect?{effect}:{})}:null,
       boundedUpdate);
     console.log("NIMO_INTENTION_PROGRESS",JSON.stringify({decisionKey,before:state.currentGoal,after:next.currentGoal,
@@ -787,7 +793,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     ]);
     const event=await env.DB.prepare("SELECT event_id AS id FROM structured_thoughts WHERE trace_id=?").bind(modelTrace).first<{id:number}>();
     console.log("NIMO_STRUCTURED_THOUGHT",JSON.stringify({decisionKey,eventId:event?.id,...d.structuredThought}));
-  } else if (d.action!=="ACT") {
+  } else if (d.action!=="ACT"&&journalEventId===null) {
     const eventId=await log(env.DB, d.action==="REQUEST"?"request":"thought", d.monologue,
       d.intentionUpdate ? INTENTION_RATIONALE : d.action);
     if(d.action==="REQUEST"){

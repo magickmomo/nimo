@@ -183,13 +183,16 @@ test("hourly journal goal completes on a new journal entry; document goals and c
  const f=fixture(t),requests=[];
  f.env.DOCUMENT_ACTIONS_ENABLED="false";
  f.sqlite.exec(`INSERT INTO documents(path,content,revision) VALUES('old-quiet.txt','Archived sentinel',3);
- INSERT INTO events(kind,action,content) VALUES('tool','WRITE_OK','WRITE OK: old-quiet.txt revision 3');
+ INSERT INTO events(kind,action,content) VALUES('tool','WRITE_OK','WRITE OK: old-quiet.txt revision 3'),('thought','WRITE_JOURNAL','I added robots.txt to the Crop Timer website');
  INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence) VALUES('writing:old','Revise old-quiet.txt','experience','established',0.9);`);
  const selected={...answer.selected,goal:"Add a journal entry about garden light",why:"Capture a new observation",successCriteria:["One journal entry"],firstStep:"Write a new journal entry",completionProof:{events:[{action:"WRITE_JOURNAL",contains:"light"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
    const p=JSON.parse(init.body);requests.push(p);
    assert.doesNotMatch(JSON.stringify(p),/write_document|read_document|old-quiet\.txt|Archived sentinel|WRITE_OK|writing:old/i);
-   if(isPlan(p))return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({candidates:[{type:"interest",pursuit:"Journal",evidence:"Garden light"}],selected})}]}],usage:{input_tokens:6000,output_tokens:1200}});
+   if(isPlan(p)){
+     assert.match(JSON.stringify(p),/I added robots\.txt to the Crop Timer website/);
+     return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({candidates:[{type:"interest",pursuit:"Journal",evidence:"Garden light"}],selected})}]}],usage:{input_tokens:6000,output_tokens:1200}});
+   }
    if(requests.length===2)return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"write_journal",text:"The garden light is bright.",intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
    return actorReply();
  });
@@ -199,6 +202,6 @@ test("hourly journal goal completes on a new journal entry; document goals and c
  f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WRITE_JOURNAL'").run(new Date().toISOString());
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  assert.equal(f.state().hourlyPlanning.status,"completed");
- assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_JOURNAL'").get().n,1);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_JOURNAL'").get().n,2);
  assert.equal(f.sqlite.prepare("SELECT revision FROM documents WHERE path='old-quiet.txt'").get().revision,3);
 });

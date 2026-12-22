@@ -478,14 +478,15 @@ test("journal-only mode removes document capabilities, workspace and note memori
    const serialized=JSON.stringify(p);
    assert.doesNotMatch(serialized,/write_document|read_document|legacy-note\.txt|Legacy note sentinel|WRITE_OK|writing:legacy/i);
    assert.match(serialized,/write_journal/);
-   return reply({...remember,now:{action:"write_journal",text:"Garden entry "+requests.length,intentDisposition:"keep"}});
+   if(requests.length===2)assert.match(serialized,/I added robots\.txt to the Crop Timer website/);
+   return reply({...remember,now:{action:"write_journal",text:requests.length===1?"I added robots.txt to the Crop Timer website":"Garden entry 2",intentDisposition:"keep"}});
  });
  assert.equal((await tick(env,true)).status,"ok");
  assert.ok(Array.isArray(requests[0].input));
  env.WORLD_PROMPT_CACHE_PILOT="false";
  assert.equal((await tick(env,true)).status,"ok");
  const entries=sqlite.prepare("SELECT id,content FROM events WHERE action='WRITE_JOURNAL' ORDER BY id").all();
- assert.deepEqual(entries.map(x=>x.content),["Garden entry 1","Garden entry 2"]);
+ assert.deepEqual(entries.map(x=>x.content),["I added robots.txt to the Crop Timer website","Garden entry 2"]);
  assert.notEqual(entries[0].id,entries[1].id);
  assert.deepEqual({...sqlite.prepare("SELECT path,content,revision FROM documents").get()},{path:"legacy-note.txt",content:"Legacy note sentinel",revision:7});
  const world=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
@@ -513,4 +514,28 @@ test("same archived-note state yields a smaller cached actor request with docume
  const original=Buffer.byteLength(JSON.stringify(requests[0])),candidate=Buffer.byteLength(JSON.stringify(requests[1]));
  assert.ok(candidate<original);
  console.log("Matched cached actor request bytes with / without legacy documents",original,candidate);
+});
+
+test("disabled documents cannot restore the old pinned document-writing section",async t=>{
+ const {env}=setup(t,{DOCUMENT_ACTIONS_ENABLED:"false",LEAN_WORLD_PROMPT:"false"});
+ let calls=0;
+ env.ARCHIVES={get:async()=>assert.fail("Legacy pinned document instructions must not be loaded"),put:async()=>{}};
+ t.mock.method(globalThis,"fetch",async(_url,req)=>{
+  const p=JSON.parse(req.body);
+  const instructions=Array.isArray(p.input)?p.input.filter(m=>m.role==="developer").map(m=>typeof m.content==="string"?m.content:m.content[0].text).join("\n"):p.messages?.[0]?.content??p.input.split("\n\n")[0];
+  assert.doesNotMatch(instructions,/write_document|read_document|\.txt|text documents|document write|write or revise a short virtual text document|writes replace|writing replaces|workspace to 100 files/i);
+  assert.match(instructions,/write_journal appends a separate journal entry wherever that action is offered/);
+  assert.doesNotMatch(JSON.stringify(p.tools??p.response_format),/write_document|read_document/);
+  if(++calls===1)assert.ok(Array.isArray(p.input));
+  if(p.messages)return Response.json({choices:[{message:{content:JSON.stringify({action:"WRITE_JOURNAL",monologue:"A separate journal entry.",activity:"writing in journal",goal:null,identityUpdate:null,toolCall:null,replyIntent:null,intentDisposition:"keep"})}}]});
+  return reply(remember);
+ });
+ assert.equal((await tick(env,true)).status,"ok");
+ env.WORLD_PROMPT_CACHE_PILOT="false";
+ assert.equal((await tick(env,true)).status,"ok");
+ env.COMPACT_CONTEXT="false";
+ assert.equal((await tick(env,true)).status,"ok");
+ env.OPENAI_MODEL="gpt-4.1-mini";
+ assert.equal((await tick(env,true)).status,"ok");
+ assert.equal(calls,4);
 });

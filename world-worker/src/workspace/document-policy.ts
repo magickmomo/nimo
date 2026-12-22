@@ -12,7 +12,20 @@ export function withoutDocumentRetrieval(content:string){
     const value=JSON.parse(content);
     if(!value||typeof value!=="object")return undefined;
     if(Array.isArray(value.hits)){
-      const hits=value.hits.filter((h:{source?:string;text?:string})=>h?.source!=="document"&&!documentText(h?.text));
+      const hits=value.hits.filter((h:{source?:string;text?:string})=>{
+        if(h?.source==="document")return false;
+        if(h?.source==="journal")return true;
+        // Existing search hits serialize the source row. Use its action and
+        // content before falling back to the legacy text heuristic.
+        if(h?.source==="episodic"&&typeof h.text==="string"){
+          try{
+            const event=JSON.parse(h.text);
+            if(event.kind==="tool"&&typeof event.action==="string"&&typeof event.content==="string")
+              return event.action!=="RETRIEVAL_OK"&&withoutDocumentEvents([event]).length>0;
+          }catch{}
+        }
+        return !documentText(h?.text);
+      });
       return hits.length?JSON.stringify({...(typeof value.query==="string"&&!documentText(value.query)?{query:value.query}:{}),hits}):undefined;
     }
     // A legacy read_document result has path, revision and content.
@@ -22,11 +35,16 @@ export function withoutDocumentRetrieval(content:string){
 }
 export function withoutDocumentEvents<T extends {action:string|null;kind:string;content:string}>(events:readonly T[]):T[]{
   return events.flatMap(e=>{
-    if(documentAction(e.action)||e.action==="WRITE_OK"||e.action==="WRITE_ERROR")return [];
+    if(documentAction(e.action)||e.action==="WRITE_OK")return [];
+    // WRITE_ERROR is also the historical catch-all for unrelated failures.
+    // Keep e.g. failed inventory actions, but suppress identifiable note errors.
+    if(e.action==="WRITE_ERROR"&&/^(?:WRITE FAILED: )?(?:Document\b|Workspace is full\b|Path must be a simple lowercase)/i.test(e.content))return [];
     if(e.action==="RETRIEVAL_OK"){
       const content=withoutDocumentRetrieval(e.content);
       return content?[{...e,content}]:[];
     }
-    return e.kind==="visitor"||e.kind==="reply"||!documentText(e.content)?[e]:[];
+    // A committed journal entry is not a legacy document, even when its prose
+    // mentions a filename or a previous note. Preserve the source distinction.
+    return e.kind==="visitor"||e.kind==="reply"||e.kind==="thought"&&e.action==="WRITE_JOURNAL"||!documentText(e.content)?[e]:[];
   });
 }
