@@ -56,3 +56,28 @@ test("registered identity mismatch blocks writes",async()=>{
  const api=async(method,path)=>path==="/user"?{login:"hello-nimo"}:{id:99,full_name:"hello-nimo/clock-draft",private:true,default_branch:"main"};
  await assert.rejects(operateProject(g.api,{operation:"write",slug:"clock"},{api,registry}),/wrong_repo/);
 });
+
+test("website catalogue exposes only registered public Pages releases and never writes",async()=>{
+  const {listPublishedWebsites}=await import("./projects.mjs");
+  const records={
+    "clock":{draftId:1,releaseId:2},"private-draft-only":{draftId:3},
+    "unpublished":{draftId:4,releaseId:5},"wrong-repo":{releaseId:6},
+    "now-private":{releaseId:7},"pending":{releaseId:8,releasePending:true},
+    "missing":{releaseId:9},"bad/slug":{releaseId:10}
+  };
+  const registry={list:async()=>({keys:Object.keys(records).map(name=>({name})),list_complete:true}),get:async name=>records[name]};
+  const calls=[];
+  const api=async(method,path,body,missing)=>{
+    calls.push({method,path});assert.equal(method,"GET");
+    if(path==="/user")return {login:"hello-nimo"};
+    assert.equal(missing,true);
+    const slug=path.split("/").at(-1);
+    if(slug==="missing")return null;
+    return {id:slug==="wrong-repo"?99:records[slug].releaseId,full_name:"hello-nimo/"+slug,private:slug==="now-private",default_branch:"main",has_pages:slug!=="unpublished",secret:"not returned"};
+  };
+  assert.deepEqual(await listPublishedWebsites(api,registry),[{slug:"clock",url:"https://hello-nimo.github.io/clock/"}]);
+  assert.equal(calls.length,6);
+  assert.ok(!calls.some(c=>c.path.includes("private-draft-only")||c.path.includes("pending")));
+  await assert.rejects(listPublishedWebsites(async()=>({login:"not-nimo"}),registry),/wrong_repo/);
+  await assert.rejects(listPublishedWebsites(api,{list:async()=>({keys:[],list_complete:false})}),/project_limit/);
+});

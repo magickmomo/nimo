@@ -67,6 +67,28 @@ function page(items,offset=0){
   if(!Number.isSafeInteger(offset)||offset<0||offset>items.length)throw Error("invalid_offset");
   return {items:items.slice(offset,offset+10),nextOffset:offset+10<items.length?offset+10:null};
 }
+// Read-only public catalogue. Never expose draft names, source, Git identifiers
+// or pending records; only show a registered public release with Pages enabled.
+// At most 20 KV reads and 20 GitHub reads (plus identity/list), within the
+// existing project limit. A missing or disabled site is not a release.
+export async function listPublishedWebsites(api,registry){
+  const user=await api("GET","/user");
+  if(user.login!=="hello-nimo")throw Error("wrong_repo");
+  const records=await registry.list();
+  if(records.list_complete!==true||records.keys.length>20)throw Error("project_limit");
+  const sites=[];
+  for(const {name} of records.keys){
+    if(typeof name!=="string"||name.length>34||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)||name==="nimo-workshop"||name.endsWith("-draft"))continue;
+    const record=await registry.get(name,{type:"json"});
+    if(!Number.isSafeInteger(record?.releaseId)||record.releaseId<=0||record.releasePending)continue;
+    const repo="hello-nimo/"+name;
+    const info=await api("GET",root(repo),undefined,true);
+    if(info?.id!==record.releaseId||info.full_name!==repo||info.private!==false||info.default_branch!=="main"||info.has_pages!==true)continue;
+    sites.push({slug:name,url:"https://hello-nimo.github.io/"+name+"/"});
+  }
+  return sites.sort((a,b)=>a.slug.localeCompare(b.slug));
+}
+
 // Registry is private, operator-controlled storage; never adopt preexisting repos.
 export async function operateProject(api,request,managed){
   await verify(api,privateRepo,1489904998,true);

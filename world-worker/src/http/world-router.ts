@@ -12,6 +12,7 @@ import { latestArchiveKeys, selectedDayArchive } from "../daily-archive";
 import { gardenSnapshot } from "../garden";
 import { wildflowerSnapshot } from "../wildflowers";
 import { requestInbox, changeRequestStatus, respondToCreatorRequest } from "../creator-requests";
+import { publishedWebsites } from "../website-projects";
 import { projectList } from "../projects";
 import { sketchbookSnapshot, sketchbookPage, type SketchFilter } from "../sketchbook";
 import { recentTrace } from "../action-trace";
@@ -143,6 +144,13 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         return json({error:"Invalid request response"},400);
       try{return json(await respondToCreatorRequest(env.DB,input.id,input.status,input.message,input.idempotencyKey));}
       catch(e){return json({error:e instanceof Error?e.message:"Cannot send reply"},400);}
+    }
+    if (path === "/websites" && request.method === "GET") {
+      try {
+        return new Response(JSON.stringify(await publishedWebsites(env)),{
+          headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store"}
+        });
+      }catch{return json({error:"Website catalogue unavailable"},503);}
     }
     if (path === "/projects" && request.method === "GET") return json({projects:await projectList(env.DB)});
     if (path === "/oracle/quota" && request.method === "GET") {
