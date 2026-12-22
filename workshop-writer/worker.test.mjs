@@ -63,3 +63,29 @@ test("same-day drafts append to the existing branch without force and remove obs
   assert.ok(changes.some(c=>c.path.endsWith("/app.js")&&c.sha===null));
   assert.ok(changes.every(c=>c.path.startsWith("projects/clock-"+day+"/")));
 });
+
+test("read-only website endpoint fails closed without registry and token",async()=>{
+  assert.equal((await worker.fetch(new Request("https://workshop.internal/websites"),{})).status,503);
+  assert.equal((await worker.fetch(new Request("https://workshop.internal/websites",{method:"POST",body:"{}"}),{})).status,404);
+});
+
+test("website catalogue GET only returns selected public links through the service binding",async()=>{
+  const original=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async(url,init)=>{
+    calls.push({url,method:init.method});
+    if(url.endsWith("/user"))return Response.json({login:"hello-nimo"});
+    if(url.endsWith("/repos/hello-nimo/flower-guide"))return Response.json({id:42,full_name:"hello-nimo/flower-guide",private:false,default_branch:"main",has_pages:true,token:"private"});
+    throw Error("Unexpected request");
+  };
+  try{
+    const response=await worker.fetch(new Request("https://workshop.internal/websites"),{
+      WORKSHOP_REPOSITORIES_ENABLED:"true",WORKSHOP_REPOSITORY_TOKEN:"github_pat_fixture",
+      PROJECT_REGISTRY:{list:async()=>({list_complete:true,keys:[{name:"flower-guide"},{name:"unfinished"}]}),get:async name=>name==="flower-guide"?{releaseId:42,draftId:10}:{draftId:12}}
+    });
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{sites:[{slug:"flower-guide",url:"https://hello-nimo.github.io/flower-guide/"}]});
+    assert.equal(calls.length,2);
+    assert.ok(calls.every(call=>call.method==="GET"));
+  }finally{globalThis.fetch=original;}
+});

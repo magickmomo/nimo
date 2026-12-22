@@ -26,3 +26,19 @@ test("website result is retrieved privately on demand and not returned as a publ
   assert.equal(await readWebsiteResult(env,"other"),undefined);
   assert.throws(()=>validateWebsiteAction({...call,offset:-1}),/Invalid/);
 });
+
+test("owner website catalogue is read-only, reconstructs safe links, and does not expose source",async()=>{
+  const {publishedWebsites}=await importTypeScript(new URL("../src/website-projects.ts",import.meta.url));
+  let calls=0;
+  const env={WEBSITE_PROJECTS_ENABLED:"true",WORKSHOP_WRITER:{fetch:async(url,init)=>{
+    calls++;assert.equal(url,"https://workshop.internal/websites");assert.equal(init.method,"GET");
+    return Response.json({sites:[{slug:"clock",url:"https://other.example",privateData:"sentinel"}],token:"sentinel"});
+  }}};
+  await assert.rejects(publishedWebsites({...env,WEBSITE_PROJECTS_ENABLED:"false"}),/unavailable/);
+  assert.equal(calls,0);
+  assert.deepEqual(await publishedWebsites(env),{sites:[{slug:"clock",url:"https://hello-nimo.github.io/clock/"}]});
+  env.WORKSHOP_WRITER.fetch=async()=>Response.json({sites:[{slug:"../private"}]});
+  await assert.rejects(publishedWebsites(env),/Invalid website/);
+  env.WORKSHOP_WRITER.fetch=async()=>Response.json({error:"internal"},{status:503});
+  await assert.rejects(publishedWebsites(env),/unavailable/);
+});

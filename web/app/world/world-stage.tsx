@@ -67,7 +67,7 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
           galleryWall={data.galleryWall} onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
             activityLive={activityLive} now={clock} events={data.events} journalEvents={journalEvents}
             savedMilestone={data.gardenMilestone} markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":id===GALLERY_WALL_ID?"exhibition":"card"})}
-          objectCard={selection&&<WorldObjectCard data={data} selection={selection}
+          objectCard={selection&&<WorldObjectCard data={data} isOwner={isOwner} selection={selection}
             onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
       </div>
   </>;

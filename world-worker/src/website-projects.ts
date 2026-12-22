@@ -37,3 +37,19 @@ export async function executeWebsite(env:Env,position:Point,menu:ActionMenu,call
   return call.operation==="publish"?"Website release committed at https://hello-nimo.github.io/"+call.slug+"/; Pages deployment not verified.":
     call.operation==="unpublish"?"Website removal committed; Pages deployment not verified.":call.operation==="create"||call.operation==="write"||call.operation==="delete"||call.operation==="import"?"Private website project saved.":"Website project information retrieved.";
 }
+
+
+// Owner's read-only catalogue; do not expose draft source or the Workshop token.
+export async function publishedWebsites(env:Env):Promise<{sites:{slug:string;url:string}[]}>{
+  if(env.WEBSITE_PROJECTS_ENABLED!=="true"||!env.WORKSHOP_WRITER)throw Error("Website catalogue unavailable");
+  const response=await env.WORKSHOP_WRITER.fetch("https://workshop.internal/websites",{method:"GET"});
+  if(!response.ok)throw Error("Website catalogue unavailable");
+  const body=await response.json<{sites?:unknown}>();
+  if(!Array.isArray(body.sites)||body.sites.length>20)throw Error("Website catalogue unavailable");
+  // Reconstruct every URL from a validated slug, never trust upstream URLs.
+  const sites=body.sites.map(site=>{
+    if(typeof site?.slug!=="string"||site.slug.length>34||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(site.slug))throw Error("Invalid website catalogue");
+    return {slug:site.slug,url:"https://hello-nimo.github.io/"+site.slug+"/"};
+  });
+  return {sites};
+}

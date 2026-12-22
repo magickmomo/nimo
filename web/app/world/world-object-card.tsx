@@ -6,11 +6,12 @@ import {useEffect,useMemo,useRef} from "react";
 import {objectById,observableProperties} from "../../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
 import {objectOptions,saleShelf} from "./world-object-options";
+import TerminalWebsites from "./terminal-websites";
 import {SketchCanvas} from "../artworks/sketch-canvas";
 import type {Snapshot} from "./world-snapshot";
 import "./world-object-card.css";
 
-export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibition";
+export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibition"|"websites";
 const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
   store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",terminal:"Terminal",oracle:"Oracle"};
 
@@ -22,8 +23,8 @@ function CloseObjectCardButton({onClose}:{onClose:()=>void}){
   </button>;
 }
 
-export default function WorldObjectCard({data,selection,onView,onClose}:{
-  data:Snapshot;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
+export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:{
+  data:Snapshot;isOwner:boolean;selection:{id:string;view:ObjectView};onView:(view:ObjectView)=>void;onClose:()=>void;
 }){
   const {id,view}=selection;
   const galleryInk=view==="exhibition"?data.galleryWall?.ink:undefined;
@@ -71,6 +72,7 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
   const options=objectOptions(data,object);
   const shelves=data.vending?.items.length?data.vending.items:VENDING_ITEMS;
   const latest=detail?.observations[0];
+  const showWebsites=isOwner&&object.kind==="terminal";
   const isOpen=view!=="card"&&view!=="menu";
   return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
     <header>
@@ -87,14 +89,17 @@ export default function WorldObjectCard({data,selection,onView,onClose}:{
     {view==="card"&&<div className="garden-object-summary">
       <button type="button" onClick={()=>onView(primary)}>{primaryLabel} <span aria-hidden="true">›</span></button>
       {primary!=="options"&&<button type="button" onClick={()=>onView("options")}>Nimo’s options</button>}
+      {showWebsites&&<button type="button" onClick={()=>onView("websites")}>Websites <span aria-hidden="true">›</span></button>}
     </div>}
     {view==="menu"&&<div className="garden-object-menu" aria-label="Object actions">
       <button type="button" data-object-first onClick={()=>onView(primary)}>{primaryLabel} <span aria-hidden="true">›</span></button>
+      {showWebsites&&<button type="button" onClick={()=>onView("websites")}>Websites <span aria-hidden="true">›</span></button>}
       <button type="button" onClick={()=>onView("inspect")}>Inspect <span aria-hidden="true">›</span></button>
       {primary!=="options"&&<button type="button" onClick={()=>onView("options")}>Nimo’s options <span aria-hidden="true">›</span></button>}
     </div>}
     {isOpen&&<div className="garden-object-body">
       <button type="button" data-object-first className="garden-object-back" onClick={()=>onView("menu")}>‹ Object menu</button>
+      {showWebsites&&view==="websites"&&<TerminalWebsites/>}
       {view==="inspect"&&<div className="garden-object-note">
         <p>{observableProperties(object).appearance}</p>
         {latest&&<p><strong>Last inspected by Nimo</strong><br/><time dateTime={latest.at}>{new Date(latest.at).toLocaleString()}</time>{latest.comparison&&<> · {latest.comparison}</>}

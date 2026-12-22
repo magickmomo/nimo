@@ -1,5 +1,5 @@
 // Service-binding only. Private drafts and explicit static releases.
-import {operateProject} from "./projects.mjs";
+import {operateProject,listPublishedWebsites} from "./projects.mjs";
 const repository="hello-nimo/nimo-workshop";
 const root="/repos/"+repository;
 const expectedId=1489904998;
@@ -70,6 +70,14 @@ const github = (token,scope=root) => async (method,path,body,missing=false) => {
 export default {
   async fetch(request,env) {
     const path=new URL(request.url).pathname;
+    if(request.method==="GET"&&path==="/websites"){
+      const repoToken=env.WORKSHOP_REPOSITORY_TOKEN;
+      if(env.WORKSHOP_REPOSITORIES_ENABLED!=="true"||!env.PROJECT_REGISTRY||typeof repoToken!=="string"||!/^github_pat_[A-Za-z0-9_]+$/.test(repoToken))
+        return Response.json({error:"Website catalogue unavailable"},{status:503});
+      try{
+        return Response.json({sites:await listPublishedWebsites(github(repoToken,"managed"),env.PROJECT_REGISTRY)},{headers:{"Cache-Control":"private, no-store"}});
+      }catch{return Response.json({error:"Website catalogue unavailable"},{status:502});}
+    }
     if(request.method!=="POST"||!["/drafts","/projects"].includes(path))return new Response(null,{status:404});
     const token=env.WORKSHOP_GITHUB_TOKEN;
     if(typeof token!=="string"||!/^github_pat_[A-Za-z0-9_]+$/.test(token))return Response.json({status:"unavailable"},{status:503});

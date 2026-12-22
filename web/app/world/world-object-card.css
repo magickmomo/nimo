@@ -40,3 +40,10 @@
 .garden-gallery-art{margin:4px 0 0}
 .garden-gallery-art svg{display:block;width:100%;height:auto;border-radius:5px}
 .garden-gallery-art figcaption{margin-top:7px;color:#f1dca5;overflow-wrap:anywhere}
+
+.terminal-websites h3{margin:8px 0 6px;color:#f6f0d9;font-size:14px}
+.terminal-websites ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.terminal-websites a{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 10px;background:#d8ebcc0f;border:1px solid #c0dabe33;border-radius:9px;color:#f1dca5;text-decoration:none;overflow-wrap:anywhere}
+.terminal-websites a:hover,.terminal-websites a:focus-visible{background:#d8ebcc25;outline:2px solid #efdb9d;outline-offset:1px}
+.terminal-websites a small{grid-column:1 / -1;color:#c4d5c6;font-size:11px}
+.terminal-websites button{padding:5px 9px}
