@@ -73,6 +73,7 @@ test("shop asks how many after a duplicate offer, then sells only the chosen cop
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     payloads.push(JSON.parse(init.body));
     const [name,args]=choices.shift();
+    if(name==="confirm_sale")return Response.json({output:[{type:"function_call",name:"resolve_action",arguments:JSON.stringify({choice:String(args.quantity)})}]});
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
       ...args,goal:null,intentDisposition:"keep",
     })}]});
@@ -95,11 +96,11 @@ test("shop asks how many after a duplicate offer, then sells only the chosen cop
 
   assert.match((await tick(env,true)).toolOutcome,/Sold 3 × picked wildflower/);
   const nextPayload=payloads[1];
-  const nextContext=JSON.parse(nextPayload.input.split("\n\n")[1]);
-  assert.deepEqual(nextContext.capabilityCatalogue.find(row=>row[0]==="sell_item"),
-    ["sell_item","Shop: how many wildflower to sell? 1–8 or cancel. 1 coin(s) each."]);
-  assert.deepEqual(nextPayload.tools.find(tool=>tool.name==="confirm_sale").parameters.properties.quantity.enum,[1,2,3,4,5,6,7,8]);
-  assert.ok(!nextPayload.tools.some(tool=>tool.name==="sell_item"));
+  const nextContext=JSON.parse(nextPayload.input.split("\n")[1]);
+  assert.match(nextContext.question,/How many wildflower/);
+  assert.deepEqual(nextPayload.tools.map(tool=>tool.name),["resolve_action"]);
+  assert.deepEqual(nextPayload.tools[0].parameters.properties.choice.enum,["1","2","3","4","5","6","7","8","cancel"]);
+  assert.ok(JSON.stringify(nextPayload).length<2000,"quantity selection uses a small modal request");
   assert.equal(coins(),3);
   assert.equal(countFlowers(),5);
   assert.match((await tick(env,true)).toolOutcome,/Sold 1 × turnip/);
@@ -112,7 +113,7 @@ test("shop asks how many after a duplicate offer, then sells only the chosen cop
   assert.equal(payloads.length,3);
 });
 
-test("walking away cancels the shop quantity choice and never sells anything",async t=>{
+test("an externally displaced Nimo has the quote cancelled explicitly without a model call",async t=>{
   const {isolatedWorld,loadWorldWorker}=await import("../scripts/isolated-world.mjs");
   const {DB,sqlite}=isolatedWorld();
   const {tick}=await loadWorldWorker();
@@ -128,9 +129,9 @@ test("walking away cancels the shop quantity choice and never sells anything",as
   const env={DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"};
   await tick(env,true);
   sqlite.exec("UPDATE world_position SET x=0,y=0");
-  await tick(env,true);
-  assert.ok(!requests[1].tools.some(tool=>["confirm_sale","cancel_sale","sell_item"].includes(tool.name)));
-  assert.doesNotMatch(requests[1].input,/How many to sell|Shop \(coins each\)/i);
+  assert.match((await tick(env,true)).toolOutcome,/Sale cancelled because the quote is no longer available/);
+  assert.equal(requests.length,1);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='SELL_CANCELLED'").get().n,1);
   assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,0);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_inventory").get().n,2);
   assert.equal(sqlite.prepare("SELECT json_extract(state,'$.saleQuote') AS quote FROM world").get().quote,null);
@@ -272,6 +273,7 @@ test("the shop offers explicit Cancel only for a pending sale and cancels withou
   t.mock.method(globalThis,"fetch",async (_url,init)=>{
     requests.push(JSON.parse(init.body));
     const [name,args]=actions.shift();
+    if(name==="cancel_sale")return Response.json({output:[{type:"function_call",name:"resolve_action",arguments:JSON.stringify({choice:"cancel"})}]});
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({
       ...args,goal:null,intentDisposition:"keep",
     })}]});
@@ -281,7 +283,8 @@ test("the shop offers explicit Cancel only for a pending sale and cancels withou
   await tick(env,true);
   assert.ok(!toolsOn(0).includes("cancel_sale"));
   assert.match((await tick(env,true)).toolOutcome,/Sale cancelled. No items sold/);
-  assert.ok(toolsOn(1).includes("cancel_sale")&&toolsOn(1).includes("confirm_sale"));
+  assert.deepEqual(toolsOn(1),["resolve_action"]);
+  assert.deepEqual(requests[1].tools[0].parameters.properties.choice.enum,["1","2","3","cancel"]);
   assert.match((await tick(env,true)).toolOutcome,/No matching shop quantity choice/);
   assert.ok(toolsOn(2).includes("sell_item")&&!toolsOn(2).includes("cancel_sale")&&!toolsOn(2).includes("confirm_sale"));
   assert.equal(sqlite.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,0);

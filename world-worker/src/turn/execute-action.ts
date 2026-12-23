@@ -292,9 +292,10 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,"DISCARD_OK");
         actionOutcome=discardActionOutcome(call.name,call.fruit);
       } else if (call.name === "cancel_sale") {
-        if(!menu.saleQuote||!menu.tools.includes(call.name)||!nearObject(position,"store_001"))
-          throw Error("No pending shop sale to cancel");
-        toolOutcome="Shop: Sale cancelled. No items sold or coins exchanged.";
+        if(!state.saleQuote)throw Error("No pending shop sale to cancel");
+        const validQuote=menu.saleQuote&&menu.tools.includes(call.name)&&nearObject(position,"store_001");
+        toolOutcome=validQuote?"Shop: Sale cancelled. No items sold or coins exchanged."
+          :"Shop: Sale cancelled because the quote is no longer available. No items sold or coins exchanged.";
         await recordToolEvent(env.DB,"tool",toolOutcome,"SELL_CANCELLED");
       } else if (call.name === "sell_item" || call.name === "confirm_sale") {
         const quote=menu.saleQuote;

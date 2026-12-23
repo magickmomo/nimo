@@ -260,7 +260,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     ] as ItemKind[];
     saleItems.push(...saleableCarriedItems(carried));
     for(const kind of carried)saleCounts.set(kind,(saleCounts.get(kind)??0)+1);
-    // Only the next completed decision may confirm; recheck its stock and location.
+    // A pending quote owns the next actor decision; recheck its stock and location.
     const pendingSale=state.saleQuote;
     if(pendingSale&&saleItems.includes(pendingSale.item)){
       const max=Math.min(pendingSale.max,saleCounts.get(pendingSale.item)??0);
@@ -387,7 +387,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       needs:fullnessFromHunger(state.emotions.hunger)<0.65?["fullness"]:[],
     },12),history,
   });
-  const hourlySelection:HourlyResult|undefined=!pendingMessage
+  const hourlySelection:HourlyResult|undefined=!pendingMessage&&!state.saleQuote
     ? hourly?await hourly(hourlyContext(),now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
@@ -415,7 +415,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&!wateredQueueTarget&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+  if(queued&&(!state.saleQuote||queued.remaining[0]?.name==="confirm_sale")&&!wateredQueueTarget&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
     (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
@@ -637,10 +637,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const priorLook=state.interactionLook;
   const moved=effect?.kind==="position"&&effect.destination!=="already_there";
   const keepLook=!moved&&priorLook?.from.x===position.x&&priorLook.from.y===position.y?priorLook:undefined;
-  const newLook=!toolFailed&&!newActionResolution&&toolEventId!==null
+  const newLook=!toolFailed&&!newActionResolution&&toolEventId!==null&&(d.toolCall?.name!=="cancel_sale"||!!menu.saleQuote)
     ?interactionLook(d.toolCall,position,wildflowers.patches,garden.plots,marker?.approved_at?marker:null):undefined;
   const next: WorldState = {
-    ...state, identity, saleQuote:newSaleQuote,
+    ...state, identity, saleQuote:newSaleQuote??((pendingMessage||toolFailed)?state.saleQuote:undefined),
     pendingActionResolution:newActionResolution??(pendingMessage||urgentNeed?state.pendingActionResolution:undefined),
     ...(d.toolCall&&d.sequenceTail ? {lastActionPlan:{at:now.toISOString(),steps:[d.toolCall,...d.sequenceTail]}} : {}),
     ...(draftSelected&&!toolFailed?{lastSocialDraftDay:day(now)}:{}),
@@ -695,10 +695,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const creditExistingGoal=hasBoundedGoal&&next.currentGoal===state.currentGoal&&!abandoningGoal;
   if(!pendingMessage&&!experimentalGoalReview&&(!urgentNeed||creditExistingGoal)&&
     ((d.boundedGoalEnabled&&(d.goalContract||hasBoundedGoal))||
-      (env.BOUNDED_GOALS==="true"&&queued&&hasBoundedGoal))){
+      (env.BOUNDED_GOALS==="true"&&(queued||state.saleQuote)&&hasBoundedGoal))){
     const resolved=applyBoundedGoal({before:state.currentGoal,proposed:next.currentGoal,
       abandon:abandoningGoal,prior:state.boundedGoal,contract:urgentNeed?undefined:d.goalContract,
-      pauseStallClock:Boolean(urgentNeed),tick:next.tickCount,
+      pauseStallClock:Boolean(urgentNeed||newSaleQuote),tick:next.tickCount,
       receipt:journalEventId!==null?{id:journalEventId,event:"WRITE_JOURNAL",position:displayPoint(position),journalText:d.monologue}:
          !toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")

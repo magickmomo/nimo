@@ -151,7 +151,7 @@ test("real harvest failure and settled sale become memory; an unconfirmed quote 
  choice={name:"sell_item",args:{item:"amber"}};
  assert.match((await tick(env,true)).toolOutcome,/nothing sold yet/i);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM action_outcomes").get().n,1);
- choice={name:"confirm_sale",args:{quantity:2}};
+ choice={name:"resolve_action",args:{choice:"2"}};
  assert.match((await tick(env,true)).toolOutcome,/freed 2 bag slots?/i);
  assert.equal(JSON.parse(sqlite.prepare("SELECT outcome_json FROM action_outcomes WHERE lookup_key=?")
    .get('["sell_item","amber",""]').outcome_json).changes.find(c=>c.metric==="bagSlotsFree").delta,2);

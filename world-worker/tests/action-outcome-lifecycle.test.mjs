@@ -15,6 +15,7 @@ function fixture(t,goal){
   assert.equal(String(url),"https://api.openai.com/v1/responses");
   assert.equal(payload,null,"Only one decision request per step");
   payload=JSON.parse(init.body);
+  if(next.name==="confirm_sale")return Response.json({output:[{type:"function_call",name:"resolve_action",arguments:JSON.stringify({choice:String(next.args.quantity)})}]});
   return Response.json({output:[{type:"function_call",name:next.name,arguments:JSON.stringify(next.name==="think"
     ?{text:"Offline validation",intentDisposition:"keep"}
     :{...next.args,goal,intentDisposition:"keep"})}]});
@@ -28,7 +29,7 @@ function fixture(t,goal){
   const result=await tick({DB:db,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true",
     ACTION_OUTCOME_MEMORY:recall?"true":"control",...settings},true);
   assert.ok(payload,"Model payload must be captured");
-  return {result,context:JSON.parse(payload.input.split("\n\n",3)[1]),payload};
+  return {result,context:JSON.parse(payload.input.split(payload.tools?.[0]?.name==="resolve_action"?"\n":"\n\n",3)[1]),payload};
  };
  const restart=async()=>{
   const dir=mkdtempSync(join(tmpdir(),"nimo-outcome-lifecycle-"));
