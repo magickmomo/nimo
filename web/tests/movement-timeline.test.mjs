@@ -136,3 +136,21 @@ test("timed nook rest remains seated beyond the legacy pose timer without moving
  assert.equal(movementFrame({position:nearby,now:t+10*60000,lastRestedAt:start,restUntil}).seated,false);
  assert.equal(movementFrame({position:p,now,lastRestedAt:start,restUntil}).seated,false);
 });
+
+test("instant multi-tile object journey missed by polling replays before nominal arrival",()=>{
+ const route=[{x:4,y:4},{x:5,y:4},{x:5,y:5},{x:5,y:6},{x:4,y:6},{x:3,y:6},{x:3,y:7}];
+ const done={...trip,path:route,status:"idle",stepIndex:route.length-1};
+ const poll=t+6000, position=route.at(-1);
+ assert.equal(eligibleJourneyReplay(done,poll),true);
+ assert.equal(movementFrame({position,journey:done,now:poll}).progress,route.length-1,"standing at arrival faces the final waypoint even before replay");
+ assert.equal(eligibleJourneyReplay({...done,stepIndex:2},poll),false,"incomplete routes must not replay as arrivals");
+ assert.equal(eligibleJourneyReplay(done,t+13000),false,"old long routes must not replay");
+ const replay={journeyStart:start,playbackStartedAt:poll};
+ const moving=movementFrame({position,journey:done,now:poll+375,replay});
+ assert.equal(moving.walking,true);
+ assert.equal(moving.legSwing,16);
+ assert.equal(moving.position.x,4.25);
+ const end=movementFrame({position,journey:done,now:poll+9000,replay});
+ assert.equal(end.walking,false);
+ assert.deepEqual(end.position,position);
+});

@@ -6,7 +6,7 @@ import {makeNimoSleep} from "./three-nimo-sleep";
 import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
-import {nimoPoseHeading,NIMO_VIEWER_HEADING} from "./three-nimo-facing";
+import {nimoPoseHeading,NIMO_INITIAL_HEADING} from "./three-nimo-facing";
 
 const ASSET="/models/world-005/nimo-onion.glb?v=sprout-refine";
 const FIT=.79;
@@ -86,7 +86,7 @@ export async function loadOnionNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     }).catch(()=>{/* Keep the sprout visible if the cosmetic fails to load. */});
   };
 
-  let stride=0,bob=0,lastHeading=NIMO_VIEWER_HEADING;
+  let stride=0,bob=0,lastHeading=NIMO_INITIAL_HEADING;
 
   const pose=(time:number,still:boolean)=>{
     const breath=!still&&!walking?Math.sin(time*(sleeping?1.6:2.3)):0;
@@ -113,7 +113,7 @@ export async function loadOnionNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false,lookHeading?:number){
       walking=mode==="walk";
       groundRest=mode==="ground-rest";
       seated=mode==="bench-rest"||mode==="bench-sleep";
@@ -125,7 +125,7 @@ export async function loadOnionNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       bob=lift*.017;
       object.position.set(x,seatHeight,z);
       if(heading!==undefined&&Number.isFinite(heading))lastHeading=heading;
-      pivot.rotation.y=nimoPoseHeading(mode,lastHeading,BENCH_ROTATION);
+      pivot.rotation.y=nimoPoseHeading(mode,lastHeading,BENCH_ROTATION,lookHeading);
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);

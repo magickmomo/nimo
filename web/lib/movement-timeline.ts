@@ -18,7 +18,9 @@ const validTime=(value:string|null|undefined):number|null=>{
   const parsed=Date.parse(value);
   return Number.isFinite(parsed)?parsed:null;
 };
-// On short journeys the 10-second snapshot poll may see only idle/arrived.
+// Journeys can commit instantly on the Worker, including multi-tile object travel.
+// A 10-second snapshot poll may therefore see only idle/arrived, even if the
+// nominal walking time has not elapsed yet.
 // Retaining the completed route lets the browser play that journey exactly
 // once when it learns about it. No extra D1 polling is necessary.
 export function eligibleJourneyReplay(journey:TimelineJourney|undefined,now:number):boolean {
@@ -26,9 +28,11 @@ export function eligibleJourneyReplay(journey:TimelineJourney|undefined,now:numb
   const started=validTime(journey.startedAt);
   if(started===null)return false;
   const duration=(journey.path.length-1)*journey.stepMs;
-  if(duration>SHORT_JOURNEY_LIMIT_MS)return false;
-  const elapsed=now-started-duration;
-  return elapsed>=0&&elapsed<=REPLAY_GRACE_MS;
+  if(journey.stepIndex!==journey.path.length-1)return false;
+  const age=now-started;
+  // A recent completed route is eligible regardless of nominal duration.
+  // Preserve the original short-route grace window for timed arrivals.
+  return age>=0&&(age<=REPLAY_GRACE_MS||(duration<=SHORT_JOURNEY_LIMIT_MS&&age-duration>=0&&age-duration<=REPLAY_GRACE_MS));
 }
 export function movementFrame({
  position,journey,now,sleeping=false,lastRestedAt,restUntil,replay,budgetBenchRest=false
@@ -54,7 +58,8 @@ export function movementFrame({
    const playbackTime=replaying ? replay!.playbackStartedAt : started!;
    const effectiveTime=journey!.status==="paused"&&journey!.pausedAt&&!replaying
      ? (validTime(journey!.pausedAt)??now):now;
-   progress=Math.max(0,Math.min(steps,(effectiveTime-playbackTime)/journey!.stepMs));
+   progress=journey!.status==="idle"&&!replaying&&journey!.stepIndex===steps
+     ?steps:Math.max(0,Math.min(steps,(effectiveTime-playbackTime)/journey!.stepMs));
    // The source of truth for both sprite location and walking limbs.
    walking=!sleeping&&(journey!.status==="travelling"||replaying)&&progress<steps;
    if(journey!.status!=="idle"||replaying){
