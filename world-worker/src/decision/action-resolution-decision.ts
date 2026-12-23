@@ -14,11 +14,29 @@ export async function decideActionResolution(env:ResolutionEnv,pending:PendingAc
   const current=resolveAction(pending,menu);
   if(current.status==="blocked")return actionDecision({name:"cancel_action_resolution",reason:"unavailable"},goal);
   if(current.status==="ready")return {...actionDecision(current.tool,goal),actionResolutionConfirmed:true as const};
+  const choice=await requestChoice(env,current.question,current.options,goal,hooks);
+  const tool=decisionStage("plan_step_invalid",()=>resolveChoice(current.options,choice));
+  return tool?{...actionDecision(tool,goal),actionResolutionConfirmed:true as const}:actionDecision({name:"cancel_action_resolution",reason:"cancelled"},goal);
+}
+
+// A shop quote is a pending interaction, not an ordinary action menu. Even
+// one remaining item must be confirmed explicitly; a stale quote closes with
+// a recorded cancellation, never a new normal action.
+export async function decideSaleResolution(env:ResolutionEnv,menu:ActionMenu,goal:string|null,hooks:Hooks,criticalFullness=false){
+  const quote=menu.saleQuote;
+  if(!quote||quote.max<1)return actionDecision({name:"cancel_sale"},goal);
+  const options=Array.from({length:quote.max},(_,i)=>({id:String(i+1),label:`Sell ${i+1} × ${quote.item} for ${(i+1)*quote.price} coins`,tool:{name:"confirm_sale" as const,quantity:i+1}}));
+  const choice=await requestChoice(env,`How many ${quote.item} should I sell? ${quote.price} coin(s) each.`+(criticalFullness?" Fullness is critical; I can cancel to attend to it.":""),options,goal,hooks);
+  const tool=decisionStage("plan_step_invalid",()=>resolveChoice(options,choice));
+  return actionDecision(tool??{name:"cancel_sale"},goal);
+}
+
+async function requestChoice(env:ResolutionEnv,question:string,options:readonly {id:string;label:string}[],goal:string|null,hooks:Hooks){
   const model=env.OPENAI_MODEL||"gpt-6-luna";
   const reasoning=/^gpt-(?:5|6)(?:[.-]|$)/.test(model);
-  const schema={type:"object",properties:{choice:{type:"string",enum:[...current.options.map(v=>v.id),"cancel"]}},
+  const schema={type:"object",properties:{choice:{type:"string",enum:[...options.map(v=>v.id),"cancel"]}},
     required:["choice"],additionalProperties:false};
-  const prompt=JSON.stringify({question:current.question,goal,options:current.options.map(({id,label})=>({id,label})),cancel:"Cancel this action."});
+  const prompt=JSON.stringify({question,goal,options:options.map(({id,label})=>({id,label})),cancel:"Cancel this action."});
   const instruction="You are Nimo. Continue your selected action by choosing one offered option, or cancel. Do not choose another action.";
   const payload=reasoning?{model,input:instruction+"\n"+prompt,reasoning:{effort:"low"},max_output_tokens:1000,
     tools:[{type:"function",name:"resolve_action",strict:true,parameters:schema}],tool_choice:"required",parallel_tool_calls:false}
@@ -41,7 +59,5 @@ export async function decideActionResolution(env:ResolutionEnv,pending:PendingAc
   const calls=data.output?.filter(o=>o.type==="function_call")??[];
   if(reasoning&&(data.status==="incomplete"||calls.length!==1||calls[0].name!=="resolve_action"))
     throw new DecisionFailure("missing_tool_call","Expected exactly one action choice");
-  const choice=decisionStage("tool_arguments_invalid",()=>JSON.parse((reasoning?calls[0].arguments:data.choices?.[0]?.message?.content)??"{}").choice);
-  const tool=decisionStage("plan_step_invalid",()=>resolveChoice(current.options,choice));
-  return tool?{...actionDecision(tool,goal),actionResolutionConfirmed:true as const}:actionDecision({name:"cancel_action_resolution",reason:"cancelled"},goal);
+  return decisionStage("tool_arguments_invalid",()=>JSON.parse((reasoning?calls[0].arguments:data.choices?.[0]?.message?.content)??"{}").choice);
 }
