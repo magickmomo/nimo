@@ -1,3 +1,4 @@
+import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
 import {listUtilities,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
@@ -324,8 +325,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     baseMenu.edibleItems=edibleItems;
     if(!baseMenu.tools.includes("eat_item"))baseMenu.tools.push("eat_item");
   }
-  const planMenu=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage
-    ?withMarkerMenu(baseMenu,await readMarker(env.DB),position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
+  const markerEnabled=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage;
+  const marker=markerEnabled?await readMarker(env.DB):null;
+  const planMenu=markerEnabled
+    ?withMarkerMenu(baseMenu,marker,position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
   const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
   const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
@@ -631,6 +634,11 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     curiosityStep(state.emotions.curiosity??0.35,actionHistory,chosen,
       {novelty:novelty.novelty});
   const enteredRest=timedRest&&!toolFailed&&d.toolCall?.name==="rest";
+  const priorLook=state.interactionLook;
+  const moved=effect?.kind==="position"&&effect.destination!=="already_there";
+  const keepLook=!moved&&priorLook?.from.x===position.x&&priorLook.from.y===position.y?priorLook:undefined;
+  const newLook=!toolFailed&&!newActionResolution&&toolEventId!==null
+    ?interactionLook(d.toolCall,position,wildflowers.patches,garden.plots,marker?.approved_at?marker:null):undefined;
   const next: WorldState = {
     ...state, identity, saleQuote:newSaleQuote,
     pendingActionResolution:newActionResolution??(pendingMessage||urgentNeed?state.pendingActionResolution:undefined),
@@ -642,6 +650,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     ...(curiosityEnabled?{curiosityActionHistory:curiosity?.history??actionHistory,curiosityNoveltyKeys:novelty.keys}:{}),
     currentGoal: pendingMessage ? state.currentGoal : d.goal,
     currentActivity: enteredRest?"resting":pendingMessage||(timedRest&&toolFailed&&d.toolCall?.name==="rest") ? state.currentActivity : d.activity,
+    interactionLook:newLook??keepLook,
     lastRestedAt: !toolFailed&&d.toolCall?.name==="rest" ? (!timedRest||menu.restAtNook?now.toISOString():null)
       : (d.toolCall&&!toolFailed?null:state.lastRestedAt??null),
     oracleNearbyLastDecision:pendingMessage?state.oracleNearbyLastDecision:oracleWithinReach,

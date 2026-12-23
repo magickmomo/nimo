@@ -1,8 +1,9 @@
 // Face along +Z until the first persisted journey provides a heading.
 export const NIMO_INITIAL_HEADING=0;
 
-export function nimoPoseHeading(mode:string,lastWalkHeading:number,benchHeading:number){
+export function nimoPoseHeading(mode:string,lastWalkHeading:number,benchHeading:number,lookHeading?:number){
   if(mode==="bench-rest"||mode==="bench-sleep")return benchHeading;
+  if(mode!=="walk"&&mode!=="sleep"&&lookHeading!==undefined&&Number.isFinite(lookHeading))return lookHeading;
   return lastWalkHeading;
 }
 

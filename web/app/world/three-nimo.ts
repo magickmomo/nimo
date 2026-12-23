@@ -1,3 +1,4 @@
+import {nimoPoseHeading} from "./three-nimo-facing";
 import {CircleGeometry, Group, Mesh, MeshBasicMaterial, type DataTexture} from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {groundImportedModel, illustrateGardenProp} from "./three-illustrated-style";
@@ -100,7 +101,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   };
   return {
     object,pose,
-    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false){
+    place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false,lookHeading?:number){
       walking=mode==="walk";
       groundRest=mode==="ground-rest";
       seated=mode==="bench-rest"||mode==="bench-sleep";
@@ -112,7 +113,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       bob=lift*.017;
       object.position.set(x,seatHeight,z);
       if(heading!==undefined&&Number.isFinite(heading))lastHeading=heading;
-      pivot.rotation.y=seated?BENCH_ROTATION:lastHeading;
+      pivot.rotation.y=nimoPoseHeading(mode,lastHeading,BENCH_ROTATION,lookHeading);
       oracleGlow.visible=glow&&!sleeping;
       modelOrder=order;
       showHelmet(wearsHelmet);

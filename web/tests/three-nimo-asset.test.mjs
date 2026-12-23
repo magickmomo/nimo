@@ -80,6 +80,9 @@ test("idle, thinking, walking and sleep retain travel heading; seated poses face
   const walkAway=-3*Math.PI/4,bench=Math.PI/2;
   for(const mode of ["idle","think","walk","sleep","ground-rest"])assert.equal(nimoPoseHeading(mode,walkAway,bench),walkAway);
   for(const mode of ["bench-rest","bench-sleep"])assert.equal(nimoPoseHeading(mode,walkAway,bench),bench);
+  for(const mode of ["idle","think","ground-rest"])assert.equal(nimoPoseHeading(mode,walkAway,bench,0),0);
+  for(const mode of ["walk","sleep"])assert.equal(nimoPoseHeading(mode,walkAway,bench,0),walkAway);
+  for(const mode of ["bench-rest","bench-sleep"])assert.equal(nimoPoseHeading(mode,walkAway,bench,0),bench);
   assert.equal(NIMO_INITIAL_HEADING,0,"initial heading is cardinal, never diagonal");
   const turns=(from,to)=>Math.abs(easeNimoHeading(from,to,1)-from);
   assert.ok(turns(Math.PI-.1,-Math.PI+.1)<.21,"take the short arc across the angle wrap");
