@@ -36,7 +36,6 @@ test('onion Nimo keeps the previous garden animation modes', {skip:typeof nodeMo
   const {loadOnionNimo}=await import('../app/world/three-nimo-onion.ts');
   const {makeGardenToneRamp}=await import('../app/world/three-illustrated-style.ts');
   const {BENCH_ROTATION}=await import('../app/world/three-garden-placement.ts');
-  const {NIMO_VIEWER_HEADING}=await import('../app/world/three-nimo-facing.ts');
   const ramp=makeGardenToneRamp();let drew;
   t.after(()=>ramp.dispose());
   const redraw=new Promise(resolve=>drew=resolve);
@@ -52,13 +51,17 @@ test('onion Nimo keeps the previous garden animation modes', {skip:typeof nodeMo
    m.object.updateMatrixWorld(true);
   };
   set('idle',{reduced:true});
-  assert.equal(pivot.rotation.y,NIMO_VIEWER_HEADING);
+  assert.equal(pivot.rotation.y,heading);
   assert.equal(sleep.visible,false);
   assert.equal(get('Eye_L').visible,true);
   set('walk');
   assert.equal(pivot.rotation.y,heading);
   assert.ok(get('Leg_L').rotation.x*get('Leg_R').rotation.x<0);
   assert.ok(get('Arm_L').rotation.x*get('Leg_L').rotation.x<0);
+  m.place(0,0,"idle",0,0,undefined,false,false,0);
+  m.pose(2,false);
+  assert.equal(pivot.rotation.y,heading,"arrival retains last walking heading");
+  assert.equal(get("Leg_L").rotation.x,0,"arrival ends walking gait");
   set('ground-rest',{reduced:true});
   assert.equal(sleep.visible,false);
   assert.ok(get('Leg_L').scale.y<1);

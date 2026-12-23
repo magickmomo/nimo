@@ -1,10 +1,8 @@
-// The garden's orthographic camera approaches along +X and +Z. Keep the
-// original slightly off-centre portrait so both eyes are visible at rest.
-export const NIMO_VIEWER_HEADING=Math.PI/4-.16;
+// Face along +Z until the first persisted journey provides a heading.
+export const NIMO_INITIAL_HEADING=0;
 
 export function nimoPoseHeading(mode:string,lastWalkHeading:number,benchHeading:number){
   if(mode==="bench-rest"||mode==="bench-sleep")return benchHeading;
-  if(mode==="idle"||mode==="think")return NIMO_VIEWER_HEADING;
   return lastWalkHeading;
 }
 
