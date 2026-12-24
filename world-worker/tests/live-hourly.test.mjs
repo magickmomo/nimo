@@ -205,3 +205,57 @@ test("hourly journal goal completes on a new journal entry; document goals and c
  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WRITE_JOURNAL'").get().n,2);
  assert.equal(f.sqlite.prepare("SELECT revision FROM documents WHERE path='old-quiet.txt'").get().revision,3);
 });
+
+test("dry-run planner offers a grounded private utility project, carries review state between hours, never invokes loader",async t=>{
+ const f=fixture(t),requests=[];
+ const {TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ f.env.CREATED_TOOLS_DRY_RUN="true";
+ // Dry-run must dominate even if the paid flags/binding are accidentally supplied.
+ f.env.CREATED_TOOLS_ENABLED="true";let executions=0;
+ f.env.UTILITY_LOADER={load(){executions++;throw Error("must not execute")}};
+ const event=f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','INSPECT_OK',?,?)");
+ event.run("INSPECT OK: plot_001. Dry bed.",new Date(Date.now()-30000).toISOString());
+ event.run("INSPECT OK: plot_002. Empty bed.",new Date(Date.now()-10000).toISOString());
+ const selected={...answer.selected,goal:"Draft a private plot checker and request review",firstStep:"Save garden-check at Terminal",
+  successCriteria:["Private utility draft saved and review requested"],completionProof:{events:[{action:"CREATED_TOOL_TEST_REQUESTED",contains:"garden-check"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+ let actorCalls=0,plans=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body);requests.push(p);
+   if(isPlan(p)){
+     const card=context(p).utilities;assert.equal(card.mode,"draft_only");
+     assert.equal(context(p).settings.createdTools,undefined);
+     if(++plans===1){
+       assert.deepEqual(card.existing,[]);
+       assert.deepEqual(card.repeatedNeeds,[{need:"plot status",checks:2,distinctTargets:2,decision:"when to water or harvest"}]);
+       assert.match(p.input[0].content,/does not execute or pass/);
+       return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:5000,output_tokens:200}});
+     }
+     assert.deepEqual(card.existing,[{id:"garden-check",purpose:"Check beds",revision:1,stage:"awaiting_execution"}]);
+     assert.equal(context(p).previousPursuit.status,"completed");
+     return planReply();
+   }
+   if(++actorCalls>2){assert.doesNotMatch(JSON.stringify(p.tools),/"test"|"run_tool"|"register"|"unregister"/);return actorReply();}
+   const c=context(p);
+   assert.equal(c.hourlyPursuit.utilityDraftReview,"garden-check");
+   assert.match(c.hourlyPursuit.utilityNext,/manage_tool/);
+   const save=actorCalls===1;
+   if(!save)assert.deepEqual(c.createdTools,[{id:"garden-check",description:"Check beds",revision:1,stage:"draft_saved"}]);
+   assert.doesNotMatch(JSON.stringify(p.tools),/"run_tool"|"register"|"unregister"/);
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"manage_tool",operation:save?"save":"test",toolId:"garden-check",description:save?"Check beds":null,source:save?"export default ()=>{throw Error('private-source-fixture')}":null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"active");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ // SQLite uses host time for its DEFAULT; the Worker fixture uses a frozen clock.
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='CREATED_TOOL_TEST_REQUESTED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(executions,0);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM created_tool_daily").get().n,0);
+ assert.equal(f.sqlite.prepare("SELECT tested+registered approvals FROM created_tools").get().approvals,0);
+ f.advance(3600001);assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(plans,2);
+ assert.doesNotMatch(JSON.stringify(requests.filter(isPlan)),/private-source-fixture/);
+});

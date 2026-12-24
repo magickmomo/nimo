@@ -89,11 +89,29 @@ export async function sandboxRun(loader:UtilityLoader,source:string,snapshot:Wor
     return canonical;
   }catch{throw Error("Utility did not return valid bounded JSON");}
 }
-export type UtilitySummary={id:string;description:string;registered:number;tested:number};
+export type UtilitySummary={id:string;description:string;registered:number;tested:number;revision?:number;reviewRequested?:boolean};
 type UtilityRow=UtilitySummary&{source:string;revision:number};
 export async function listUtilities(db:D1Database,includeDrafts=false){
   return (await db.prepare("SELECT id,description,registered,tested FROM created_tools WHERE registered=1 OR ?=1 ORDER BY id LIMIT 5")
     .bind(includeDrafts?1:0).all<UtilitySummary>()).results;
+}
+// The registry is the durable draft ledger. A committed dry-run receipt for
+// the *current revision* is evidence of a review request, never of a passed test.
+const reviewReceipt=(id:string,revision:number)=>`Test requested for ${id} (revision ${revision}). Code execution is disabled; nothing ran or passed.`;
+export async function listDryRunDrafts(db:D1Database):Promise<UtilitySummary[]>{
+  const drafts=(await db.prepare(`SELECT id,description,revision,registered,tested,
+    EXISTS(SELECT 1 FROM events INDEXED BY events_action_id WHERE action='CREATED_TOOL_TEST_REQUESTED' AND kind='tool'
+      AND content='Test requested for '||created_tools.id||' (revision '||created_tools.revision||'). Code execution is disabled; nothing ran or passed.') AS requested
+    FROM created_tools ORDER BY id LIMIT 5`).all<UtilitySummary&{requested:number}>()).results;
+  return drafts.map(({requested,...draft})=>({...draft,reviewRequested:!!requested}));
+}
+export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean){
+  if(!dryRun&&!canExecute)return undefined;
+  const rows=dryRun?await listDryRunDrafts(db):await listUtilities(db,true);
+  return {mode:dryRun?"draft_only":"execution",location:"terminal_001",api:["self","inventory","garden","trees","coins","time"],
+    readOnly:true,maxTools:MAX_TOOLS,existing:rows.map(r=>({id:r.id,purpose:r.description,
+      ...(r.revision!==undefined?{revision:r.revision}:{}),
+      stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved")}))};
 }
 async function reserveRun(db:D1Database,now:Date){
   const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<20")
@@ -114,7 +132,10 @@ export async function requestUtilityTest(db:D1Database,call:ManageTool|RunTool){
   // Deliberately never read source, reserve an execution, or change test/registration state.
   const draft=await db.prepare("SELECT revision FROM created_tools WHERE id=?").bind(checked.toolId).first<{revision:number}>();
   if(!draft)throw Error("Utility not found");
-  return {event:"CREATED_TOOL_TEST_REQUESTED",message:`Test requested for ${checked.toolId} (revision ${draft.revision}). Code execution is disabled; nothing ran or passed.`};
+  const message=reviewReceipt(checked.toolId,draft.revision);
+  const waiting=await db.prepare("SELECT id FROM events INDEXED BY events_action_id WHERE action='CREATED_TOOL_TEST_REQUESTED' AND kind='tool' AND content=? LIMIT 1").bind(message).first<{id:number}>();
+  if(waiting)throw Error("This utility revision is already awaiting execution");
+  return {event:"CREATED_TOOL_TEST_REQUESTED",message};
 }
 export async function operateUtility(db:D1Database,loader:UtilityLoader,call:ManageTool|RunTool,snapshot:WorldApiSnapshot,now:Date){
   const checked=validateCreatedTool(call);

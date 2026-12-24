@@ -15,3 +15,11 @@ export default function run(world) {
   return { dry:world.garden().filter(p=>p.stage==="dry").map(p=>p.id), free:world.inventory().capacity-world.inventory().used };
 }
 ```
+
+## Planner dry-run evaluation (no hosted execution)
+
+The hourly planner sees an explicit draft-only capability card, up to five private draft summaries without source code, and repeated successful inspections in its existing recent history. These counts are potential information needs, not a claim that an inspection was unnecessary. A utility can only see the world API's known data; it cannot replace physical discovery.
+
+A saved revision remains actionable until Nimo requests review. The committed request event for the exact ID and revision changes its stage to `awaiting_execution`; an edit invalidates that stage. The request is a verifiable **dry-run milestone only**, not a test pass, registration, publication, or useful run. Nimo can then pursue other goals. The recurring planner sees the same draft across hours, so it can continue a saved project instead of inventing a duplicate. No new model calls or schema migrations are introduced by the planner change (the existing 099 registry is required).
+
+For the live evidence phase, leave CREATED_TOOLS_DRY_RUN=true, CREATED_TOOLS_ENABLED=false and UTILITY_LOADER absent. Observe spontaneous private draft and current-revision test-request events. Review the source privately and decide whether the recurring need justifies enabling execution; do not claim useful reuse from this phase. An actual test, registration, usage telemetry and matched behavior replay are the follow-on hosted phase, after approval. Control and treatment should have identical available capabilities.
