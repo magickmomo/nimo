@@ -4,7 +4,7 @@ import {build} from "esbuild";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
 const {outputFiles}=await build({entryPoints:[new URL("../src/created-tools.ts",import.meta.url).pathname],
   bundle:true,write:false,format:"esm",platform:"node"});
-const {worldApiSnapshot,sandboxRun,operateUtility,listUtilities,validateCreatedTool,requestUtilityTest}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+const {worldApiSnapshot,sandboxRun,operateUtility,listUtilities,validateCreatedTool,requestUtilityTest,listDryRunDrafts,utilityPlannerCard}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 const now=new Date("2026-12-18T12:00:00Z");
 const snapshot=worldApiSnapshot({now,fullness:.74,position:{x:1,y:2},garden:{
   inventory:[{kind:"watering_can",water_units:2,secret:"no"}],capacity:9,inventoryUsed:2,coins:4,
@@ -71,7 +71,7 @@ test("dry run records code-test intent without reading source, approving it or s
   const {DB,sqlite}=isolatedWorld();try{
     let reads=0;
     const checkedDb={prepare(sql){
-      if(sql.startsWith("SELECT")){reads++;assert.match(sql,/^SELECT revision FROM created_tools WHERE id=\?$/);}
+      if(sql.startsWith("SELECT")){reads++;assert.match(sql,/^SELECT (?:revision FROM created_tools WHERE id=\?|id FROM events INDEXED BY events_action_id WHERE action='CREATED_TOOL_TEST_REQUESTED' AND kind='tool' AND content=\? LIMIT 1)$/);}
       return DB.prepare(sql);
     }};
     const result=await requestUtilityTest(checkedDb, save('export default ()=>{throw Error("must not run")}'));
@@ -79,10 +79,30 @@ test("dry run records code-test intent without reading source, approving it or s
     assert.deepEqual(await requestUtilityTest(checkedDb,manage("test")),{
       event:"CREATED_TOOL_TEST_REQUESTED",message:"Test requested for garden-check (revision 1). Code execution is disabled; nothing ran or passed.",
     });
-    assert.equal(reads,1);
+    assert.equal(reads,2);
     assert.equal(sqlite.prepare("SELECT tested+registered AS approvals FROM created_tools").get().approvals,0);
     assert.equal(sqlite.prepare("SELECT count(*) AS n FROM created_tool_daily").get().n,0);
     await assert.rejects(requestUtilityTest(checkedDb,manage("test","missing")),/not found/);
     for(const call of [manage("register"),manage("unregister"),run()])await assert.rejects(requestUtilityTest(checkedDb,call),/unavailable/);
   }finally{sqlite.close()}
+});
+
+test("review stage survives time and is invalidated by a new revision",async()=>{
+ const {DB,sqlite}=isolatedWorld();
+ try{
+  await requestUtilityTest(DB,save(source));
+  assert.equal((await listDryRunDrafts(DB))[0].reviewRequested,false);
+  const receipt=await requestUtilityTest(DB,manage("test"));
+  sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool',?,?,?)").run(receipt.event,receipt.message,"2026-11-01T00:00:00.000Z");
+  const card=await utilityPlannerCard(DB,true,true);
+  assert.equal(card.existing[0].stage,"awaiting_execution");
+  assert.equal(card.existing[0].revision,1);
+  assert.equal(JSON.stringify(card).includes(source),false);
+  await assert.rejects(requestUtilityTest(DB,manage("test")),/already awaiting execution/);
+  await requestUtilityTest(DB,save(source));
+  const updated=await utilityPlannerCard(DB,true,true);
+  assert.equal(updated.existing[0].stage,"draft_saved");
+  assert.equal(updated.existing[0].revision,2);
+  assert.equal(await utilityPlannerCard(DB,false,false),undefined);
+ }finally{sqlite.close();}
 });

@@ -1,6 +1,6 @@
 import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
-import {listUtilities,worldApiSnapshot} from "../created-tools";
+import {listDryRunDrafts,listUtilities,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
 import {applyBoundedGoal} from "../decision/bounded-goal";
@@ -344,7 +344,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }
   const atUtilityTerminal=isByUtilityTerminal(position);
   if(env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
-    menu.createdTools=await listUtilities(env.DB,true);
+    menu.createdTools=await listDryRunDrafts(env.DB);
     menu.utilityDryRun=true;
     menu.tools.push("manage_tool");
   }else if(env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
@@ -388,7 +388,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly(hourlyContext(),now)
+    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};

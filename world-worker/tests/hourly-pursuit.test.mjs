@@ -113,3 +113,14 @@ test("essential world state may exceed the compact target but not the existing h
  assert.deepEqual(large.observedActionHistory,["eat_item(amber): fullness +35 (n=1)"]);
  assert.throws(()=>planningContext(fixture(43000)),/Hourly context exceeds maximum/);
 });
+
+test("dry-run review receipt verifies only exact utility ID, never a passed test",()=>{
+ const receipt={kind:"tool",action:"CREATED_TOOL_TEST_REQUESTED",content:"Test requested for plot-check (revision 2). Code execution is disabled; nothing ran or passed."};
+ const check=(contains,event=receipt)=>matchesCompletionEvent({action:"CREATED_TOOL_TEST_REQUESTED",contains},event,{});
+ assert.equal(check("plot-check"),true);
+ assert.equal(check("plot"),false);
+ assert.equal(check(null),false);
+ assert.equal(check("plot-check",{...receipt,kind:"thought"}),false);
+ assert.equal(check("plot-check",{...receipt,action:"CREATED_TOOL_OK"}),false);
+ assert.equal(check("plot-check",{...receipt,content:"Test passed for plot-check"}),false);
+});
