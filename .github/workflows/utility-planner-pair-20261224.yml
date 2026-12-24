@@ -1,0 +1,108 @@
+name: One matched private Nimo planner pair
+on:
+  push:
+    branches: [experiment/utility-planner-pair-20261224]
+    paths: ['.github/workflows/utility-planner-pair-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-utility-planner-pair-20261224
+  cancel-in-progress: false
+jobs:
+  pair:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-save --no-package-lock --ignore-scripts --no-audit --no-fund js-tiktoken@1.0.21
+      - name: Run two planner calls with private output and shared 5p cap
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {plannerRequest, repeatedUtilityNeeds, validatePlan} from './world-worker/src/decision/hourly-pursuit.mjs';
+          import {getEncoding} from './world-worker/node_modules/js-tiktoken/dist/index.js';
+          const enc=getEncoding('o200k_base');
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID, token=process.env.CLOUDFLARE_API_TOKEN;
+          const key=process.env.OPENAI_API_KEY;
+          const archiveKey='hourly-pursuit/2026-12-23/1798060267823.json';
+          const outputKey='experiments/utility-planner-pair/20261224-1531.json';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/r2/buckets/nimo-daily-archives/objects/';
+          const cf=(path,method='GET',body)=>fetch(base+path,{method,redirect:'error',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
+          async function put(result){const r=await cf(outputKey,'PUT',result);if(!r.ok)throw Error('private_result_write_'+r.status);}
+          const output={format:'utility-planner-matched-v1',status:'preflight',source:archiveKey,capMicroGBP:50000,calls:[]};
+          let stage='preflight',reserved=false;
+          try {
+           if(!account||!token||!key)throw Error('missing_credential');
+           const old=await cf(outputKey);
+           if(old.status!==404)throw Error('result_key_not_unused_'+old.status);
+           const ar=await cf(archiveKey);if(!ar.ok)throw Error('archive_read_'+ar.status);
+           const archive=await ar.json(), source=archive.request;
+           const c=JSON.parse(source.input.at(-1).content);
+           if(archive.at!=='2026-12-23T21:11:07.823Z'||source.model!=='gpt-6-luna'||source.reasoning?.effort!=='high'||source.max_output_tokens!==6000||c.settings.createdTools!==false)throw Error('snapshot_mismatch');
+           const needs=repeatedUtilityNeeds(c.recentEvidence.map(e=>({...e,created_at:e.at})),c.at);
+           if(!needs.some(n=>n.need==='plot status'&&n.checks===2&&n.distinctTargets===1))throw Error('snapshot_missing_verified_inspections');
+           const card={mode:'draft_only',location:'terminal_001',api:['self','inventory','garden','trees','coins','time'],readOnly:true,maxTools:5,existing:[],repeatedNeeds:needs};
+           // Preserve the same archived state, evidence and model config in both arms.
+           // Compact only optional history/memory on both sides to retain the 6k ceiling.
+           const original={memories:c.memories.length,recentEvidence:c.recentEvidence.length};
+           const build=()=>{const control=structuredClone(source);control.input.at(-1).content=JSON.stringify(c);
+             const t=structuredClone(c);delete t.settings.createdTools;
+             const treatment=plannerRequest({utilities:card,...t},false);
+             return {control,treatment};};
+           const estimate=p=>enc.encode(JSON.stringify(p)).length;
+           let requests=build();
+           while(Math.max(...Object.values(requests).map(estimate))>5500){
+             if(c.memories.length>4)c.memories.pop();
+             else if(c.recentEvidence.length>6&&!c.recentEvidence.slice(-1).some(e=>e.action==='INSPECT_OK'))c.recentEvidence.pop();
+             else if(c.knownObjects.some(o=>o.note))for(const o of c.knownObjects)o.note='';
+             else throw Error('input_ceiling');
+             requests=build();
+           }
+           output.context={at:c.at,priorGoal:c.priorGoal,fullness:c.fullness,position:c.position,counts:c.recentOutcomeCounts,needs,compaction:{original,retained:{memories:c.memories.length,recentEvidence:c.recentEvidence.length}},estimatedInput:Object.fromEntries(Object.entries(requests).map(([k,v])=>[k,estimate(v)]))};
+           const reserve=p=>Math.ceil(((Buffer.byteLength(JSON.stringify(p))+4096)*0.25+p.max_output_tokens*0.5)*1.25);
+           const cap=Object.values(requests).reduce((s,p)=>s+reserve(p),0);
+           if(cap>50000)throw Error('cap_preflight');
+           output.reservedMaxMicroGBP=cap;
+           // Reserve a private result location and verify access before any paid call.
+           await put(output);reserved=true;
+           const ck=await cf(outputKey);if(!ck.ok||!(await ck.json()).context)throw Error('private_result_unreadable');
+           let spent=0;
+           for(const [arm,payload] of Object.entries(requests)){
+             stage='call_'+arm;
+             const held=reserve(payload);if(spent+held>50000)throw Error('cap_guard');
+             const entry={arm,reservedMicroGBP:held,status:'attempted'};
+             output.calls.push(entry);await put(output);
+             const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload),signal:AbortSignal.timeout(120000)});
+             entry.httpStatus=response.status;
+             if(!response.ok){entry.status='provider_http_failure';throw Error('provider_http_'+response.status);}
+             const data=await response.json(),usage=data.usage;
+             if(!usage||!Number.isSafeInteger(usage.input_tokens)||!Number.isSafeInteger(usage.output_tokens))throw Error('missing_usage');
+             const cost=Math.ceil((usage.input_tokens*0.25+usage.output_tokens*0.5)*1.25);
+             entry.usage={input:usage.input_tokens,output:usage.output_tokens,cached:usage.input_tokens_details?.cached_tokens??0,reasoning:usage.output_tokens_details?.reasoning_tokens??null};
+             entry.accountedMicroGBP=cost;spent+=cost;output.totalAccountedMicroGBP=spent;
+             if(cost>held||spent>50000)throw Error('cap_settlement');
+             entry.providerStatus=data.status??null;
+             const message=data.output?.filter(o=>o.type==='message').flatMap(o=>o.content??[]).filter(x=>x.type==='output_text').map(x=>x.text).join('');
+             if(message){try {entry.plan=JSON.parse(message);try{validatePlan(entry.plan,false,arm==='treatment');entry.valid=true;}catch{entry.valid=false;}}catch{entry.valid=false;}}
+             entry.status=data.status==='completed'&&entry.plan?(entry.valid?'selected':'invalid_plan'):'incomplete';
+             await put(output);
+           }
+           output.status='complete';await put(output);console.log('Matched planner pair complete; private result stored.');
+          }catch(e){
+           output.status='failed'; output.stage=stage;
+           // No exception body, raw provider response, prompt or hidden reasoning in public logs.
+           output.reason=typeof e.message==='string'&&/^[a-z_0-9]+$/.test(e.message)?e.message:'unexpected_failure';
+           if(reserved){try{await put(output);}catch{}}
+           console.error('Matched planner stopped at '+stage+' ('+output.reason+'); no retries.');process.exitCode=1;
+          }
+          NODE
