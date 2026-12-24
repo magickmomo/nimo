@@ -81,3 +81,44 @@ test("website catalogue exposes only registered public Pages releases and never 
   await assert.rejects(listPublishedWebsites(async()=>({login:"not-nimo"}),registry),/wrong_repo/);
   await assert.rejects(listPublishedWebsites(api,{list:async()=>({keys:[],list_complete:false})}),/project_limit/);
 });
+
+test("one-action managed draft, static review/validation and selected release keep private revisions distinct",async()=>{
+ const legacy=git();
+ const records=new Map(), repos=new Map();
+ const registry={list:async()=>({keys:[...records.keys()].map(name=>({name})),list_complete:true}),get:async n=>records.get(n)??null,put:async(n,v)=>records.set(n,JSON.parse(v))};
+ let id=100;const pages=new Set();
+ const managed={registry,publishing:true,api:async(method,path,body,missing)=>{
+   if(path==="/user")return {login:"hello-nimo"};
+   if(method==="POST"&&path==="/user/repos"){
+     const name="hello-nimo/"+body.name, newId=id++;
+     repos.set(name,git({repo:name,id:newId,privateRepo:body.private,seed:{"README.md":"initial"}}));
+     return {id:newId,full_name:name,private:body.private};
+   }
+   const name=path.match(/^\/repos\/(hello-nimo\/[^/]+)/)?.[1], repo=repos.get(name);
+   if(!repo&&missing)return null;
+   assert.ok(repo);
+   if(path.endsWith("/pages")){
+     if(method==="POST"){pages.add(name);return {};}
+     if(method==="DELETE"){pages.delete(name);return {};}
+     return pages.has(name)?{source:{branch:"main",path:"/"},cname:null}:null;
+   }
+   return repo.api(method,path,body,missing);
+ }};
+ const op=request=>operateProject(legacy.api,request,managed);
+ const project={slug:"clock",indexHtml:"<h1>Clock</h1>",readme:"Private notes",stylesheet:null,script:"console.log('clock')"};
+ const saved=await op({operation:"save_draft",slug:"clock",project});
+ assert.equal(saved.status,"saved");assert.equal(saved.hasIndex,true);
+ assert.equal(repos.size,1);
+ assert.equal(repos.get("hello-nimo/clock-draft").files("main").get("index.html"),project.indexHtml);
+ await assert.rejects(op({operation:"save_draft",slug:"clock",project}),/project_exists/);
+ const review=await op({operation:"review",slug:"clock",revision:saved.revision});
+ assert.equal(review.status,"reviewed");assert.deepEqual(review.issues,[]);
+ await assert.rejects(op({operation:"validate",slug:"clock",revision:saved.revision,files:["index.html","missing.js"]}),/not_found/);
+ assert.equal((await op({operation:"validate",slug:"clock",revision:saved.revision,files:["index.html"]})).status,"validated");
+ const edited=await op({operation:"write",slug:"clock",revision:saved.revision,file:"index.html",content:"<h1>New</h1>"});
+ await assert.rejects(op({operation:"publish",slug:"clock",revision:saved.revision,files:["index.html"]}),/stale_revision/);
+ const release=await op({operation:"publish",slug:"clock",revision:edited.revision,files:["index.html"]});
+ assert.equal(release.draftRevision,edited.revision);assert.equal(release.deploymentVerified,false);
+ assert.deepEqual([...repos.get("hello-nimo/clock").files("main").keys()].sort(),[".nojekyll","index.html"]);
+ assert.equal(repos.get("hello-nimo/clock-draft").files("main").get("README.md"),"Private notes");
+});

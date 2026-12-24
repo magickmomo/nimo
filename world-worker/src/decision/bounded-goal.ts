@@ -47,7 +47,7 @@ export function matchingGoalReceipt(contract:GoalContract,evidence:readonly numb
   if(wanted==="pick_fruit"&&!contract.targets)return;
   const target=contract.targets?.[i];
   if(wanted&&receipt&&Number.isSafeInteger(receipt.id)&&receipt.id>0&&
-    !evidence.includes(receipt.id)&&receipt.event===milestones[wanted]&&
+    !evidence.includes(receipt.id)&&(receipt.event===milestones[wanted]||wanted==="code_draft"&&receipt.event==="WEBSITE_DRAFT_SAVED")&&
     (wanted==="journal_entry"
       ? typeof receipt.journalText==="string"&&Boolean(receipt.journalText.trim())&&(target==null||receipt.journalText.toLowerCase().includes(target.toLowerCase()))
       : target==null||receipt.targets?.includes(target))&&

@@ -5,7 +5,8 @@ import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/t
 import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome} from "./action-outcome";
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
-import {executeWebsite} from "../website-projects";
+import {websiteLifecycleEnabled,type WebsiteReceipt} from "../website-lifecycle";
+import {executeWebsite,saveManagedWebsite} from "../website-projects";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {resolveAction,type PendingActionResolution} from "../decision/action-resolution";
@@ -89,11 +90,11 @@ export async function executeAction(env: Env, {
   let toolEventId:number|null=null;
   let committedEvent:string|undefined;
   let actionOutcome:ActionOutcome|null=null;
-  const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string) => {
-    const id=await log(db,kind,content,action);
+  const recordToolEvent = async (db:D1Database, kind:string, content:string, action:string,existingId?:number) => {
+    const id=existingId??await log(db,kind,content,action);
     toolEventId=id;
     committedEvent=action;
-    if(eligibleEvent({id,kind,content,action,created_at:now.toISOString()}))outcomeEventId=id;
+    if(existingId!==undefined||eligibleEvent({id,kind,content,action,created_at:now.toISOString()}))outcomeEventId=id;
     return id;
   };
   if (d.toolCall) {
@@ -114,12 +115,20 @@ export async function executeAction(env: Env, {
           await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
         }
       } else if(call.name===WEBSITE_ACTION){
-        toolOutcome=await executeWebsite(env,position,menu,call,now);
-        await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_PROJECT_OK");
+        const receipts:WebsiteReceipt[]=[];
+        toolOutcome=await executeWebsite(env,position,menu,call,now,r=>receipts.push(r));
+        const receipt=receipts[0];
+        await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
       } else if(call.name===TERMINAL_ACTION){
-        await saveTerminalProject(env,position,menu,call,now);
-        toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
-        await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_SAVED");
+        if(websiteLifecycleEnabled(env)){
+          const receipt=await saveManagedWebsite(env,position,menu,call,now);
+          toolOutcome="A persistent private website draft was saved. Nothing was run or published.";
+          await recordToolEvent(env.DB,"tool",receipt.message,receipt.event,receipt.id);
+        }else{
+          await saveTerminalProject(env,position,menu,call,now);
+          toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";
+          await recordToolEvent(env.DB,"tool",toolOutcome,"TERMINAL_DRAFT_SAVED");
+        }
       } else if(call.name===PROPOSE_MARKER){
         if(env.DISCOVERY_MARKER_ENABLED!=="true"||!menu.tools.includes(PROPOSE_MARKER))throw Error("Marker proposal is unavailable here");
         await proposeMarker(env.DB,position,call.note,now);

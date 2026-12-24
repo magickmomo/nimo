@@ -1,3 +1,4 @@
+import {websitePlannerCard,websiteLifecycleEnabled} from "../website-lifecycle";
 import {utilityPlannerCard} from "../created-tools";
 import {documentsEnabled,documentText} from "../workspace/document-policy";
 import type {Env} from "../bindings";
@@ -81,7 +82,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  const allowDocuments=documentsEnabled(env);
  if(prior?.status==="active"){
    const {ids,complete}=advanceReceipt(prior,raw);
-   const unavailable=(env.CREATED_TOOLS_DRY_RUN!=="true"&&prior.selected?.completionProof?.events.some(e=>e.action==="CREATED_TOOL_TEST_REQUESTED"))||!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
+   const unavailable=(!websiteLifecycleEnabled(env)&&prior.selected?.completionProof?.events.some(e=>/^WEBSITE_(DRAFT_SAVED|REVIEWED|VALIDATED|RELEASE_COMMITTED)$/.test(e.action)))||(env.CREATED_TOOLS_DRY_RUN!=="true"&&prior.selected?.completionProof?.events.some(e=>e.action==="CREATED_TOOL_TEST_REQUESTED"))||!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
    const status=complete?"completed":ms>=prior.expiresAt||unavailable?"expired":"active";
    if(status!=="active"||ids.length!==prior.receipts.length){
      prior={...prior,receipts:ids,status};
@@ -116,7 +117,8 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    }
    const utilities=await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)
      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
-   request=plannerRequest(planningContext({...raw,utilities,previousPursuit:previous,
+   const websites=await websitePlannerCard(env).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
+   request=plannerRequest(planningContext({...raw,websites,utilities,previousPursuit:previous,
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}}),allowDocuments);
@@ -130,7 +132,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only");
+   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};

@@ -7,6 +7,7 @@ import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
 import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
+import {websitePlannerCard} from "../website-lifecycle";
 import {readWebsiteResult} from "../website-projects";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
@@ -341,6 +342,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     menu.websitePublishing=env.WEBSITE_PUBLISH_ENABLED==="true";
     menu.tools.push(WEBSITE_ACTION);
     menu.websiteResult=await readWebsiteResult(env,state.lastTick);
+    menu.websiteCard=await websitePlannerCard(env).catch(()=>undefined);
   }
   const atUtilityTerminal=isByUtilityTerminal(position);
   if(env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
@@ -388,7 +390,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)},now)
+    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env)},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};

@@ -259,3 +259,52 @@ test("dry-run planner offers a grounded private utility project, carries review 
  assert.equal(plans,2);
  assert.doesNotMatch(JSON.stringify(requests.filter(isPlan)),/private-source-fixture/);
 });
+
+test("website progress survives an hour and leaves terminal; review closes only the exact new committed milestone",async t=>{
+ const f=fixture(t),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const revision="a".repeat(40),slug="monitor-fixture";
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",
+   CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false"});
+ const near=()=>f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ near();let calls=0,plans=0,actors=0,proof;
+ const payloads=[];
+ f.env.WORKSHOP_WRITER={fetch:async(url,init)=>{
+   assert.equal(url,"https://workshop.internal/projects");
+   const a=JSON.parse(init.body);calls++;
+   if(a.operation==="save_draft")return Response.json({status:"saved",slug,revision,hasIndex:true});
+   assert.equal(a.operation,"review");assert.equal(a.revision,revision);
+   return Response.json({status:"reviewed",slug,revision,hasIndex:true,issues:[],check:"static_entrypoint_only"});
+ }};
+ const choose=(goal,action,contains)=>Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected:{...answer.selected,goal,firstStep:"Visit terminal",successCriteria:["Verified milestone"],completionProof:{events:[{action,contains}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}})}]}],usage:{input_tokens:5000,output_tokens:150}});
+ const act=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{...now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body),c=context(p);payloads.push(p);
+   if(isPlan(p)){
+     assert.equal(c.utilities.mode,"draft_only");
+     if(++plans===1){assert.deepEqual(c.websites.existing,[]);return choose("Create website draft","WEBSITE_DRAFT_SAVED",null);}
+     assert.equal(c.websites.existing[0].id,slug);assert.equal(c.websites.existing[0].stage,"draft_saved");
+     assert.equal(c.previousPursuit.status,"completed");assert.ok(!c.localMenu.tools.includes("manage_website"));
+     proof=c.websites.existing[0].proof;return choose("Review website","WEBSITE_REVIEWED",proof);
+   }
+   ++actors;
+   if(actors===1)return act({action:"write_code_draft",slug,indexHtml:"<h1>private-source-website-fixture</h1>",readme:"Monitor",stylesheet:null,script:null});
+   if(actors===3){
+     assert.equal(c.websites.existing[0].proof,proof);assert.ok(c.websites.existing[0].nextActions.includes("review"));
+     return act({action:"manage_website",operation:"review",slug,revision,file:null,content:null,offset:null,date:null,files:null});
+   }
+   return actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_DRAFT_SAVED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"completed");
+ f.sqlite.exec("UPDATE world_position SET x=4,y=4");
+ f.advance(3600001);assert.equal((await tick(f.env)).status,"hourly_planned");
+ near();f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_REVIEWED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(calls,2);assert.equal(plans,2);
+ assert.doesNotMatch(JSON.stringify(payloads.filter(isPlan)),/private-source-website-fixture/);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%private-source-website-fixture%'").get().n,0);
+ console.log("Website lifecycle fixture input bytes (planner/actor)",payloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
