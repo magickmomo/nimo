@@ -378,3 +378,63 @@ test("Terminal wizard owns the next turn, survives failures and critical needs, 
  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WEBSITE_WORKSPACE_EXITED'").get().n,1);
  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%private preview sentinel%'").get().n,0);
 });
+
+test("reviewed website inherits active publishing pursuit even when actor goal is null; exit and exact release remain voluntary",async t=>{
+ const f=fixture(t),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const slug="observation-notes",revision="a".repeat(40),release="b".repeat(40);
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false"});
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ f.sqlite.prepare("INSERT INTO website_lifecycle(slug,revision,stage,updated_at) VALUES(?,?,'reviewed',?)").run(slug,revision,new Date().toISOString());
+ const goal="Publish the reviewed website as a committed release";
+ const why="Continue an existing project instead of duplicating it.";
+ const successCriteria=["Publish the existing reviewed draft, not a duplicate.","Record the exact release receipt; do not claim live deployment."];
+ const firstStep="Reopen the reviewed project and select the release files.";
+ let proof,actors=0,plans=0,publishCalls=0;
+ const modalPayloads=[];
+ f.env.WORKSHOP_WRITER={fetch:async(_url,init)=>{
+  const a=JSON.parse(init.body);
+  if(a.operation==="inspect")return Response.json({status:"ok",slug,revision,hasIndex:true,files:[{name:"index.html",bytes:40},{name:"styles.css",bytes:20}],nextOffset:null});
+  assert.equal(a.operation,"publish");assert.equal(a.slug,slug);assert.equal(a.revision,revision);assert.deepEqual(a.files,["index.html","styles.css"]);publishCalls++;
+  return Response.json({status:"release_committed",slug,revision:release,draftRevision:revision,deploymentVerified:false});
+ }};
+ const inspect=()=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"manage_website",operation:"inspect",slug,revision:null,file:null,content:null,offset:null,date:null,files:null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body),c=context(p);
+   if(isPlan(p)){
+     plans++;proof=c.websites.existing[0].proof;
+     return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected:{type:"problem",goal,why,successCriteria,firstStep,completionProof:{events:[{action:"WEBSITE_RELEASE_COMMITTED",contains:proof}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}})}]}],usage:{input_tokens:5000,output_tokens:150}});
+   }
+   actors++;
+   if(actors===1||actors===3){
+     assert.equal(c.currentIntention,null);assert.equal(c.hourlyPursuit.goal,goal);
+     return inspect();
+   }
+   if(actors===2||actors===4||actors===6){
+     assert.equal(p.tools[0].name,"choose_website_step");assert.equal(p.tools.length,1);
+     assert.equal(c.project,slug);assert.equal(c.revision,revision);assert.ok(c.choices.some(x=>x.choice==="exit"));
+     if(actors===6){
+       assert.equal(c.hourlyPursuit,undefined);assert.equal(c.goal,null);
+       return Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice:"exit",file:null,content:null,offset:null,date:null,files:null})}],usage:{input_tokens:200,output_tokens:25}});
+     }
+     assert.equal(f.state().currentGoal,null);assert.equal(c.goal,goal);
+     assert.deepEqual(c.hourlyPursuit,{goal,why,successCriteria,firstStep,expiresAt:f.state().hourlyPlanning.expiresAt,verifiedMilestones:{matched:0,required:1}});
+     assert.ok(c.choices.some(x=>x.choice==="publish"));modalPayloads.push(p);
+     return Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice:actors===2?"exit":"publish",file:null,content:null,offset:null,date:null,files:actors===2?null:["index.html","styles.css"]})}],usage:{input_tokens:200,output_tokens:25}});
+   }
+   assert.equal(actors,5);assert.equal(c.hourlyPursuit,undefined);assert.equal(c.completedHourlyPursuit.goal,goal);return inspect();
+ });
+ const step=async()=>{f.advance(120000);assert.equal((await tick(f.env)).status,"ok");};
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ await step();await step(); // optional exit does not falsely complete the pursuit
+ assert.equal(f.state().hourlyPlanning.status,"active");assert.equal(publishCalls,0);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM website_interaction").get().n,0);
+ await step();await step();
+ assert.equal(publishCalls,1);
+ const receipt=f.sqlite.prepare("SELECT content FROM events WHERE action='WEBSITE_RELEASE_COMMITTED'").get();
+ assert.match(receipt.content,new RegExp(proof));
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_RELEASE_COMMITTED'").run(new Date().toISOString());
+ await step();assert.equal(f.state().hourlyPlanning.status,"completed");
+ await step(); // reopening after verified completion never resurrects the old hourly pursuit
+ assert.equal(plans,1);assert.equal(actors,6);assert.equal(publishCalls,1);
+ console.log("Website pursuit modal input bytes",modalPayloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
