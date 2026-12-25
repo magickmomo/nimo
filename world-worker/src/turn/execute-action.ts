@@ -22,8 +22,8 @@ import { REWARD_POINTS, inspectScore, recordReward } from "../rewards";
 import { inspectVending, attemptPurchase, buyMiningHelmet, type vendingSnapshot } from "../vending";
 import { verifiedActivityEvidence, type NoveltyEvidence } from "../curiosity";
 import { askOracle, recentOracle } from "../oracle";
-import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult, nearObject, type SaleQuote } from "../garden";
-import { pickFlowers, plantFlowerSeed, discardWildflower } from "../wildflowers";
+import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult,buyTrowel, nearObject, type SaleQuote } from "../garden";
+import { pickFlowers, plantFlowerSeed, discardWildflower, editWildflowerPatch } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
 import { buySketchbookResult, beginSketchResult, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
@@ -276,6 +276,13 @@ export async function executeAction(env: Env, {
           seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
           completed:true
         });
+      } else if (call.name === "edit_wildflower_patch") {
+        if(!menu.tools.includes(call.name)||!menu.editFlowerPatchIds?.includes(call.patchId)||
+          (call.destination!=="clear"&&!menu.editFlowerDirections?.includes(call.destination)))throw Error("Patch edit not available here");
+        const edited=await editWildflowerPatch(env.DB,position,call.patchId,call.destination,decisionKey);
+        toolOutcome=edited.message;
+        actionOutcome=edited.outcome;
+        await recordToolEvent(env.DB,"tool",toolOutcome,edited.event,edited.eventId);
       } else if (call.name === "plant_wildflower_seed") {
         if(!menu.flowerPlantDirections.includes(call.direction))throw Error("Cannot plant there");
         const planted=await plantFlowerSeed(env.DB,position,call.direction,decisionKey);
@@ -449,6 +456,10 @@ export async function executeAction(env: Env, {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
         const itemId=call.itemId;
         const purchase=await traced(env.DB,"vending",`Attempt to buy ${itemId}`,async()=>{
+          if(itemId==="trowel"){
+            const result=await buyTrowel(env.DB,position,decisionKey);
+            return {...result,item:{id:itemId,price:itemDefinition(itemId).buyPrice},coins:vending.coins-itemDefinition(itemId).buyPrice,success:true,firstAttempt:true};
+          }
           if(itemId==="mining_helmet")return buyMiningHelmet(env.DB,position);
           if(isAllotmentSeed(itemId)||itemId==="sketchpad"){
             const price=itemDefinition(itemId).buyPrice;
@@ -500,13 +511,13 @@ export async function executeAction(env: Env, {
       }
       if(call.name===DRAFT_ACTION)return {toolOutcome:"Private draft could not be saved.",verifiedExperience,
         noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect:undefined,newActionResolution:undefined,newSaleQuote:undefined,pickedFruit:undefined};
-      toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : "WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
+      toolOutcome = `${call.name === "travel_to" ? "TRAVEL" : call.name === "inspect" ? "INSPECT" : call.name === "remember_object" ? "OBJECT NOTE" : call.name === "buy_item" ? "PURCHASE" : call.name==="edit_wildflower_patch"?"PATCH EDIT":"WRITE"} FAILED: ${err instanceof Error ? err.message : String(err)}`;
       if(call.name==="travel_to") {
         const reason=err instanceof JourneyError ? err.code : "execution_error";
         toolOutcome=JSON.stringify({attempted:{x:call.x,y:call.y},actual:displayPoint(await getPosition(env.DB)),reason});
       }
       await recordReward(env.DB,decisionKey,call.name,REWARD_POINTS.failedAction,toolOutcome);
-      await recordToolEvent(env.DB, "tool", toolOutcome, call.name === "travel_to" ? "TRAVEL_ERROR" : call.name === "inspect" ? "INSPECT_ERROR" : call.name === "remember_object" ? "OBJECT_NOTE_ERROR" : call.name === "buy_item" ? "PURCHASE_ERROR" : "WRITE_ERROR");
+      await recordToolEvent(env.DB, "tool", toolOutcome, call.name === "travel_to" ? "TRAVEL_ERROR" : call.name === "inspect" ? "INSPECT_ERROR" : call.name === "remember_object" ? "OBJECT_NOTE_ERROR" : call.name === "buy_item" ? "PURCHASE_ERROR" : call.name==="edit_wildflower_patch"?"WILDFLOWER_EDIT_ERROR":"WRITE_ERROR");
       verifiedExperience={type:"failure",subject:call.name,reason:err instanceof Error?err.message:String(err)};
     }
   }

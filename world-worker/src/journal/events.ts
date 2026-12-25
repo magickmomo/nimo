@@ -6,7 +6,7 @@ export const INTENTION_RATIONALE = "INTENTION_UPDATE";
 
 const FAILURE_PREFIX="NIMO_DECISION_FAILURE_V1 ";
 const actions:Readonly<Record<string,string>>={
-  travel_to_object:"travel",travel_to:"travel",pick_fruit:"pick fruit",pick_flowers:"pick flowers",
+  travel_to_object:"travel",travel_to:"travel",pick_fruit:"pick fruit",pick_flowers:"pick flowers",edit_wildflower_patch:"edit a wildflower patch",
   eat_fruit:"eat",eat_item:"eat",plant_seed:"plant a seed",plant_wildflower_seed:"plant a seed",
   harvest_crop:"harvest",water_plot:"water a plot",buy_item:"buy something",sell_item:"sell something",
   confirm_sale:"sell something",inspect:"inspect something",update_project:"update a project",

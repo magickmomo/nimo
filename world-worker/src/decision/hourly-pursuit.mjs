@@ -38,7 +38,9 @@ export function planningContext(c){
   ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
   knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,60),note:text(o.note,90),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
   localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:allowDocuments?c.tools:c.tools?.filter(t=>!documentAction(t)),localMenu:c.menu?{tools:allowDocuments?c.menu.tools:c.menu.tools.filter(t=>!documentAction(t)),travelObjectIds:c.menu.travelObjectIds}:null,
-  food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.wildflowers,
+  ...(c.menu?.worldEditing?{worldEditing:{...c.menu.worldEditing,trowel:"store_001 sells a reusable trowel for "+itemDefinition("trowel").buyPrice+" coins, one slot; edit_wildflower_patch: patch in reach, empty direction adjacent to you, or clear."}}:{}),
+  food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.menu?.worldEditing&&c.wildflowers?
+    {patchFields:"id,x,y,blooms (one-based)",patches:c.wildflowers.patches.map(p=>[p.id,p.x+1,p.y+1,p.blooms]),inventory:c.wildflowers.inventory}:c.wildflowers,
   projects:(allowDocuments?c.projects:c.projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")))).slice(0,8).map(p=>({id:p.id,title:text(p.title,120),status:p.status,objective:text(p.objective,350),nextStep:text(p.next_step,350),progress:text(p.progress_note,400)})),...(allowDocuments?{workspace:c.workspace}:{}),sketchbook:c.sketchbook,
   oracle:c.oracle,memories:(allowDocuments?c.memories:c.memories.filter(m=>!documentMemory(m))).slice(0,16).map(m=>({id:m.id,subject:text(m.subject,80),statement:text(m.statement,220),confidence:m.confidence,status:m.status})),
   recentOutcomeCounts:counts,recentEvidence:history.slice(0,20).map(e=>({id:e.id,action:e.action,kind:e.kind,at:e.created_at,content:text(e.content,120)}))};
@@ -85,14 +87,14 @@ const candidate={type:"object",additionalProperties:false,required:["type","purs
 // Only committed tool outcomes, not attempts, quotes or model assertions.
 const websiteEvents=["WEBSITE_DRAFT_SAVED","WEBSITE_REVIEWED","WEBSITE_VALIDATED","WEBSITE_RELEASE_COMMITTED"];
 const browserEvents=["WEBSITE_OPENED","WEBSITE_INTERACTED"];
-export const successEvents=[...websiteEvents,...browserEvents,"PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
+export const successEvents=[...websiteEvents,...browserEvents,"PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","FLOWER_SEED_PLANTED","WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
 const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
 const counter={type:["integer","null"]};
-const completionProof=(allowDocuments,allowDryRun,websites,browser)=>({anyOf:[{type:"null"},object({
- events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a))&&(browser||!browserEvents.includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
+const completionProof=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>({anyOf:[{type:"null"},object({
+ events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a))&&(browser||!browserEvents.includes(a))&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
 })]});
-const selected=(allowDocuments,allowDryRun,websites,browser)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser)});
+const selected=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser,worldEditing)});
 export function plannerRequest(context,allowDocuments=true){
  const dryRun=context.utilities?.mode==="draft_only";
  const browser=Number(context.websites?.browser?.remaining)>0;
@@ -101,9 +103,9 @@ export function plannerRequest(context,allowDocuments=true){
    :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
  input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains. Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. Match releaseProof exactly.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
- text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser)}}}}};
+ text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser,!!context.worldEditing)}}}}};
 }
-export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false,browser=false){
+export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false,browser=false,worldEditing=false){
  const validText=(v,n=500)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
@@ -115,7 +117,7 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
+   !proof.events.every(e=>successEvents.includes(e?.action)&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(e.action))&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
@@ -133,6 +135,15 @@ export function matchesCompletionEvent(requirement,event,raw){
  if(websiteEvents.includes(event.action)){
    const match=/^Website milestone (WEBSITE_[A-Z_]+) proof ([a-f0-9]{24})\.$/.exec(content);
    return !!match&&match[1]===event.action&&(wanted===match[2]||event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null);
+ }
+ if(event.action==="WILDFLOWER_PATCH_MOVED"||event.action==="WILDFLOWER_PATCH_CLEARED"){
+   const move=event.action==="WILDFLOWER_PATCH_MOVED";
+   const match=move?/^Moved (wildflowers_[a-z0-9_]+) from \(\d+, \d+\) to \((\d+), (\d+)\); preserved \d+ blooms and regrowth\.$/.exec(content):
+     /^Cleared (wildflowers_[a-z0-9_]+) at \(\d+, \d+\); patch removed, one planting space freed\.$/.exec(content);
+   if(!match||!Array.isArray(raw.wildflowers?.patches))return false;
+   const current=raw.wildflowers.patches.find(p=>p.id===match[1]);
+   return (move?current?.x+1===Number(match[2])&&current?.y+1===Number(match[3]):!current)&&
+     (wanted===null||content.toLowerCase().includes(wanted));
  }
  if(event.action==="CREATED_TOOL_TEST_REQUESTED"){
    const match=/^Test requested for ([a-z][a-z0-9-]{0,31}) \(revision ([1-9]\d*)\)\. Code execution is disabled; nothing ran or passed\.$/.exec(content);
@@ -210,7 +221,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
-  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0);
+  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0,!!ctx.worldEditing);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});

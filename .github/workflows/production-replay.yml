@@ -8,9 +8,9 @@ on:
         required: true
         type: string
       comparison:
-        description: Control, compact spatial context, or symptom-gated meal recall comparison
+        description: Control or matched experiment comparison
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true

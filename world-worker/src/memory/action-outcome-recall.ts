@@ -45,6 +45,7 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
       .filter((p) => p.ready && menu.harvestPlotIds?.includes(p.id))
       .map((p) => p.crop ?? "turnip"),
     buy_item: menu.vendingItemIds,
+    edit_wildflower_patch: menu.editFlowerPatchIds??[],
     sell_item: menu.saleItems,
     discard_fruit: menu.discardFruitChoices ?? menu.heldFruit,
     discard_wildflower: menu.heldFlowerKinds,
@@ -52,8 +53,8 @@ export function actionEvidenceQuery({ menu, garden, needs, goal, vending, mealsO
   for (const action of menu.tools) {
     for (const target of new Set(targets[action] ?? [])) {
       const conditions = full ? ["bag_full"] : [];
-      if (action === "buy_item" && vending?.inspected) {
-        const price = vending.items.find((i) => i.id === target)?.price;
+      if (action === "buy_item" && vending && (target==="trowel"||vending.inspected)) {
+        const price = target==="trowel"?itemDefinition("trowel").buyPrice:vending.items.find((i) => i.id === target)?.price;
         if (price !== undefined && price > vending.coins) {
           resources.add("coins");
           conditions.push("insufficient_coins");

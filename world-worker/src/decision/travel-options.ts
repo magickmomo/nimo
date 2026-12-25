@@ -61,6 +61,9 @@ export function travelOptions(context:TravelContext) {
     offer("buy_item",vending.machineId,menu.vendingItemIds.includes(item.id),
       describe(purchaseResourceBlocker(item.id,vending.coins,garden)),item.id);
   }
+  if(menu.worldEditing&&!garden.inventory.some(i=>i.kind==="trowel"))
+    offer("buy_item","store_001",menu.vendingItemIds.includes("trowel"),
+      describe(purchaseResourceBlocker("trowel",vending.coins,garden)),"trowel");
   function key(tool:DecisionTool){
     switch(tool.name){
       case "pick_fruit":return "pick_fruit("+tool.treeId+")";

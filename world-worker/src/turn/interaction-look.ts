@@ -14,12 +14,12 @@ export function interactionLook(call:DecisionTool|null,from:Point,
   switch(call.name){
     case "inspect":target=objectAt(destination(from,call.direction))??undefined;break;
     case "pick_fruit":target=objectById(call.treeId);break;
-    case "pick_flowers":target=flowers.find(p=>p.id===call.patchId);break;
+    case "edit_wildflower_patch":case "pick_flowers":target=flowers.find(p=>p.id===call.patchId);break;
     case "plant_wildflower_seed":target=destination(from,call.direction);break;
     case "plant_seed":case "water_plot":case "harvest_crop":target=plots.find(p=>p.id===call.plotId);break;
     case "take_can":case "fill_can":target=objectById("well_001");break;
     case "sell_item":case "confirm_sale":case "cancel_sale":target=objectById("store_001");break;
-    case "buy_item":target=objectById("vending_001");break;
+    case "buy_item":target=objectById(call.itemId==="trowel"?"store_001":"vending_001");break;
     case "ask_oracle":target=objectById("oracle_001");break;
     case "hang_artwork":target=objectById(GALLERY_WALL_ID);break;
     case "manage_website":case "manage_tool":case "write_code_draft":target=objectById(TERMINAL_ID);break;

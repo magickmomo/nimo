@@ -5,7 +5,7 @@ import {unpackGalleryInk} from "../../../shared/world-model/gallery-wall";
 import {useEffect,useMemo,useRef} from "react";
 import {objectById,observableProperties} from "../../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
-import {objectOptions,saleShelf} from "./world-object-options";
+import {objectOptions,saleShelf,trowelShelf} from "./world-object-options";
 import {gardenObjectTitle} from "./garden-object-names";
 import TerminalWebsites from "./terminal-websites";
 import {SketchCanvas} from "../artworks/sketch-canvas";
@@ -67,7 +67,7 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
   const {name,nimoLabel}=gardenObjectTitle(object,detail?.label);
   const stock=object.kind==="store"||object.kind==="machine";
   const primary:ObjectView=object.kind==="gallery_wall"?"exhibition":stock?"stock":object.kind==="tree"?"fruit":"options";
-  const primaryLabel=object.kind==="gallery_wall"?"View displayed sketch":object.kind==="store"?"See what it buys":object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
+  const primaryLabel=object.kind==="gallery_wall"?"View displayed sketch":object.kind==="store"?(trowelShelf(data)?"Browse shop":"See what it buys"):object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
   const options=objectOptions(data,object);
   const shelves=data.vending?.items.length?data.vending.items:VENDING_ITEMS;
   const latest=detail?.observations[0];
@@ -114,7 +114,7 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
         <>Nimo last saw {tree.last_seen_stock??"an unknown number of"} {tree.seen_fruit} fruit. This isn’t live stock.</>:
         <>Nimo hasn’t recorded fruit on this tree yet.</>}</p>}
       {view==="stock"&&(object.kind==="store"?<>
-        <p>The shop buys from Nimo rather than selling stock.</p>
+        {trowelShelf(data)?<><p>For sale</p><ul className="garden-object-shelf"><li><strong>{trowelShelf(data)!.label}</strong><span>{trowelShelf(data)!.owned?"Owned":trowelShelf(data)!.price+" coins"}</span><small>Reusable · 1 bag slot · moves or clears wildflower patches</small></li></ul><p>The shop buys</p></>:<p>The shop buys from Nimo rather than selling stock.</p>}
         <ul className="garden-object-shelf">{saleShelf(data).map(item=>
           <li key={item.id}><strong>{item.label}</strong><span>{item.price} coin{item.price===1?"":"s"} each{item.count? ` · ${item.count} held`:""}</span></li>)}</ul>
       </>:<>

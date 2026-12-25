@@ -3,6 +3,12 @@ import {objectAt,withinOracleInteractionArea,type WorldObject} from "../../../sh
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
 import {getBudgetPause,type Snapshot} from "./world-snapshot";
 
+export const worldEditingEnabled=(data:Snapshot)=>data.world?.state?.tools?.includes("edit_wildflower_patch")===true;
+export function trowelShelf(data:Snapshot){
+  if(!worldEditingEnabled(data))return null;
+  const item=itemDefinition("trowel");
+  return {label:item.label,price:item.buyPrice,owned:!!data.garden?.inventory.some(i=>i.kind==="trowel")};
+}
 export function saleShelf(data:Snapshot){
   const bag=[...(data.food?.inventory??[]).map(i=>i.fruit),...(data.garden?.inventory??[]).map(i=>i.kind),
     ...(data.wildflowers?.inventory??[]).map(i=>i.kind)];
@@ -31,8 +37,10 @@ export function objectOptions(data:Snapshot,object:WorldObject){
     }
     case "machine":
       return [title("Buy item",place??(!data.vending?.inspected?"Needs to inspect the machine":null)),inspect];
-    case "store":
-      return [title("Sell item",place??(!saleShelf(data).some(i=>i.count)?"Nothing saleable in the bag":null)),inspect];
+    case "store":{
+      const trowel=trowelShelf(data);
+      return [...(trowel?[title("Buy garden trowel",place??(trowel.owned?"Already owned":room===0?"Bag full":(data.garden?.coins??0)<trowel.price?"Not enough coins":null))]:[]),title("Sell item",place??(!saleShelf(data).some(i=>i.count)?"Nothing saleable in the bag":null)),inspect];
+    }
     case "well":
       return [can?title("Refill can",place??(can.water_units>=3?"Can already full":null)):
         title("Take watering can",place??(room===0?"Can try · bag full":null)),inspect];

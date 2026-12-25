@@ -29,14 +29,49 @@ export function visibleFlowerPatches(position:Point,patches:readonly FlowerPatch
    : [];
  });
 }
-export function plantableDirections(position:Point,patches:readonly FlowerPatch[]):Direction[]{
- if(patches.length>=FLOWER_PATCH_LIMIT)return [];
+export type PatchEditDestination=Direction|"clear";
+export function editablePatchIds(position:Point,patches:readonly FlowerPatch[]):string[]{
+ return patches.filter(p=>flowerInReach(position,p)).map(p=>p.id);
+}
+export function openGardenDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[]):Direction[]{
  const directions:Direction[]=["north","east","south","west"];
  return directions.filter(d=>{
   const tile=destination(position,d);
-  return isWalkable(tile)&&!patches.some(p=>p.x===tile.x&&p.y===tile.y);
+  return isWalkable(tile)&&![...patches,...occupied].some(p=>p.x===tile.x&&p.y===tile.y);
  });
 }
+export function plantableDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[]):Direction[]{
+ return patches.length>=FLOWER_PATCH_LIMIT?[]:openGardenDirections(position,patches,occupied);
+}
+const coordinate=(p:Point)=>"("+(p.x+1)+", "+(p.y+1)+")";
+export async function editWildflowerPatch(db:D1Database,pos:Point,patchId:string,choice:PatchEditDestination,key:string){
+ const state=await wildflowerSnapshot(db);
+ const patch=state.patches.find(p=>p.id===patchId);
+ if(!patch||!flowerInReach(pos,patch))throw Error("Stand on or directly next to the patch");
+ if(!await db.prepare("SELECT 1 FROM garden_inventory WHERE kind='trowel'").first())throw Error("A garden trowel is required");
+ const target=choice==="clear"?null:destination(pos,choice);
+ if(target&&!openGardenDirections(pos,state.patches).includes(choice as Direction))throw Error("Choose an empty adjacent grass tile");
+ // Keep the same row on relocation; clear leaves a permanent transaction
+ // receipt containing the original ID, position and growth state.
+ const condition="EXISTS(SELECT 1 FROM garden_inventory WHERE kind='trowel') AND EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND x=? AND y=? AND blooms=? AND regrow_at IS ? AND planted_at=?)";
+ const occupied=target?" AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?)":"";
+ const params:(string|number|null)[]=[patchId,patch.x,patch.y,patch.blooms,patch.regrow_at,patch.planted_at];
+ if(target)params.push(target.x,target.y,target.x,target.y,target.x,target.y);
+ const receipt=JSON.stringify({patchId,from:{x:patch.x+1,y:patch.y+1},to:target?{x:target.x+1,y:target.y+1}:null,blooms:patch.blooms,plantedAt:patch.planted_at,regrowAt:patch.regrow_at});
+ const event=target?"WILDFLOWER_PATCH_MOVED":"WILDFLOWER_PATCH_CLEARED";
+ const message=target?"Moved "+patchId+" from "+coordinate(patch)+" to "+coordinate(target)+"; preserved "+patch.blooms+" blooms and regrowth.":
+  "Cleared "+patchId+" at "+coordinate(patch)+"; patch removed, one planting space freed.";
+ const results=await db.batch([
+  guard(db,key,target?"move_wildflower_patch":"clear_wildflower_patch",receipt,condition+occupied,params),
+  target?db.prepare("UPDATE wildflower_patches SET x=?,y=? WHERE id=?").bind(target.x,target.y,patchId):
+   db.prepare("DELETE FROM wildflower_patches WHERE id=?").bind(patchId),
+  db.prepare("INSERT INTO events(kind,action,content) VALUES('tool',?,?)").bind(event,message)
+ ]);
+ return {message,event,eventId:results[2].meta.last_row_id,
+  outcome:{action:"edit_wildflower_patch",target:patchId,result:"applied" as const,changes:[],
+   transitions:[{fact:"patchPosition",before:coordinate(patch),after:target?coordinate(target):"cleared"}]}};
+}
+
 export function flowerRegrowth(patch:FlowerPatch,now:number):{blooms:number;regrow_at:number|null}{
  let blooms=patch.blooms;
  let due=patch.regrow_at;
@@ -73,7 +108,7 @@ export async function flowerInventoryRoom(db:D1Database):Promise<number>{
  return INVENTORY_CAPACITY-(garden?.n??0)-(food?.n??0)-(flowers?.n??0);
 }
 const ROOM_SQL="((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory))";
-function guard(db:D1Database,key:string,action:string,detail:string,condition:string,params:(string|number)[]){
+function guard(db:D1Database,key:string,action:string,detail:string,condition:string,params:(string|number|null)[]){
  return db.prepare("INSERT INTO garden_transactions(source_key,action,detail) SELECT ?,CASE WHEN ("+condition+") THEN ? ELSE NULL END,?")
   .bind(key,...params,action,detail);
 }
@@ -110,19 +145,21 @@ export async function plantFlowerSeed(db:D1Database,pos:Point,direction:Directio
   throw Error("No planting space there, or wildflower patch limit reached");
  const seed=state.inventory.find(item=>item.kind==="flower_seed");
  if(!seed)throw Error("No wildflower seed carried");
- const id="wildflowers_"+(tile.x+1)+"_"+(tile.y+1);
+ const serial=/^decision:(\d+)$/.exec(key)?.[1]??crypto.randomUUID().slice(0,8);
+ const id="wildflowers_"+(tile.x+1)+"_"+(tile.y+1)+"_"+serial;
  const now=Date.now();
  await db.batch([
   guard(db,key,"plant_wildflower_seed",id,
    "EXISTS(SELECT 1 FROM wildflower_inventory WHERE id=? AND kind='flower_seed') AND "+
    "NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND "+
+   "NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?) AND "+
    "(SELECT COUNT(*) FROM wildflower_patches)<?",
-   [seed.id,tile.x,tile.y,FLOWER_PATCH_LIMIT]),
+   [seed.id,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,FLOWER_PATCH_LIMIT]),
   db.prepare("DELETE FROM wildflower_inventory WHERE id=? AND kind='flower_seed'").bind(seed.id),
   db.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,regrow_at,planted_at) VALUES(?,?,?,0,?,?)")
    .bind(id,tile.x,tile.y,now+FLOWER_REGROW_MS,now),
  ]);
- return {id,message:"Planted a wildflower seed at ("+(tile.x+1)+","+(tile.y+1)+"); first blooms in about five minutes."};
+ return {id,message:"Planted a wildflower seed "+id+" at ("+(tile.x+1)+","+(tile.y+1)+"); first blooms in about five minutes."};
 }
 export async function discardWildflower(db:D1Database,kind:"wildflower"|"flower_seed",key:string){
  const item=await db.prepare("SELECT id FROM wildflower_inventory WHERE kind=? ORDER BY id LIMIT 1")

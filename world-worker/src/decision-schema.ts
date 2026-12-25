@@ -4,6 +4,7 @@ import {markerNote} from "./world/discovery-marker";
 import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 import {isAllotmentSeed,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
 import {vendingItem,type VendingItemId} from "./vending";
+import type {PatchEditDestination} from "./wildflowers";
 // Validate the model's public decision contract before any tool can run.
 // Only narrow, unambiguous compatibility repairs are allowed.
 import {WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER} from "./action-menu";
@@ -40,12 +41,13 @@ export type DecisionTool =
   | { name: "pick_fruit"; treeId: string }
   | { name: "rest" }
   | { name: "pick_flowers"; patchId:string }
+  | { name: "edit_wildflower_patch"; patchId:string; destination:PatchEditDestination }
   | { name: "plant_wildflower_seed"; direction:"north"|"south"|"east"|"west" }
   | { name: "discard_wildflower"; kind:"wildflower"|"flower_seed" }
   | { name: "eat_item"; item: EdibleItem }
   | { name: "eat_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "discard_fruit"; fruit: "amber"|"blue"|"red" }
-  | { name: "buy_item"; itemId: VendingItemId }
+  | { name: "buy_item"; itemId: VendingItemId|"trowel" }
   | { name: "create_project"; title:string; objective:string; nextStep:string }
   | { name: "update_project"; projectId:number; nextStep:string; progressNote:string; status:"active"|"paused"|"completed"|"abandoned" }
   | { name:"take_can"|"fill_can" }
@@ -67,7 +69,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","edit_wildflower_patch","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -157,6 +159,9 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       if(!string(tool.patchId,40)||!/^wildflowers_[a-z0-9_]+$/.test(tool.patchId))
         fail("Invalid wildflower patch ID");
       toolCall={name:"pick_flowers",patchId:tool.patchId};
+    } else if (tool.name === "edit_wildflower_patch") {
+      if(!string(tool.patchId,40)||!/^wildflowers_[a-z0-9_]+$/.test(tool.patchId)||![...DIRECTIONS,"clear"].includes(String(tool.destination)))fail("Invalid patch edit");
+      toolCall={name:"edit_wildflower_patch",patchId:tool.patchId,destination:tool.destination as PatchEditDestination};
     } else if (tool.name === "plant_wildflower_seed") {
       if(!DIRECTIONS.includes(String(tool.direction)))fail("Planting requires a cardinal direction");
       toolCall={name:"plant_wildflower_seed",direction:tool.direction as "north"|"south"|"east"|"west"};
@@ -214,8 +219,8 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       toolCall={name:"update_project",projectId:tool.projectId as number,nextStep:tool.nextStep,progressNote:tool.progressNote,status:tool.status as "active"|"paused"|"completed"|"abandoned"};
     } else if (tool.name === "buy_item") {
       const item=typeof tool.itemId==="string"?vendingItem(tool.itemId):undefined;
-      if(!item)fail("Unknown vending item");
-      toolCall={name:"buy_item",itemId:item.id};
+      if(!item&&tool.itemId!=="trowel")fail("Unknown vending item");
+      toolCall={name:"buy_item",itemId:item?.id??"trowel"};
     } else if (tool.name === "take_can" || tool.name === "fill_can") {
       toolCall={name:tool.name};
     } else if (tool.name === "plant_seed" || tool.name === "water_plot" || tool.name === "harvest_crop") {
