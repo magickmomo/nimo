@@ -1,17 +1,18 @@
 import type {Env} from "./bindings";
 import {websiteLifecycleEnabled} from "./website-lifecycle";
+import {browserSteps,websiteBrowserEnabled,websiteBrowserRemaining,websiteUseProof} from "./website-browser";
 import type {WebsiteAction} from "./website-projects";
 
 type Stage="empty"|"draft_saved"|"reviewed"|"validated"|"release_committed";
-type Row={slug:string;revision:string;files_json:string;next_offset:number|null;review_attempted:number;review_issues:number;needs_refresh:number;result_key:string|null;stage:Stage|null;current_revision:string|null};
-export type WebsiteChoice="review"|"read"|"edit"|"delete"|"import"|"publish"|"unpublish"|"refresh"|"more_files"|"exit";
+type Row={slug:string;revision:string;files_json:string;next_offset:number|null;review_attempted:number;review_issues:number;needs_refresh:number;result_key:string|null;stage:Stage|null;current_revision:string|null;release_revision:string|null};
+export type WebsiteChoice="review"|"read"|"edit"|"delete"|"import"|"publish"|"unpublish"|"refresh"|"more_files"|"exit"|"browse"|"interact";
 export type WebsiteInteraction={slug:string;revision:string;stage:Stage;files:string[];nextOffset:number|null;reviewAttempted:boolean;reviewIssues:boolean;needsRefresh:boolean;choices:WebsiteChoice[];result?:Record<string,unknown>};
 export const websiteBrowseOperations=["list","legacy","create","inspect"] as const;
 const fileName=(v:unknown):v is string=>typeof v==="string"&&v.length<=100&&/^([a-zA-Z0-9_-]+\/){0,3}[a-zA-Z0-9_-]+\.(html|css|js|json|svg|txt|md)$/.test(v);
 const fileNames=(files:unknown):string[]=>Array.isArray(files)?[...new Set(files.map(f=>typeof f==="string"?f:f?.name).filter(fileName))].slice(0,32):[];
 const offset=(v:unknown):number|null=>Number.isSafeInteger(v)&&Number(v)>0?Number(v):null;
 const validDate=(s:unknown):s is string=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s);
-const readRow=(env:Env)=>env.DB.prepare("SELECT s.*,l.stage,l.revision AS current_revision FROM website_interaction s LEFT JOIN website_lifecycle l ON l.slug=s.slug WHERE s.id=1").first<Row>();
+const readRow=(env:Env)=>env.DB.prepare("SELECT s.*,l.stage,l.revision AS current_revision,l.release_revision FROM website_interaction s LEFT JOIN website_lifecycle l ON l.slug=s.slug WHERE s.id=1").first<Row>();
 export async function knownWebsite(env:Env,slug:string){
  return !!await env.DB.prepare("SELECT slug FROM website_lifecycle WHERE slug=?").bind(slug).first();
 }
@@ -41,7 +42,7 @@ export function nextWebsiteChoices(stage:Stage,files:string[],publishing:boolean
  if(publishing&&stage==="release_committed")choices.push("unpublish");
  choices.push("exit");return choices;
 }
-export async function websiteInteraction(env:Env):Promise<WebsiteInteraction|undefined>{
+export async function websiteInteraction(env:Env,now=new Date()):Promise<WebsiteInteraction|undefined>{
  if(!websiteLifecycleEnabled(env))return undefined;
  const row=await readRow(env);if(!row)return undefined;
  const files=fileNames(JSON.parse(row.files_json));const stage=row.stage??"empty";
@@ -53,6 +54,10 @@ export async function websiteInteraction(env:Env):Promise<WebsiteInteraction|und
   const obj=await env.ARCHIVES?.get(row.result_key);
   if(obj&&obj.size<=2400)result=await obj.json<Record<string,unknown>>();
  }catch{/* A missing private preview cannot invent progress. */}
+ if(!needsRefresh&&row.release_revision&&websiteBrowserEnabled(env)&&await websiteBrowserRemaining(env,now)>0){
+  choices.splice(0,0,"browse");
+  if(result?.releaseProof===await websiteUseProof(row.slug,row.release_revision)&&Array.isArray(result.controls)&&result.controls.length)choices.splice(1,0,"interact");
+ }
  return {slug:row.slug,revision:row.revision,stage,files,nextOffset:row.next_offset,needsRefresh,reviewAttempted,reviewIssues,choices,...(result?{result}:{})};
 }
 // The menu is derived from persistent, verified revisions. No model assertion
@@ -95,6 +100,7 @@ export function websiteStepTool(session:WebsiteInteraction,raw:unknown):WebsiteA
    action.offset=typeof v.offset==="number"?v.offset:0;
   }
  }
+ if(choice==="interact"){browserSteps(v.content);action.content=v.content as string;}
  if(choice==="edit"){
   if(!fileName(v.file)||typeof v.content!=="string"||v.content.length>7000)throw Error("Provide a safe filename and bounded source");
   action.file=v.file;action.content=v.content;

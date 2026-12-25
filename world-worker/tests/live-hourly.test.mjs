@@ -438,3 +438,41 @@ test("reviewed website inherits active publishing pursuit even when actor goal i
  assert.equal(plans,1);assert.equal(actors,6);assert.equal(publishCalls,1);
  console.log("Website pursuit modal input bytes",modalPayloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
+
+test("released site browser becomes an actual planner/actor workspace; receipts retire hourly use goal",async t=>{
+ const f=fixture(t),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const slug="browser-fixture",revision="a".repeat(40),release="b".repeat(40);
+ const controls=[{target:0,tag:"input",type:"text",label:"Note"},{target:1,tag:"button",type:"submit",label:"Save"}];
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",WEBSITE_BROWSER_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false"});
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ f.sqlite.prepare("INSERT INTO website_lifecycle(slug,revision,stage,release_revision,released_draft_revision,updated_at) VALUES(?,?,?,?,?,?)").run(slug,revision,"release_committed",release,revision,new Date().toISOString());
+ f.sqlite.prepare("INSERT INTO website_interaction(id,slug,revision,files_json,updated_at) VALUES(1,?,?,?,?)").run(slug,revision,JSON.stringify(["index.html","app.js"]),new Date().toISOString());
+ f.env.WORKSHOP_WRITER={fetch:async()=>{throw Error("Browser does not edit release");}};
+ f.env.WEBSITE_BROWSER={fetch:async(_url,init)=>{
+  const a=JSON.parse(init.body);assert.equal(a.release,release);const storage={...a.storage};if(a.steps.length)storage.note="PRIVATE NOTE FIXTURE";
+  return Response.json({slug,release,observed:true,controls,completed:a.steps.length,text:storage.note??"Garden notebook",errors:[],storage});
+ }};
+ const payloads=[];let actor=0,plans=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body),c=context(p);payloads.push(p);
+  if(isPlan(p)){
+   plans++;const site=c.websites.existing.find(e=>e.id===slug);assert.ok(site.nextActions.includes("browse"));
+   assert.ok(c.websites.browser.remaining>0);assert.equal(site.uses,0);
+   const selected={type:"interest",goal:"Use existing garden notes",why:"Record an observation",successCriteria:["Operate its form"],firstStep:"Open website at Terminal",completionProof:{events:[{action:"WEBSITE_INTERACTED",contains:site.releaseProof}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+   return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({candidates:[{type:"interest",pursuit:"Use garden notes",evidence:"Existing release"}],selected})}]}],usage:{input_tokens:5000,output_tokens:100}});
+  }
+  actor++;assert.equal(p.tools[0].name,"choose_website_step");assert.equal(c.project,slug);
+  const choices=p.tools[0].parameters.properties.choice.enum;
+  if(actor===1){assert.equal(c.hourlyPursuit.goal,"Use existing garden notes");assert.ok(choices.includes("browse"));assert.ok(!choices.includes("interact"));}
+  if(actor===2){assert.ok(choices.includes("interact"));assert.ok(c.privateResult.controls.length);}
+  if(actor===3){assert.equal(c.privateResult.text,"PRIVATE NOTE FIXTURE");}
+  const choice=actor===1?"browse":actor===2?"interact":"exit",content=actor===2?JSON.stringify([{op:"fill",target:0,value:"Amber note"},{op:"click",target:1}]):null;
+  return Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice,file:null,content,offset:null,date:null,files:null})}],usage:{input_tokens:400,output_tokens:25}});
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ for(let i=0;i<3;i++){f.advance(120000);assert.equal((await tick(f.env)).status,"ok");f.sqlite.prepare("UPDATE events SET created_at=? WHERE action IN ('WEBSITE_OPENED','WEBSITE_INTERACTED')").run(new Date().toISOString());}
+ assert.equal(plans,1);assert.equal(actor,3);assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(f.sqlite.prepare("SELECT interactions FROM website_browser_state WHERE slug=?").get(slug).interactions,1);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%PRIVATE NOTE FIXTURE%'").get().n,0);
+ console.log("Browser workspace request sizes (planner, browse, interact, exit bytes)",payloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});

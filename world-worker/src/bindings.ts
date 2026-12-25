@@ -14,6 +14,8 @@ export type Env = BudgetEnv & {
   WEBSITE_PROJECTS_ENABLED?: string;
   WEBSITE_LIFECYCLE_ENABLED?: string;
   WEBSITE_PUBLISH_ENABLED?: string;
+  WEBSITE_BROWSER_ENABLED?: string;
+  WEBSITE_BROWSER?: Fetcher;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;
   OPENAI_API_KEY: string;

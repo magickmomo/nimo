@@ -31,3 +31,12 @@ jobs:
         run: npm run typecheck --prefix world-worker
       - name: Run Worker test suite
         run: npm test --prefix world-worker
+      - name: Exercise isolated website browser
+        working-directory: world-worker
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_PATH" ]; then
+            npx playwright-core install chromium --only-shell
+          fi
+          npm run test:website-browser
+          npx wrangler deploy --dry-run --config wrangler.browser.toml --outdir /tmp/nimo-browser-build

@@ -1,4 +1,5 @@
 import type {Env} from "./bindings";
+import {websiteBrowserEnabled,websiteBrowserRemaining,websiteUseProof} from "./website-browser";
 
 type Stage="empty"|"draft_saved"|"reviewed"|"validated"|"release_committed";
 type Row={slug:string;revision:string;stage:Stage;release_revision:string|null;released_draft_revision:string|null;updated_at:string};
@@ -17,13 +18,16 @@ function nextActions(stage:Stage,publishing:boolean){
  if(stage==="release_committed")return ["inspect","edit",...(publishing?["unpublish"]:[])];
  return ["inspect",...(stage==="draft_saved"?["review"]:["read","edit"]),...(publishing?["publish"]:[])];
 }
-export async function websitePlannerCard(env:Env){
+export async function websitePlannerCard(env:Env,now=new Date()){
  if(!websiteLifecycleEnabled(env))return undefined;
- const {results}=await env.DB.prepare("SELECT * FROM website_lifecycle ORDER BY CASE WHEN stage='release_committed' THEN 1 ELSE 0 END,updated_at DESC,slug LIMIT 5").all<Row>();
+ const browser=websiteBrowserEnabled(env);
+ const {results}=await env.DB.prepare(browser?"SELECT l.*,b.opens,b.interactions,b.last_used_at,b.last_issue FROM website_lifecycle l LEFT JOIN website_browser_state b ON b.slug=l.slug ORDER BY CASE WHEN l.stage='release_committed' THEN 1 ELSE 0 END,l.updated_at DESC,l.slug LIMIT 5":"SELECT * FROM website_lifecycle ORDER BY CASE WHEN stage='release_committed' THEN 1 ELSE 0 END,updated_at DESC,slug LIMIT 5").all<Row&{opens?:number|null;interactions?:number|null;last_used_at?:string|null;last_issue?:string|null}>();
+ const remaining=browser?await websiteBrowserRemaining(env,now):0;
  const publishing=env.WEBSITE_PUBLISH_ENABLED==="true";
- return {location:"terminal_001",publishing,existing:await Promise.all(results.map(async row=>({
+ return {location:"terminal_001",publishing,...(browser?{browser:{remaining,mode:"private_release_browser"}}:{}),existing:await Promise.all(results.map(async row=>({
   id:row.slug,revision:row.revision,stage:row.stage,proof:await proofRef(row.slug,row.revision),
-  nextActions:nextActions(row.stage,publishing),updatedAt:row.updated_at,
+  nextActions:[...nextActions(row.stage,publishing),...(remaining>0&&row.release_revision?["browse"]:[])],updatedAt:row.updated_at,
+  ...(browser&&row.release_revision?{releaseProof:await websiteUseProof(row.slug,row.release_revision),opens:row.opens??0,uses:row.interactions??0,lastUsed:row.last_used_at??null,...(row.last_issue?{lastIssue:row.last_issue}:{})}:{}),
   hasPriorRelease:!!row.release_revision,
  })))};
 }

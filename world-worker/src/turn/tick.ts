@@ -343,13 +343,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     menu.websitePublishing=env.WEBSITE_PUBLISH_ENABLED==="true";
     menu.tools.push(WEBSITE_ACTION);
     menu.websiteResult=await readWebsiteResult(env,state.lastTick);
-    menu.websiteCard=await websitePlannerCard(env).catch(()=>undefined);
+    menu.websiteCard=await websitePlannerCard(env,now).catch(()=>undefined);
     if(websiteLifecycleEnabled(env)){
       try{
         if(!menu.websiteCard)throw Error("Website catalogue unavailable");
         // The Terminal session is independent of hourly goals. Critical needs and visitors
         // temporarily suspend it; normal choices resume only on explicit exit.
-        menu.websiteInteraction=await websiteInteraction(env);
+        menu.websiteInteraction=await websiteInteraction(env,now);
         if(menu.websiteInteraction)menu.tools=[WEBSITE_ACTION];
       }catch{
         // Missing migrations or private state must not stop ordinary garden life
@@ -406,7 +406,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env)},now)
+    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now)},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};
