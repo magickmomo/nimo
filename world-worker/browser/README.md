@@ -1,4 +1,4 @@
-# Nimo's private website browser (opt-in, not live)
+# Nimo's private website browser
  
 At Terminal, inspect an existing website with a committed release. The contextual
 workspace offers **Browse** and, after observing controls, **Interact**. This
@@ -61,5 +61,15 @@ external resources. The world tests use a deterministic local service fixture.
    Loader, paid plan or model budget change. Roll back by setting the flag false;
    private per-project storage remains intact.
  
-The default world config deliberately keeps the capability false and has no
-service binding until the isolated service has been verified.
+On 25 December 2026, the owner approved staging and conditional activation.
+The actual guarded Browser Run session returned HTTP 403 for a disallowed
+hostname, detected a missing script, performed a fill and click, and recovered
+the saved synthetic note in a fresh context. The un-routed browser service
+was deployed and exercised via a temporary authenticated staging service
+binding: the real pollinator release returned 200 with five visible controls
+and missing script.js/style.css diagnostics. A Worker fetch compatibility
+difference was fixed using manual redirects (3xx is rejected, never followed).
+The temporary staging caller was deleted, and the browser service remains
+un-routed with only its Browser Run binding. The activation config now includes
+the binding and flag, gated on migration 102 and passing CI. No live world
+changes are implied until the canonical deployment is verified.

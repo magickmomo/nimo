@@ -23,7 +23,7 @@ export async function fetchReleaseAsset(slug,release,path){
  // No redirects, credentials, private APIs, arbitrary URLs or model-controlled host.
  if(!PATH.test(path))return null;
  const url="https://raw.githubusercontent.com/hello-nimo/"+slug+"/"+release+"/"+path;
- const res=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(5000)});
+ const res=await fetch(url,{redirect:"manual",signal:AbortSignal.timeout(5000)});
  if(!res.ok)return null;
  if(Number(res.headers.get("Content-Length")??0)>32768)return null;
  const reader=res.body?.getReader();if(!reader)return null;

