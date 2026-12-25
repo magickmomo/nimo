@@ -120,21 +120,30 @@ export async function operateProject(api,request,managed){
     if(!Number.isSafeInteger(info.id)||info.id<=0||info.full_name!==repo||info.private!==isPrivate)throw Error("wrong_repo");
     return info.id;
   }
-  if(operation==="create"){
+  if(operation==="create"||operation==="save_draft"){
+    let initial=null;
+    if(operation==="save_draft"){
+      const p=request.project;
+      if(!p||p.slug!==name||typeof p.indexHtml!=="string"||!p.indexHtml.trim()||typeof p.readme!=="string"||!p.readme.trim()||!(p.stylesheet===null||typeof p.stylesheet==="string")||!(p.script===null||typeof p.script==="string"))throw Error("invalid_project");
+      initial={"index.html":p.indexHtml,"README.md":p.readme,...(p.stylesheet?{"styles.css":p.stylesheet}:{}),...(p.script?{"app.js":p.script}:{})};
+      if(bytes(JSON.stringify(initial))>12000)throw Error("project_too_large");
+    }
     if(record)throw Error("project_exists");
     if(records.keys.length>=20)throw Error("project_limit");
     // Reserve before creation; a failed or interrupted creation needs owner reconciliation.
     await registry.put(name,JSON.stringify({pending:true}));
     const id=await createRepo(draft,true);
     record={draftId:id};await registry.put(name,JSON.stringify(record));
+    if(initial)await verify(git,draft,id,true);
     const snap=await snapshot(git,draft,branch);
-    return {status:"saved",slug:name,revision:snap.revision};
+    const revision=initial?await commit(git,draft,branch,snap,Object.entries(initial).map(([path,value])=>entry(path,value)),"Workshop: save draft "+name):snap.revision;
+    return {status:"saved",slug:name,revision,hasIndex:!!initial};
   }
   if(!record||!Number.isSafeInteger(record.draftId))throw Error("not_found");
   await verify(git,draft,record.draftId,true);
   const snap=await snapshot(git,draft,branch);
   const files=filesAt(snap,"");
-  if(operation==="inspect"){const selected=page(files.map(x=>({name:x.name,bytes:x.size})),request.offset);return {status:"ok",revision:snap.revision,files:selected.items,nextOffset:selected.nextOffset};}
+  if(operation==="inspect"){const selected=page(files.map(x=>({name:x.name,bytes:x.size})),request.offset);return {status:"ok",slug:name,revision:snap.revision,hasIndex:files.some(x=>x.name==="index.html"),files:selected.items,nextOffset:selected.nextOffset};}
   if(operation==="read"){
     const file=files.find(x=>x.name===filename(request.file));if(!file)throw Error("not_found");
     const value=await content(git,draft,file),offset=request.offset??0;
@@ -162,17 +171,45 @@ export async function operateProject(api,request,managed){
       }
     }
     const revision=await commit(git,draft,branch,snap,changes,"Workshop: "+operation+" "+name);
-    return {status:"saved",slug:name,revision};
+    const hasIndex=operation==="import"||operation==="write"&&request.file==="index.html"||files.some(x=>x.name==="index.html")&&!(operation==="delete"&&request.file==="index.html");
+    return {status:"saved",slug:name,revision,hasIndex};
+  }
+  // A bounded static check, not execution or a guarantee of correctness.
+  async function releaseFiles(selection){
+    if(!Array.isArray(selection)||selection.length>32||!selection.includes("index.html"))throw Error("invalid_release");
+    const selected=new Set(selection.map(filename));
+    if(selected.size!==selection.length)throw Error("invalid_release");
+    const entries=[];
+    for(const f of selected){
+      const row=files.find(x=>x.name===f);if(!row)throw Error("not_found");
+      const value=await content(git,draft,row);
+      if(f==="index.html"&&!value.trim())throw Error("invalid_release");
+      entries.push(entry(f,value));
+    }
+    return entries;
+  }
+  if(operation==="review"||operation==="validate"){
+    requireRevision(request.revision,snap.revision);
+    if(operation==="review"){
+      const index=files.find(x=>x.name==="index.html");
+      const issues=[];
+      const source=index?await content(git,draft,index):"";
+      if(!index)issues.push("Missing index.html");
+      else if(!source.trim())issues.push("Empty index.html");
+      // Keep source private and bounded; read the remaining chunks for semantic review.
+      const preview=Array.from(source).slice(0,240).join("");
+      return {status:"reviewed",slug:name,revision:snap.revision,hasIndex:!!index,issues,fileCount:files.length,files:files.slice(0,5).map(x=>x.name),entrypointPreview:preview,nextOffset:preview.length<source.length?preview.length:null,check:"static_entrypoint_only"};
+    }
+    await releaseFiles(request.files);
+    return {status:"validated",slug:name,revision:snap.revision,hasIndex:true,check:"selected_files_readable_nonempty_entrypoint"};
   }
   if(operation==="publish"||operation==="unpublish"){
     if(!publishing)throw Error("publishing_disabled");
     requireRevision(request.revision,snap.revision);
     let changes=[],selected=new Set();
     if(operation==="publish"){
-      if(!Array.isArray(request.files)||request.files.length>32||!request.files.includes("index.html"))throw Error("invalid_release");
-      selected=new Set(request.files.map(filename));
-      if(selected.size!==request.files.length)throw Error("invalid_release");
-      for(const f of selected){const row=files.find(x=>x.name===f);if(!row)throw Error("not_found");changes.push(entry(f,await content(git,draft,row)));}
+      changes=await releaseFiles(request.files);
+      selected=new Set(request.files);
       if(!record.releaseId){
         if(record.releasePending)throw Error("project_exists");
         record.releasePending=true;await registry.put(name,JSON.stringify(record));
@@ -192,11 +229,11 @@ export async function operateProject(api,request,managed){
       if(!pages)await git("POST",root(release)+"/pages",{source:{branch:"main",path:"/"}});
       const verified=await git("GET",root(release)+"/pages");
       if(verified.source?.branch!=="main"||verified.source?.path!=="/"||verified.cname)throw Error("pages_not_enabled");
-      return {status:"release_committed",slug:name,revision,url:"https://hello-nimo.github.io/"+name+"/",deploymentVerified:false};
+      return {status:"release_committed",slug:name,revision,draftRevision:snap.revision,url:"https://hello-nimo.github.io/"+name+"/",deploymentVerified:false};
     }
     if(await git("GET",root(release)+"/pages",undefined,true))await git("DELETE",root(release)+"/pages");
     const revision=await commit(git,release,"main",destination,prior.map(x=>remove(x.path)),"Workshop: unpublish "+name);
-    return {status:"removal_committed",slug:name,revision,deploymentVerified:false};
+    return {status:"removal_committed",slug:name,revision,draftRevision:snap.revision,hasIndex:files.some(x=>x.name==="index.html"),deploymentVerified:false};
   }
   throw Error("invalid_operation");
 }

@@ -33,7 +33,7 @@ export function planningContext(c){
  const allowDocuments=!c.documentsDisabled;
  const history=(allowDocuments?c.history:withoutDocumentEvents(c.history)).filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
  const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
- const context={...(c.utilities?{utilities:{...c.utilities,repeatedNeeds:repeatedUtilityNeeds(history,c.at)}}:{}),guide:allowDocuments?guide:guide.replace("documents and projects persist","projects persist; write_journal adds a separate journal entry wherever offered"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
+ const context={...(c.websites?{websites:{...c.websites,...(!c.utilities?{repeatedNeeds:repeatedUtilityNeeds(history,c.at)}:{})}}:{}),...(c.utilities?{utilities:{...c.utilities,repeatedNeeds:repeatedUtilityNeeds(history,c.at)}}:{}),guide:allowDocuments?guide:guide.replace("documents and projects persist","projects persist; write_journal adds a separate journal entry wherever offered"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
   ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.filter(p=>allowDocuments||!documentText(p.goal)).slice(0,2)}:{}),
   ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
   knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,60),note:text(o.note,90),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
@@ -57,24 +57,25 @@ export function planningContext(c){
 }
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
 // Only committed tool outcomes, not attempts, quotes or model assertions.
-export const successEvents=["PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
+const websiteEvents=["WEBSITE_DRAFT_SAVED","WEBSITE_REVIEWED","WEBSITE_VALIDATED","WEBSITE_RELEASE_COMMITTED"];
+export const successEvents=[...websiteEvents,"PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
 const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
 const counter={type:["integer","null"]};
-const completionProof=(allowDocuments,allowDryRun)=>({anyOf:[{type:"null"},object({
- events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED"))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
+const completionProof=(allowDocuments,allowDryRun,websites)=>({anyOf:[{type:"null"},object({
+ events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
 })]});
-const selected=(allowDocuments,allowDryRun)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun)});
+const selected=(allowDocuments,allowDryRun,websites)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites)});
 export function plannerRequest(context,allowDocuments=true){
  const dryRun=context.utilities?.mode==="draft_only";
  const utilityGuidance=!context.utilities?"":dryRun
    ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. For a review request use completionProof CREATED_TOOL_TEST_REQUESTED with contains equal to the exact utility ID."
    :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
- input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
- text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun)}}}}};
+ input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains. Never use generic information retrieval as completion.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
+ text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites)}}}}};
 }
-export function validatePlan(plan,allowDocuments=true,allowDryRun=false){
+export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false){
  const validText=(v,n=500)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
@@ -86,7 +87,7 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false){
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
+   !proof.events.every(e=>successEvents.includes(e?.action)&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
@@ -97,6 +98,10 @@ export function matchesCompletionEvent(requirement,event,raw){
  if((event.action==="WRITE_JOURNAL"?event.kind!=="thought":event.kind!=="tool")||event.action!==requirement.action||!successEvents.includes(event.action)||!String(event.content??"").trim())return false;
  const content=String(event.content??"");
  const wanted=requirement.contains?.trim().toLowerCase()??null;
+ if(websiteEvents.includes(event.action)){
+   const match=/^Website milestone (WEBSITE_[A-Z_]+) proof ([a-f0-9]{24})\.$/.exec(content);
+   return !!match&&match[1]===event.action&&(wanted===match[2]||event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null);
+ }
  if(event.action==="CREATED_TOOL_TEST_REQUESTED"){
    const match=/^Test requested for ([a-z][a-z0-9-]{0,31}) \(revision ([1-9]\d*)\)\. Code execution is disabled; nothing ran or passed\.$/.exec(content);
    return !!match&&wanted===match[1];
@@ -173,7 +178,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
-  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only");
+  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});

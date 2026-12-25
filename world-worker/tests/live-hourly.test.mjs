@@ -22,7 +22,7 @@ function fixture(t,flag="true"){
  HOURLY_PURSUIT_ENABLED:flag,ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",INTENTION_PROGRESS:"true",
  EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",COMPACT_CONTEXT:"true",
  WORLD_PROMPT_CACHE_PILOT:"true",LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",REST_ACTION_ENABLED:"false",CURIOSITY_ENABLED:"false",
- ARCHIVES:{put:async(key,body)=>archives.set(key,body),head:async()=>null,get:async key=>archives.has(key)?{text:async()=>archives.get(key),json:async()=>JSON.parse(archives.get(key))}:null,
+ ARCHIVES:{put:async(key,body)=>archives.set(key,body),head:async()=>null,get:async key=>archives.has(key)?{size:Buffer.byteLength(archives.get(key)),text:async()=>archives.get(key),json:async()=>JSON.parse(archives.get(key))}:null,
  list:async({prefix})=>({objects:[...archives.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key})),truncated:false})}};
  return {env,sqlite,archives,advance:n=>{ms+=n;},state:()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state)};
 }
@@ -258,4 +258,123 @@ test("dry-run planner offers a grounded private utility project, carries review 
  f.advance(3600001);assert.equal((await tick(f.env)).status,"hourly_planned");
  assert.equal(plans,2);
  assert.doesNotMatch(JSON.stringify(requests.filter(isPlan)),/private-source-fixture/);
+});
+
+test("website progress survives an hour and leaves terminal; review closes only the exact new committed milestone",async t=>{
+ const f=fixture(t),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const revision="a".repeat(40),slug="monitor-fixture";
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",
+   CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false"});
+ const near=()=>f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ near();let calls=0,plans=0,actors=0,proof;
+ const payloads=[];
+ f.env.WORKSHOP_WRITER={fetch:async(url,init)=>{
+   assert.equal(url,"https://workshop.internal/projects");
+   const a=JSON.parse(init.body);calls++;
+   if(a.operation==="save_draft")return Response.json({status:"saved",slug,revision,hasIndex:true});
+   if(a.operation==="inspect")return Response.json({status:"ok",slug,revision,hasIndex:true,files:[{name:"index.html",bytes:40},{name:"README.md",bytes:7}],nextOffset:null});
+   assert.equal(a.operation,"review");assert.equal(a.revision,revision);
+   return Response.json({status:"reviewed",slug,revision,hasIndex:true,issues:[],check:"static_entrypoint_only"});
+ }};
+ const choose=(goal,action,contains)=>Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected:{...answer.selected,goal,firstStep:"Visit terminal",successCriteria:["Verified milestone"],completionProof:{events:[{action,contains}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}})}]}],usage:{input_tokens:5000,output_tokens:150}});
+ const act=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{...now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body),c=context(p);payloads.push(p);
+   if(isPlan(p)){
+     assert.equal(c.utilities.mode,"draft_only");
+     if(++plans===1){assert.deepEqual(c.websites.existing,[]);return choose("Create website draft","WEBSITE_DRAFT_SAVED",null);}
+     assert.equal(c.websites.existing[0].id,slug);assert.equal(c.websites.existing[0].stage,"draft_saved");
+     assert.equal(c.previousPursuit.status,"completed");assert.ok(!c.localMenu.tools.includes("manage_website"));
+     proof=c.websites.existing[0].proof;return choose("Review website","WEBSITE_REVIEWED",proof);
+   }
+   ++actors;
+   if(p.tools?.[0]?.name==="choose_website_step"){
+     assert.equal(c.project,slug);assert.equal(c.revision,revision);
+     const choice=actors===2?"exit":actors===4?"review":"exit";
+     assert.ok(c.choices.some(x=>x.choice===choice));
+     return Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice,file:null,content:null,offset:null,date:null,files:null})}],usage:{input_tokens:200,output_tokens:20}});
+   }
+   if(actors===1)return act({action:"write_code_draft",slug,indexHtml:"<h1>private-source-website-fixture</h1>",readme:"Monitor",stylesheet:null,script:null});
+   if(actors===3){
+     assert.equal(c.websites.existing[0].proof,proof);assert.ok(c.websites.existing[0].nextActions.includes("review"));
+     return act({action:"manage_website",operation:"inspect",slug,revision:null,file:null,content:null,offset:null,date:null,files:null});
+   }
+   return actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_DRAFT_SAVED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"completed");
+ f.sqlite.exec("UPDATE world_position SET x=4,y=4");
+ f.advance(3600001);assert.equal((await tick(f.env)).status,"hourly_planned");
+ near();f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_REVIEWED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(calls,3);assert.equal(plans,2);
+ assert.doesNotMatch(JSON.stringify(payloads.filter(isPlan)),/private-source-website-fixture/);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%private-source-website-fixture%'").get().n,0);
+ console.log("Website lifecycle fixture input bytes (planner/actor)",payloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+
+test("Terminal wizard owns the next turn, survives failures and critical needs, edits a revision, and releases only after explicit choice",async t=>{
+ const f=fixture(t,"false"),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const slug="modal-fixture",r1="a".repeat(40),r2="b".repeat(40),release="c".repeat(40);
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false"});
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ const session=()=>f.sqlite.prepare("SELECT slug,revision FROM website_interaction").get();
+ const operations=[];
+ f.env.WORKSHOP_WRITER={fetch:async(url,init)=>{
+  assert.equal(url,"https://workshop.internal/projects");
+  const a=JSON.parse(init.body);operations.push(a);
+  if(a.operation==="save_draft")return Response.json({status:"saved",slug,revision:r1,hasIndex:true});
+  if(a.operation==="review")return Response.json({status:"reviewed",slug,revision:r1,hasIndex:true,issues:[],check:"static_entrypoint_only",entrypointPreview:"<h1>private preview sentinel</h1>"});
+  if(a.operation==="write"){assert.equal(a.revision,r1);return Response.json({status:"saved",slug,revision:r2,hasIndex:true});}
+  if(a.operation==="publish"){assert.equal(a.revision,r2);assert.deepEqual(a.files,["index.html"]);return Response.json({status:"release_committed",slug,revision:release,draftRevision:r2,deploymentVerified:false});}
+  if(a.operation==="inspect")return Response.json({status:"ok",slug,revision:r2,hasIndex:true,files:[{name:"index.html",bytes:20},{name:"README.md",bytes:10}],nextOffset:null});
+  throw Error("Unexpected workshop call");
+ }};
+ const draft={action:"write_code_draft",slug,indexHtml:"<h1>draft</h1>",readme:"Monitor",stylesheet:null,script:null};
+ const decideReply=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{...now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ const modalReply=(choice,extra={})=>Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice,file:null,content:null,offset:null,date:null,files:null,...extra})}],usage:{input_tokens:200,output_tokens:25}});
+ let n=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body),c=context(p);
+  n++;
+  if(n===1)return decideReply(draft);
+  if(n===3){
+   assert.equal(p.tools[0].name,"decide_turn");assert.ok(c.availability.availableHere.includes("eat_item"));
+   assert.ok(!c.availability.availableHere.includes("manage_website"));return decideReply({action:"eat_item",item:"amber"});
+  }
+  if(n===7){
+   assert.equal(p.tools[0].name,"decide_turn");return decideReply(draft);
+  }
+  assert.equal(p.tools[0].name,"choose_website_step");assert.equal(p.tools.length,1);assert.equal(c.project,slug);
+  const choices=p.tools[0].parameters.properties.choice.enum;
+  if(n===2){assert.deepEqual(choices,["review","publish","exit"]);return modalReply("travel_to");}
+  if(n===4){assert.deepEqual(choices,["review","publish","exit"]);return modalReply("review");}
+  if(n===5){
+   assert.ok(choices.includes("edit"));assert.ok(!choices.includes("review"));assert.match(c.privateResult.entrypointPreview,/private preview sentinel/);
+   return modalReply("edit",{file:"index.html",content:"<h1>revised</h1>"});
+  }
+  if(n===6){assert.equal(c.revision,r2);assert.deepEqual(choices,["review","publish","exit"]);return modalReply("publish",{files:["index.html"]});}
+  if(n===8){assert.equal(c.revision,r2);assert.ok(choices.includes("exit"));return modalReply("exit");}
+  throw Error("unexpected provider call "+n);
+ });
+ const step=async expected=>{f.advance(120000);assert.equal((await tick(f.env)).status,expected);};
+ assert.equal((await tick(f.env)).status,"ok");assert.equal(session().revision,r1);
+ await step("model_error");assert.equal(session().revision,r1);assert.equal(operations.length,1);
+ // Critical hunger supersedes this interaction without silently closing it.
+ f.sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.95); INSERT INTO world_food_inventory(fruit) VALUES('amber')");
+ await step("ok");assert.equal(session().revision,r1);
+ await step("ok");assert.equal(operations.at(-1).operation,"review");
+ await step("ok");assert.equal(session().revision,r2);
+ await step("ok");assert.equal(session(),undefined);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WEBSITE_RELEASE_COMMITTED'").get().n,1);
+ // Existing slug redirects to inspect, not a second save/commit.
+ await step("ok");assert.equal(session().revision,r2);
+ assert.equal(operations.filter(x=>x.operation==="save_draft").length,1);assert.equal(operations.at(-1).operation,"inspect");
+ await step("ok");assert.equal(session(),undefined);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WEBSITE_WORKSPACE_EXITED'").get().n,1);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%private preview sentinel%'").get().n,0);
 });

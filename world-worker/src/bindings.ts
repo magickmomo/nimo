@@ -12,6 +12,7 @@ export type Env = BudgetEnv & {
   UTILITY_LOADER?: import("./created-tools").UtilityLoader;
   TERMINAL_ENABLED?: string;
   WEBSITE_PROJECTS_ENABLED?: string;
+  WEBSITE_LIFECYCLE_ENABLED?: string;
   WEBSITE_PUBLISH_ENABLED?: string;
   WORKSHOP_WRITER?: Fetcher;
   AGENT_INBOX?: KVNamespace;

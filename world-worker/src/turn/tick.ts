@@ -7,6 +7,8 @@ import {applyBoundedGoal} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
 import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
+import {websitePlannerCard,websiteLifecycleEnabled} from "../website-lifecycle";
+import {websiteInteraction} from "../website-interaction";
 import {readWebsiteResult} from "../website-projects";
 import {withTerminalAction} from "../terminal";
 import {listGalleryChoices} from "../gallery-wall";
@@ -341,19 +343,35 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     menu.websitePublishing=env.WEBSITE_PUBLISH_ENABLED==="true";
     menu.tools.push(WEBSITE_ACTION);
     menu.websiteResult=await readWebsiteResult(env,state.lastTick);
+    menu.websiteCard=await websitePlannerCard(env).catch(()=>undefined);
+    if(websiteLifecycleEnabled(env)){
+      try{
+        if(!menu.websiteCard)throw Error("Website catalogue unavailable");
+        // The Terminal session is independent of hourly goals. Critical needs and visitors
+        // temporarily suspend it; normal choices resume only on explicit exit.
+        menu.websiteInteraction=await websiteInteraction(env);
+        if(menu.websiteInteraction)menu.tools=[WEBSITE_ACTION];
+      }catch{
+        // Missing migrations or private state must not stop ordinary garden life
+        // or allow an untracked website write. Fail closed on website actions.
+        console.warn("NIMO_WEBSITE_WORKSPACE_UNAVAILABLE");
+        menu.tools=menu.tools.filter(tool=>tool!==WEBSITE_ACTION&&tool!==TERMINAL_ACTION);
+        menu.websiteCard=undefined;menu.websiteProjects=false;
+      }
+    }
   }
   const atUtilityTerminal=isByUtilityTerminal(position);
-  if(env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
+  if(!menu.websiteInteraction&&env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
     menu.createdTools=await listDryRunDrafts(env.DB);
     menu.utilityDryRun=true;
     menu.tools.push("manage_tool");
-  }else if(env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
+  }else if(!menu.websiteInteraction&&env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
     const atTerminal=atUtilityTerminal;
     menu.createdTools=await listUtilities(env.DB,atTerminal);
     if(atTerminal)menu.tools.push("manage_tool");
     if(menu.createdTools.some(t=>t.registered))menu.tools.push("run_tool");
   }
-  const allowTravel=pilot&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
+  const allowTravel=pilot&&!menu.websiteInteraction&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&
     env.INTENTION_PROGRESS==="true"&&env.STRUCTURED_THINKING==="true"&&env.EVIDENCE_IDS_IN_CONTEXT==="true";
   const stockedTrees=new Set<string>();
@@ -388,7 +406,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)},now)
+    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env)},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};
@@ -415,7 +433,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(popped.meta.changes!==1)return {status:"already_claimed"};
     delete state.actionSequence;
   }
-  if(queued&&!wateredQueueTarget&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
+  if(queued&&!menu.websiteInteraction&&!wateredQueueTarget&&!state.pendingActionResolution&&!hourlySelection?.rotated&&env.ACTION_SEQUENCES==="true"&&!pendingMessage&&(!queued.integrated||env.INTEGRATED_ACTION_QUEUE==="true")&&
     canContinueSequence(queued,menu,now.getTime(),Boolean(urgentNeed))&&
     (!queued.travelIntent||travel?.stillAvailable(queued.remaining[0]))){
     d=actionDecision(queued.remaining[0],state.currentGoal);
