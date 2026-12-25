@@ -1,0 +1,91 @@
+name: Nimo website lifecycle matched replay
+on:
+  push:
+    branches: [experiment/website-lifecycle-replay-20261225]
+    paths: ['.github/workflows/website-lifecycle-matched-replay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-website-lifecycle-replay-20261225
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/experiment/website-lifecycle-replay-20261225'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ba36d793ff4f17a1d86c2c97e834bc9b65a8284b
+          path: control
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --prefix world-worker --no-audit --no-fund
+          npm install --prefix control/world-worker --no-audit --no-fund
+      - name: Export one fresh live snapshot (read only)
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Six zero-cost copied-world preflights
+        run: |
+          umask 077
+          at="$(cat "$RUNNER_TEMP/captured-at")"
+          for scenario in unfinished interrupted multiple; do
+            for arm in control treatment; do
+              repo="$GITHUB_WORKSPACE"; if [[ "$arm" = control ]]; then repo="$repo/control"; fi
+              r="$RUNNER_TEMP/offline-$scenario-$arm.json"
+              node world-worker/scripts/website-matched-replay.mjs "$repo" "$arm" "$scenario" "$RUNNER_TEMP/world.sql" "$at" "$r" offline > "$RUNNER_TEMP/offline-$scenario-$arm.log" 2>&1 || exit 1
+              node -e 'const r=require(process.argv[1]); if(r.stop!=="complete"||r.plans.filter(x=>x.status==="selected").length<3) {console.log(JSON.stringify({arm:r.arm,scenario:r.scenario,stop:r.stop,plans:r.plans.map(p=>p.status)}));process.exit(1)}' "$r"
+            done
+          done
+      - name: Six isolated paid arms (hard maximum 16p each)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          test -n "$OPENAI_API_KEY"
+          mkdir -p "$RUNNER_TEMP/website-reports"
+          at="$(cat "$RUNNER_TEMP/captured-at")"
+          run_arm() {
+            local scenario="$1" arm="$2" repo="$GITHUB_WORKSPACE"
+            if [[ "$arm" = control ]]; then repo="$repo/control"; fi
+            local r="$RUNNER_TEMP/website-reports/$scenario-$arm.json"
+            node world-worker/scripts/website-matched-replay.mjs "$repo" "$arm" "$scenario" "$RUNNER_TEMP/world.sql" "$at" "$r" paid > "$RUNNER_TEMP/paid-$scenario-$arm.log" 2>&1
+            if [[ -s "$r" ]]; then
+              node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({scenario:r.scenario,arm:r.arm,stop:r.stop,plans:r.plans.length,actorCalls:r.requests.filter(x=>x.kind==="actor").length,microGBP:r.totalMicroGBP}))' "$r"
+            else
+              echo "Arm failed before report: $scenario $arm"; return 1
+            fi
+          }
+          export -f run_arm
+          export at
+          failures=0
+          for scenario in unfinished interrupted multiple; do
+            run_arm "$scenario" control & p1=$!
+            run_arm "$scenario" treatment & p2=$!
+            wait "$p1" || failures=1
+            wait "$p2" || failures=1
+          done
+          exit "$failures"
+      - name: Remove all copied world and private logs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP"/offline-* "$RUNNER_TEMP"/paid-*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: website-matched-replay-summary
+          path: ${{ runner.temp }}/website-reports/*.json
+          retention-days: 3
