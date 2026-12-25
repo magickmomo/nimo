@@ -140,8 +140,16 @@ export async function decide(env: DecisionEnv, {
     workspace=[];
     projects=projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")));
   }
-  if(fullMenu.websiteInteraction&&!pendingMessage&&!urgentNeed)
-    return decideWebsiteInteraction(env,fullMenu.websiteInteraction,state.currentGoal,{onUsage,onRequest});
+  if(fullMenu.websiteInteraction&&!pendingMessage&&!urgentNeed){
+    // A newly selected hourly pursuit deliberately clears the actor's short goal.
+    // Carry the active pursuit into the compact workspace instead of dropping it.
+    const active=state.hourlyPlanning;
+    const verifiedMilestones=hourlyPursuit&&active?.status==="active"&&active.selected?.goal===hourlyPursuit.goal
+      ?{matched:active.receipts.length,required:active.selected.completionProof?.events.length??null}:undefined;
+    const pursuit=hourlyPursuit?{goal:hourlyPursuit.goal,why:hourlyPursuit.why,successCriteria:hourlyPursuit.successCriteria,
+      firstStep:hourlyPursuit.firstStep,expiresAt:hourlyPursuit.expiresAt,...(verifiedMilestones?{verifiedMilestones}:{})}:undefined;
+    return decideWebsiteInteraction(env,fullMenu.websiteInteraction,state.currentGoal,{onUsage,onRequest},pursuit);
+  }
   if(state.pendingActionResolution&&!pendingMessage&&!urgentNeed)
     return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest});
   const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
