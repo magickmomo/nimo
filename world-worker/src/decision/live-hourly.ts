@@ -117,7 +117,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    }
    const utilities=await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)
      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
-   const websites=await websitePlannerCard(env).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
+   const websites=await websitePlannerCard(env,now).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
    request=plannerRequest(planningContext({...raw,websites,utilities,previousPursuit:previous,
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
@@ -132,7 +132,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites);
+   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};

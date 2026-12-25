@@ -118,11 +118,11 @@ export async function executeAction(env: Env, {
         }
       } else if(call.name===WEBSITE_ACTION){
         const lifecycle=websiteLifecycleEnabled(env);
-        assertWebsiteStep(lifecycle?await websiteInteraction(env):undefined,call,lifecycle);
+        assertWebsiteStep(lifecycle?await websiteInteraction(env,now):undefined,call,lifecycle);
         const receipts:WebsiteReceipt[]=[];
         toolOutcome=await executeWebsite(env,position,menu,call,now,r=>receipts.push(r));
         const receipt=receipts[0];
-        await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(call.operation==="exit"?"WEBSITE_WORKSPACE_EXITED":websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
+        await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(call.operation==="exit"?"WEBSITE_WORKSPACE_EXITED":["browse","interact"].includes(call.operation)?"WEBSITE_BROWSER_UNCONFIRMED":websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
       } else if(call.name===TERMINAL_ACTION){
         if(websiteLifecycleEnabled(env)){
           // An existing slug is a continuation, not a fresh save. The writer can

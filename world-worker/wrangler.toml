@@ -22,6 +22,11 @@ bucket_name = "nimo-daily-archives"
 binding = "WORKSHOP_WRITER"
 service = "nimo-workshop-test"
 
+# Browser Run is isolated in an un-routed service with only its browser binding.
+[[services]]
+binding = "WEBSITE_BROWSER"
+service = "nimo-website-browser"
+
 [vars]
 # Requires reviewed Worker Loader binding and migration 099 before activation.
 CREATED_TOOLS_ENABLED = "false"
@@ -32,6 +37,8 @@ WEBSITE_PROJECTS_ENABLED = "true"
 # Workshop lifecycle writer deployed; deployment verifies migrations 100 and 101.
 WEBSITE_LIFECYCLE_ENABLED = "true"
 WEBSITE_PUBLISH_ENABLED = "true"
+# Migration 102 is verified by the deployment workflow; isolated service verified in staging.
+WEBSITE_BROWSER_ENABLED = "true"
 OPENAI_MODEL = "gpt-6-luna"
 ACTION_SEQUENCES = "true"
 INTEGRATED_ACTION_QUEUE = "true"

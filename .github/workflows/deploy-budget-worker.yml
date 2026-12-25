@@ -75,6 +75,10 @@ jobs:
             npx wrangler d1 execute nimo-world --remote --file=migrations/101_website_interaction.sql
             npx wrangler d1 execute nimo-world --remote --command="SELECT slug,revision,stage FROM website_lifecycle LIMIT 0; SELECT slug,revision,files_json,needs_refresh FROM website_interaction LIMIT 0"
           fi
+          if grep -Fqx 'WEBSITE_BROWSER_ENABLED = "true"' wrangler.toml; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/102_website_browser.sql
+            npx wrangler d1 execute nimo-world --remote --command="SELECT slug,release_revision,opens,interactions,last_issue FROM website_browser_state LIMIT 0; SELECT utc_day,attempts FROM website_browser_budget LIMIT 0"
+          fi
           npx wrangler d1 execute nimo-world --remote --command="SELECT a.lookup_key,a.event_id,a.observations,a.outcome_json,e.metric,e.samples,e.total,e.minimum,e.maximum FROM action_outcomes a LEFT JOIN action_effects e ON e.lookup_key=a.lookup_key LIMIT 0"
           if grep -Fqx 'DISCOVERY_MARKER_ENABLED = "true"' wrangler.toml; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/042_discovery_marker.sql

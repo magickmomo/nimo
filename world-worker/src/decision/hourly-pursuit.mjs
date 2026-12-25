@@ -53,29 +53,57 @@ export function planningContext(c){
    else if(bytes()<=42000)break;
    else throw Error("Hourly context exceeds maximum");
  }
+ return context.websites?.browser?compactBrowserPlanner(context):context;
+}
+// Keep the browser card and evidence while removing repeated observation fields
+// and compressing settled, searchable Oracle history in fuller browser contexts.
+export function compactBrowserPlanner(context){
+ const bytes=()=>new TextEncoder().encode(JSON.stringify(context)).length;
+ if(bytes()<=16000)return context;
+ const knownObjects=context.knownObjects?.map(o=>{
+  const copy={...o};if(!copy.note)delete copy.note;if(!copy.latestComparison)delete copy.latestComparison;if(!copy.inspectionCount)delete copy.inspectionCount;
+  if(!copy.latestObservation)delete copy.latestObservation;
+  else if(JSON.stringify(copy.latestComparison)===JSON.stringify(copy.latestObservation.comparison))delete copy.latestComparison;
+  return copy;
+ });
+ const oracle=Array.isArray(context.oracle)?context.oracle.map(o=>["answered","unsourced"].includes(o.status)?{...o,question:text(o.question,90)}:o):context.oracle;
+ context={...context,knownObjects,oracle};
+ if(Array.isArray(context.oracle))while(bytes()>16000&&context.oracle.filter(o=>["answered","unsourced"].includes(o.status)).length>1){
+   const i=context.oracle.findLastIndex(o=>["answered","unsourced"].includes(o.status));context.oracle.splice(i,1);
+ }
+ if(bytes()>16000&&context.previousPursuit&&context.previousPursuit.status&&context.previousPursuit.status!=="active"){
+  const {why,firstStep,successCriteria,...prior}=context.previousPursuit;context.previousPursuit=prior;
+ }
+ if(bytes()>16000){
+  // Only optional explanatory duplication; actual current tool/menu and world
+  // data remain authoritative. Settled questions remain available to recall.
+  context.guide="16×16 persistent garden, one-based perception. Travel to adjacent targets; fruit regrows, learn food effects. Fullness 0–100, nine bag slots. Store buys; vending sells supplies. Well, can, seeds, plots and crops support farming. Flower picking needs two slots. Draw, revise and display artwork. Terminal saves code/projects and journal is separate. Oracle is asynchronous and capped; search memory for earlier experiences. Creator/expansion requests are proposals. Rest, energy and curiosity follow settings; available actions depend on position and items.";
+ }
  return context;
 }
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
 // Only committed tool outcomes, not attempts, quotes or model assertions.
 const websiteEvents=["WEBSITE_DRAFT_SAVED","WEBSITE_REVIEWED","WEBSITE_VALIDATED","WEBSITE_RELEASE_COMMITTED"];
-export const successEvents=[...websiteEvents,"PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
+const browserEvents=["WEBSITE_OPENED","WEBSITE_INTERACTED"];
+export const successEvents=[...websiteEvents,...browserEvents,"PURCHASE_OK","PLANT_SEED_OK","WATER_PLOT_OK","HARVEST_CROP_OK","SELL_ITEM_OK","PICK_OK","EAT_OK","INSPECT_OK","WRITE_OK","SKETCH_STARTED","SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG","FLOWERS_PICKED","TERMINAL_DRAFT_SAVED","WEBSITE_PROJECT_OK","CREATED_TOOL_OK","CREATED_TOOL_TEST_REQUESTED","OBJECT_NOTE_OK","WRITE_JOURNAL"];
 const object=properties=>({type:"object",additionalProperties:false,required:Object.keys(properties),properties});
 const counter={type:["integer","null"]};
-const completionProof=(allowDocuments,allowDryRun,websites)=>({anyOf:[{type:"null"},object({
- events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
+const completionProof=(allowDocuments,allowDryRun,websites,browser)=>({anyOf:[{type:"null"},object({
+ events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a))&&(browser||!browserEvents.includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
 })]});
-const selected=(allowDocuments,allowDryRun,websites)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites)});
+const selected=(allowDocuments,allowDryRun,websites,browser)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser)});
 export function plannerRequest(context,allowDocuments=true){
  const dryRun=context.utilities?.mode==="draft_only";
+ const browser=Number(context.websites?.browser?.remaining)>0;
  const utilityGuidance=!context.utilities?"":dryRun
    ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. For a review request use completionProof CREATED_TOOL_TEST_REQUESTED with contains equal to the exact utility ID."
    :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
- input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains. Never use generic information retrieval as completion.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
- text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites)}}}}};
+ input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains. Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. Match releaseProof exactly.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
+ text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser)}}}}};
 }
-export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false){
+export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false,browser=false){
  const validText=(v,n=500)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
@@ -87,7 +115,7 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
+   !proof.events.every(e=>successEvents.includes(e?.action)&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
@@ -98,6 +126,10 @@ export function matchesCompletionEvent(requirement,event,raw){
  if((event.action==="WRITE_JOURNAL"?event.kind!=="thought":event.kind!=="tool")||event.action!==requirement.action||!successEvents.includes(event.action)||!String(event.content??"").trim())return false;
  const content=String(event.content??"");
  const wanted=requirement.contains?.trim().toLowerCase()??null;
+ if(browserEvents.includes(event.action)){
+  const match=/^Website browser (WEBSITE_[A-Z_]+) release proof ([a-f0-9]{24})\.$/.exec(content);
+  return !!match&&match[1]===event.action&&wanted===match[2];
+ }
  if(websiteEvents.includes(event.action)){
    const match=/^Website milestone (WEBSITE_[A-Z_]+) proof ([a-f0-9]{24})\.$/.exec(content);
    return !!match&&match[1]===event.action&&(wanted===match[2]||event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null);
@@ -178,7 +210,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
-  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites);
+  const plan=validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});
