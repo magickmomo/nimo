@@ -8,6 +8,8 @@
 .garden-object-card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 12px 8px 15px}
 .garden-object-card header small{color:#b8cdbb;font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
 .garden-object-card h2{margin:0;color:#f6f0d9;font-size:20px;line-height:1.15;overflow-wrap:anywhere}
+.garden-object-personal-label{margin:4px 0 0;color:#c6d8c6;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.garden-object-personal-label span{color:#93ae9c;font-size:11px}
 .garden-object-controls{display:flex;gap:4px;flex:none}
 .garden-object-card button{cursor:pointer;color:inherit;background:#d8ebcc0d;border:1px solid #c0dabe33;border-radius:10px;font:inherit}
 .garden-object-card button:hover,.garden-object-card button:focus-visible{background:#d8ebcc25}

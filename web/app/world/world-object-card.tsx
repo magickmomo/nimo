@@ -6,14 +6,13 @@ import {useEffect,useMemo,useRef} from "react";
 import {objectById,observableProperties} from "../../../shared/world-model/world-map";
 import {VENDING_ITEMS} from "../../../shared/world-model/vending-catalogue";
 import {objectOptions,saleShelf} from "./world-object-options";
+import {gardenObjectTitle} from "./garden-object-names";
 import TerminalWebsites from "./terminal-websites";
 import {SketchCanvas} from "../artworks/sketch-canvas";
 import type {Snapshot} from "./world-snapshot";
 import "./world-object-card.css";
 
 export type ObjectView="card"|"menu"|"options"|"inspect"|"stock"|"fruit"|"exhibition"|"websites";
-const names={tree:"Fruit tree",rock:"Rock",shrub:"Shrub",machine:"Vending machine",well:"Well",
-  store:"Garden shop",plot:"Allotment plot",garden_nook:"Garden nook",gallery_wall:"Gallery wall",terminal:"Terminal",oracle:"Oracle"};
 
 function CloseObjectCardButton({onClose}:{onClose:()=>void}){
   return <button type="button" aria-label="Close object card" onClick={onClose}>
@@ -53,9 +52,9 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
   useEffect(()=>{if(view!=="card")panel.current?.querySelector<HTMLButtonElement>("[data-object-first]")?.focus({preventScroll:true});},[view,id]);
   if(id===DISCOVERY_MARKER_ID&&data.discoveryMarker){
     const marker=data.discoveryMarker;
-    return <aside ref={panel} className="garden-object-card" aria-label="Discovery marker">
+    return <aside ref={panel} className="garden-object-card" aria-label="Discovery Marker">
       <header>
-        <div><small>Field notes</small><h2>Discovery marker</h2></div>
+        <div><small>Field notes</small><h2>Discovery Marker</h2></div>
         <div className="garden-object-controls"><CloseObjectCardButton onClose={onClose}/></div>
       </header>
       <div className="garden-object-body">
@@ -65,7 +64,7 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
     </aside>;
   }
   if(!object)return null;
-  const name=detail?.label||names[object.kind];
+  const {name,nimoLabel}=gardenObjectTitle(object,detail?.label);
   const stock=object.kind==="store"||object.kind==="machine";
   const primary:ObjectView=object.kind==="gallery_wall"?"exhibition":stock?"stock":object.kind==="tree"?"fruit":"options";
   const primaryLabel=object.kind==="gallery_wall"?"View displayed sketch":object.kind==="store"?"See what it buys":object.kind==="machine"?"Browse stock":object.kind==="tree"?"View fruit":"Nimo’s options";
@@ -76,7 +75,7 @@ export default function WorldObjectCard({data,selection,onView,onClose,isOwner}:
   const isOpen=view!=="card"&&view!=="menu";
   return <aside ref={panel} className="garden-object-card" data-view={view} aria-label={name+" field guide"}>
     <header>
-      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":view==="exhibition"?"Chosen by Nimo":"In the garden"}</small><h2>{name}</h2></div>
+      <div><small>{view==="inspect"?"Field notes":view==="stock"?"Garden counter":view==="exhibition"?"Chosen by Nimo":"In the garden"}</small><h2>{name}</h2>{nimoLabel&&<p className="garden-object-personal-label"><span>Nimo’s label:</span> {nimoLabel}</p>}</div>
       <div className="garden-object-controls">
         <button type="button" aria-label="Object options" aria-expanded={view==="menu"} onClick={()=>onView(view==="menu"?"card":"menu")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor">

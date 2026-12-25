@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from "react";
 import ActionQueuePanel from "../action-queue-panel";
+import {gardenObjectName} from "../garden-object-names";
 import {getBudgetPause,type Snapshot} from "../world-snapshot";
 
 export default function SettingsDiagnostics({data,onRateChanged}:{
@@ -54,7 +55,7 @@ export default function SettingsDiagnostics({data,onRateChanged}:{
           </select>
         </div>
 
-        <ActionQueuePanel active={open} names={Object.fromEntries((data?.objects??[]).map(o=>[o.id,o.label||o.id]))}/>
+        <ActionQueuePanel active={open} names={Object.fromEntries((data?.objects??[]).map(o=>[o.id,gardenObjectName(o)]))}/>
         <h3>Action allowance</h3>
         {budget?.enabled ? <div className="world-budget-summary">
           <p>Daily: £{(budget.dailyMicropounds/1e6).toFixed(3)} / £{(budget.dailyLimit/1e6).toFixed(2)} · £{(Math.max(0,budget.dailyLimit-budget.dailyMicropounds)/1e6).toFixed(3)} remaining</p>
