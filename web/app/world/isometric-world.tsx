@@ -22,6 +22,7 @@ import {shopDisplayCenter, shopDisplayCorners, SHOP_ID} from "./three-shop-place
 import {BENCH_DEPTH,BENCH_ID,BENCH_WIDTH,ORACLE_ID,benchCenter,benchDisplayPoint,gardenTreeFruit,oracleDisplayCenter} from "./three-garden-placement";
 import "./three-world.css";
 import GardenMinimap from "./garden-minimap";
+import {gardenObjectName} from "./garden-object-names";
 
 const HW = 29;
 const HH = 16;
@@ -425,6 +426,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           const inventoryTrigger=sprite.kind==="nimo"||(seated&&sprite.kind==="garden_nook");
           const selectable=sprite.kind!=="wildflowers"&&sprite.kind!=="nimo";
           const objectTrigger=selectable&&!inventoryTrigger;
+          const objectName=gardenObjectName(sprite);
           const activate=()=>{if(inventoryTrigger)setInventoryOpen(open=>!open);else onSelectObject?.(sprite.id);};
           return <g key={sprite.id} transform={`translate(${p.x} ${p.y + 2})`}
             data-three-planting={three.active?plantKind:undefined}
@@ -449,7 +451,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             role={inventoryTrigger||selectable?"button":undefined}
             tabIndex={inventoryTrigger||selectable?0:undefined}
             aria-expanded={inventoryTrigger?inventoryOpen:undefined}
-            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${sprite.kind==="discovery_marker"?"discovery marker":sprite.kind==="gallery_wall"?"gallery wall":sprite.kind==="terminal"?"Terminal":sprite.kind} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
+            aria-label={inventoryTrigger?"Nimo’s inventory":`${selectable?"View details for":"Map feature:"} ${objectName} at (${Math.round(sprite.x)+1},${Math.round(sprite.y)+1})`}
             onClick={inventoryTrigger||selectable?()=>{if(objectTrigger&&press.current?.opened){press.current=null;return;}activate();}:undefined}
             onContextMenu={objectTrigger?e=>{e.preventDefault();stopPress();onSelectObject?.(sprite.id,true);}:undefined}
             onPointerDown={objectTrigger?e=>{
@@ -483,7 +485,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
               {shopCentre&&<path data-three-shop-hit aria-hidden="true" fill="transparent"
                 transform={`translate(${shopCentre.x-p.x} ${shopCentre.y-p.y-2}) scale(1.5)`}
                 d="M-52 -6 L-42 -57 L-20 -84 L1 -98 L36 -79 L54 -37 L53 -2 L14 24 L-20 20Z"/>}
-              <title>{`View details for ${sprite.id}`}</title>
+              <title>{`View details for ${objectName}`}</title>
             </>}
           </g>;
         })}

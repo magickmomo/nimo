@@ -2,13 +2,10 @@ import type {AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {allotmentLabel} from "../../../shared/world-model/allotment-crops";
 import {inBounds,objectAt,WORLD_SIZE,type Point,type WorldObject} from "../../../shared/world-model/world-map";
 import {gardenTreeFruit} from "./three-garden-placement";
+import {gardenObjectName} from "./garden-object-names";
 import {SHOP_ID,shopDisplayCenter,SHOP_DISPLAY_DEPTH,SHOP_DISPLAY_WIDTH} from "./three-shop-placement";
 
-const names={
-  tree:["Tree","T"],rock:["Rock","R"],shrub:["Shrub","S"],machine:["Vending machine","V"],
-  well:["Well","W"],store:["Shop","$"],plot:["Allotment","P"],oracle:["Oracle","O"],
-  garden_nook:["Nook bench","B"],gallery_wall:["Gallery wall","A"],terminal:["Terminal","C"],
-} as const;
+const symbols={tree:"T",rock:"R",shrub:"S",machine:"V",well:"W",store:"$",plot:"P",oracle:"O",garden_nook:"B",gallery_wall:"A",terminal:"C"} as const;
 
 export type MinimapSource={
   objects:readonly WorldObject[];
@@ -39,18 +36,18 @@ export function gardenMinimapTiles(data:MinimapSource){
       occupying&&occupying.id!==anchored?.id&&occupying.kind!=="plot"?livingObjects.get(occupying.id):undefined];
     for(const object of objects){
       if(!object)continue;
-      const [name,symbol]=names[object.kind];
+      const name=gardenObjectName(object),symbol=symbols[object.kind];
       const crop=plotState.get(object.id);
       const fruit=object.kind==="tree"?gardenTreeFruit(object.id,fruitState.get(object.id)):undefined;
-      const label=crop?(crop.stage==="empty"?"Empty allotment":`${allotmentLabel(crop.crop??"turnip")} allotment · ${crop.stage}`):
+      const label=crop?(crop.stage==="empty"?`${name} · empty`:`${name} · ${allotmentLabel(crop.crop??"turnip")} · ${crop.stage}`):
         fruit?`${name} · ${fruit} fruit variety`:name;
       features.push({label,symbol,kind:object.kind});
     }
     if(anchored?.id!==SHOP_ID&&shopCentre&&Math.abs(x-shopCentre.x)<SHOP_DISPLAY_WIDTH/2&&Math.abs(y-shopCentre.z)<SHOP_DISPLAY_DEPTH/2)
-      features.push({label:"Shop model footprint (visual only)",symbol:"·",kind:"shop-cover"});
+      features.push({label:"General Store footprint (visual only)",symbol:"·",kind:"shop-cover"});
     const flower=flowerState.get(`${x},${y}`);
-    if(flower)features.push({label:`Wildflower patch · ${flower.blooms} ${flower.blooms===1?"bloom":"blooms"}`,symbol:"✿",kind:"flower"});
-    if(at(data.marker,x,y))features.push({label:"Discovery marker",symbol:"◆",kind:"marker"});
+    if(flower)features.push({label:`Wildflower Patch · ${flower.blooms} ${flower.blooms===1?"bloom":"blooms"}`,symbol:"✿",kind:"flower"});
+    if(at(data.marker,x,y))features.push({label:"Discovery Marker",symbol:"◆",kind:"marker"});
     if(at(data.nimo,x,y))features.push({label:"Nimo",symbol:"●",kind:"nimo"});
     return {x,y,features};
   });
