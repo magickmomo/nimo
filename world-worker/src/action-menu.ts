@@ -17,6 +17,7 @@ export type ActionMenu = {
   websitePublishing?:boolean;
   websiteResult?:Record<string,unknown>;
   websiteCard?:import("./website-lifecycle").WebsiteCard;
+  websiteInteraction?:import("./website-interaction").WebsiteInteraction;
   createdTools?: readonly import('./created-tools').UtilitySummary[];
   utilityDryRun?: boolean;
   inspectDirections: Direction[];
@@ -168,7 +169,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
       name:{type:"string",enum:["run_tool"]},toolId:string(32),
     }));
     if(menu.websiteProjects&&(catalogue||menu.tools.includes(WEBSITE_ACTION)))variants.push(obj({
-      name:{type:"string",enum:[WEBSITE_ACTION]},operation:{type:"string",enum:["list","legacy","create","inspect","read","write","delete","import",...(menu.websiteCard?["review","validate"]:[]),...(menu.websitePublishing?["publish","unpublish"]:[])]},
+      name:{type:"string",enum:[WEBSITE_ACTION]},operation:{type:"string",enum:menu.websiteCard?["list","legacy","create","inspect"]:["list","legacy","create","inspect","read","write","delete","import",...(menu.websitePublishing?["publish","unpublish"]:[])]},
       slug:nullableString(40),file:nullableString(100),content:nullableString(7000),offset:{type:["integer","null"]},revision:nullableString(40),date:nullableString(10),files:{anyOf:[{type:"null"},{type:"array",items:string(100),maxItems:32}]},
     }));
     if(catalogue||menu.tools.includes(TERMINAL_ACTION))variants.push(obj({name:{type:"string",enum:[TERMINAL_ACTION]},

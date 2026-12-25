@@ -6,7 +6,8 @@ import {ActionBlocked,discardActionOutcome,mealActionOutcome,type ActionOutcome}
 import {restAtGardenNook,RESTED_EVENT} from "./bench-rest";
 import {energyEnabled,isWellRested,WELL_RESTED_MESSAGE} from "./rest-energy";
 import {websiteLifecycleEnabled,type WebsiteReceipt} from "../website-lifecycle";
-import {executeWebsite,saveManagedWebsite} from "../website-projects";
+import {executeWebsite,saveManagedWebsite,WebsiteAlreadyExists} from "../website-projects";
+import {assertWebsiteStep,knownWebsite,websiteInteraction} from "../website-interaction";
 import {saveTerminalProject} from "../terminal";
 import {proposeMarker,inspectMarker} from "../world/discovery-marker";
 import {resolveAction,type PendingActionResolution} from "../decision/action-resolution";
@@ -100,6 +101,7 @@ export async function executeAction(env: Env, {
   if (d.toolCall) {
     const call = d.toolCall;
     try {
+      if(menu.websiteInteraction&&call.name!==WEBSITE_ACTION)throw Error("Close the website workspace before choosing another action");
       if(documentAction(call.name)&&(!documentsEnabled(env)||menu.documentsDisabled))throw Error("Action unavailable");
       if(call.name==="manage_tool"||call.name==="run_tool"){
         if(env.CREATED_TOOLS_DRY_RUN==="true"){
@@ -115,15 +117,30 @@ export async function executeAction(env: Env, {
           await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
         }
       } else if(call.name===WEBSITE_ACTION){
+        const lifecycle=websiteLifecycleEnabled(env);
+        assertWebsiteStep(lifecycle?await websiteInteraction(env):undefined,call,lifecycle);
         const receipts:WebsiteReceipt[]=[];
         toolOutcome=await executeWebsite(env,position,menu,call,now,r=>receipts.push(r));
         const receipt=receipts[0];
-        await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
+        await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(call.operation==="exit"?"WEBSITE_WORKSPACE_EXITED":websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
       } else if(call.name===TERMINAL_ACTION){
         if(websiteLifecycleEnabled(env)){
-          const receipt=await saveManagedWebsite(env,position,menu,call,now);
-          toolOutcome="A persistent private website draft was saved. Nothing was run or published.";
-          await recordToolEvent(env.DB,"tool",receipt.message,receipt.event,receipt.id);
+          // An existing slug is a continuation, not a fresh save. The writer can
+          // also reveal an older managed repo not yet in the local catalogue.
+          let receipt:WebsiteReceipt|undefined;
+          const existing=await knownWebsite(env,call.slug);
+          if(!existing){
+            try{receipt=await saveManagedWebsite(env,position,menu,call,now);}
+            catch(error){if(!(error instanceof WebsiteAlreadyExists))throw error;}
+          }
+          if(receipt){
+            toolOutcome="A persistent private website draft was saved. Nothing was run or published.";
+            await recordToolEvent(env.DB,"tool",receipt.message,receipt.event,receipt.id);
+          }else{
+            await executeWebsite(env,position,menu,{name:WEBSITE_ACTION,operation:"inspect",slug:call.slug,revision:null,file:null,content:null,offset:null,date:null,files:null},now);
+            toolOutcome="This website already exists. Its existing private workspace is open for continuation; no new draft was saved.";
+            await recordToolEvent(env.DB,"tool",toolOutcome,"WEBSITE_WORKSPACE_OPENED");
+          }
         }else{
           await saveTerminalProject(env,position,menu,call,now);
           toolOutcome="A private code draft was saved at Terminal for review. Nothing was run or published.";

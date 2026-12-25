@@ -1,5 +1,6 @@
 import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
 import {decideActionResolution} from "./action-resolution-decision";
+import {decideWebsiteInteraction} from "./website-interaction-decision";
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalSchema,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
@@ -139,6 +140,8 @@ export async function decide(env: DecisionEnv, {
     workspace=[];
     projects=projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")));
   }
+  if(fullMenu.websiteInteraction&&!pendingMessage&&!urgentNeed)
+    return decideWebsiteInteraction(env,fullMenu.websiteInteraction,state.currentGoal,{onUsage,onRequest});
   if(state.pendingActionResolution&&!pendingMessage&&!urgentNeed)
     return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest});
   const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";

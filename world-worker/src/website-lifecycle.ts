@@ -11,9 +11,11 @@ async function proofRef(slug:string,revision:string){
  return Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
 }
 function nextActions(stage:Stage,publishing:boolean){
- if(stage==="empty")return ["write","import"];
- if(stage==="release_committed")return ["inspect","write",...(publishing?["unpublish"]:[])];
- return [...(stage==="draft_saved"?["review"]:[]),"write",...(stage!=="validated"?["validate"]:[]),...(publishing?["publish"]:[])];
+ // The digest describes how to reopen the workspace and its next useful
+ // milestones; the actual Terminal interaction provides the precise menu.
+ if(stage==="empty")return ["inspect","edit","import"];
+ if(stage==="release_committed")return ["inspect","edit",...(publishing?["unpublish"]:[])];
+ return ["inspect",...(stage==="draft_saved"?["review"]:["read","edit"]),...(publishing?["publish"]:[])];
 }
 export async function websitePlannerCard(env:Env){
  if(!websiteLifecycleEnabled(env))return undefined;
