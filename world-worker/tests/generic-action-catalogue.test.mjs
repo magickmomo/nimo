@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 import {importTypeScript} from "./import-typescript.mjs";
 const {tick}=await loadWorldWorker();
-const {genericActionNames,genericQueueTool,genericLocalOffers,unpackGenericChoice}=await importTypeScript(new URL("../src/decision/generic-actions.ts",import.meta.url));
+const {genericActionNames,genericQueueTool,genericLocalOffers,genericAvailability,unpackGenericChoice}=await importTypeScript(new URL("../src/decision/generic-actions.ts",import.meta.url));
 const {integratedQueueTail}=await importTypeScript(new URL("../src/decision/integrated-queue.ts",import.meta.url));
 const remember={now:{action:"remember",text:"Observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
 const physical=(choice,next=[])=>({...remember,now:{choice,goal:null,intentDisposition:"keep"},next});
@@ -70,6 +70,27 @@ test("same generic schema and cached prefix at shop, flower patch, and new locat
   assert.deepEqual(requests[0].tools,requests[4].tools);
   assert.equal(requests.length,5);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM wildflower_patches").get().n,12);
+});
+test("eat is absent without food and reappears only for current edible inventory; recovery removes it too",()=>{
+  const base={tools:["travel_to","eat_item"],inspectDirections:[],noteObjectIds:[],pickTreeIds:[],heldFruit:[],
+    edibleItems:[],vendingItemIds:[],gardenPlotIds:[],gardenTools:[],saleItems:[],projectIds:[],sketchIds:[],
+    inspectArtworkIds:[],flowerPatchIds:[],flowerPlantDirections:[],heldFlowerKinds:[],restAtNook:false,
+    restDisabled:true,documentsDisabled:true};
+  const stocked={...base,edibleItems:["amber"],heldFruit:["amber"]};
+  const emptyOffer=genericAvailability(base).availableHere;
+  const fullOffer=genericAvailability(stocked).availableHere;
+  assert.equal(emptyOffer.some(a=>a.action==="eat"),false);
+  assert.equal(fullOffer.find(a=>a.action==="eat").target,"amber");
+  const opts={websites:false,utilities:false,utilityExecution:false};
+  const emptyRecovery=genericQueueTool(base,[],opts,true).parameters.properties.now.anyOf.flatMap(v=>v.properties.choice?.anyOf??[]);
+  const fullRecovery=genericQueueTool(stocked,[],opts,true).parameters.properties.now.anyOf.flatMap(v=>v.properties.choice?.anyOf??[]);
+  assert.equal(emptyRecovery.some(v=>v.properties.action.enum.includes("eat")),false);
+  assert.deepEqual(fullRecovery.find(v=>v.properties.action.enum.includes("eat")).properties.target.enum,["amber"]);
+  const stableEmpty=genericQueueTool(base,[],opts,false);
+  const stableFull=genericQueueTool(stocked,[],opts,false);
+  assert.deepEqual(stableEmpty,stableFull);
+  assert.ok(stableFull.parameters.properties.now.anyOf.flatMap(v=>v.properties.choice?.anyOf??[])
+    .some(v=>v.properties.action.enum.includes("eat")));
 });
 test("stale or unavailable generic choice cannot purchase, edit or travel; recovery is constrained",async t=>{
   const {env,sqlite,requests,setResponse}=fixture(t);

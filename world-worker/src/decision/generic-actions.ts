@@ -56,6 +56,10 @@ type Field={type?:string|string[];enum?:unknown[];[key:string]:unknown};
 type Variant={properties?:Record<string,Field>};
 // These references are scoped to this decision only. Never store a reference
 // in a receipt, memory, or queue: translate it to the actual object ID first.
+const actionTargets=(menu:ActionMenu,name:string,field:string):readonly unknown[]|undefined=>{
+  const variant=variants(menu,false).find(v=>v.name===name);
+  return variant?.fields[field]?.enum;
+};
 const travelTargets=(menu:ActionMenu)=>menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[];
 const travelReference=(ids:readonly string[]|undefined,stable:boolean):Field=>
   ({type:"integer",...(stable?{}:{enum:(ids??[]).map((_,i)=>i+1)})});
@@ -133,10 +137,11 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
     createdTools:options.utilities?[]:undefined,utilityDryRun:!options.utilityExecution,
   };
   const choices=variants(recover?menu:catalogue,!recover).map(({name,fields})=>{
+    if(recover&&name==="eat_item"&&!(actionTargets(menu,name,"item")?.length))return null;
     const choice=genericFields(name,fields,!recover);
     if(!recover&&name==="manage_tool"&&!options.utilityExecution)choice.operation={type:"string",enum:["save","test"]};
     return choice;
-  })
+  }).filter((fields):fields is Record<string,Field>=>fields!==null)
     .filter(fields=>Object.values(fields).every(field=>field.enum?.length!==0));
   const tool=integratedQueueTool(mental);
   const now=tool.parameters.properties.now as {anyOf:unknown[]};
@@ -158,6 +163,7 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
 // IDs, sale quantities and permitted website/utility operations.
 export function genericLocalOffers(menu:ActionMenu){
   return variants(menu,false).flatMap(({name,fields})=>{
+    if(name==="eat_item"&&!fields.item?.enum?.length)return [];
     const generic=genericFields(name,fields,false);
     if(Object.values(generic).some(field=>field.enum?.length===0))return [];
     const result:Record<string,unknown>={action:generic.action.enum![0]};
