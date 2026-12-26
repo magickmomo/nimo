@@ -3,6 +3,7 @@ import type { BudgetEnv } from "./api-budget";
 export type Env = BudgetEnv & {
   ARCHIVES?: R2Bucket;
   WORLD_PROMPT_CACHE_PILOT?: string;
+  GENERIC_ACTIONS_ENABLED?: string;
   LEAN_WORLD_PROMPT?: string;
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;

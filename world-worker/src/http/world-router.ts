@@ -25,6 +25,7 @@ import { publicEvents, journalPage, writtenJournalPage, type EventRow } from "..
 import { exportLedger } from "../journal/export-ledger";
 import { documents } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
+import {genericActionNames} from "../decision/generic-actions";
 import { getPosition } from "../world/position";
 import { publicWorldSnapshot } from "../world/public-snapshot";
 import { getWorld, type WorldState } from "../world/read-world";
@@ -276,7 +277,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const publicSnapshot={...snapshot,...restAndEnergy(env,snapshot.world.state,new Date())};
         if(!owner)return json({...publicSnapshot,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,documents:workspace,actionTrace:traces,hourlyIntention,availableTools:AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))&&(env.WORLD_EDITING_ENABLED==="true"||tool!=="edit_wildflower_patch")),hungerRate:rate,offline:false});
+        return json({...publicSnapshot,documents:workspace,actionTrace:traces,hourlyIntention,availableTools:(env.GENERIC_ACTIONS_ENABLED==="true"&&env.WORLD_PROMPT_CACHE_PILOT==="true"?genericActionNames:(names:string[])=>names)(AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))&&(env.WORLD_EDITING_ENABLED==="true"||tool!=="edit_wildflower_patch"))),hungerRate:rate,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);

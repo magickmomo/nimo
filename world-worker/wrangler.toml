@@ -45,6 +45,8 @@ INTEGRATED_ACTION_QUEUE = "true"
 EVIDENCE_IDS_IN_CONTEXT = "true"
 # Independent of the travel pilot; the exact prompt is pinned in private R2.
 WORLD_PROMPT_CACHE_PILOT = "true"
+# Staged generic actor vocabulary and stable tool schemas; enable after matched replay.
+GENERIC_ACTIONS_ENABLED = "false"
 LEAN_WORLD_PROMPT = "true"
 LEAN_DECISION_CONTEXT = "false"
 # Named destinations and local terrain only; disable to restore the full spatial context.
