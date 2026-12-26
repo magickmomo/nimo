@@ -42,6 +42,7 @@ export type ActionMenu = {
   galleryChoices?:readonly {id:number;title:string}[];
   inspectArtworkIds: number[];
   flowerPatchIds: string[];
+  landOptions?:readonly {direction:"east"|"south";terrain:string;cost:number}[];
   worldEditing?:{patchCount:number;patchLimit:number};
   editFlowerPatchIds?:string[];
   editFlowerDirections?:Direction[];
@@ -183,6 +184,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.tools.includes("search_memory"))variants.push(obj({name:{type:"string",enum:["search_memory"]},query:string(200)}));
     if(!menu.restDisabled&&(menu.restAtNook||menu.restAnywhere))variants.push(obj({name:{type:"string",enum:["rest"]}}));
     if(catalogue||menu.tools.includes("ask_oracle"))variants.push(obj({name:{type:"string",enum:["ask_oracle"]},question:string(500)}));
+    if(menu.landOptions?.length&&(catalogue||menu.tools.includes("acquire_land")))variants.push(obj({name:{type:"string",enum:["acquire_land"]},direction:{type:"string",enum:["east","south"]}}));
     if(catalogue||menu.tools.includes("expand_world"))variants.push(obj({name:{type:"string",enum:["expand_world"]},changeType:{type:"string",enum:["add","modify"]},title:string(100),target:string(120),description:string(700),reason:string(400)}));
     if(!menu.documentsDisabled&&(catalogue||menu.tools.includes("write_document")))variants.push(obj({
       name:{type:"string",enum:["write_document"]},

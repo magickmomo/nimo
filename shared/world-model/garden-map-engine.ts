@@ -91,7 +91,7 @@ export function createGardenMap(layout: GardenLayout) {
 
   function inBounds(p: Point) {
     return Number.isInteger(p.x) && Number.isInteger(p.y) &&
-      p.x >= 0 && p.x < WORLD_SIZE && p.y >= 0 && p.y < WORLD_SIZE;
+      p.x >= 0 && p.x < WORLD_SIZE && p.y >= 0 && p.y < WORLD_SIZE && (!layout.tileExists || layout.tileExists(p));
   }
   function objectById(id: string) { return objectsById.get(id); }
   function objectAt(p: Point) {
@@ -108,7 +108,7 @@ export function createGardenMap(layout: GardenLayout) {
     const tiles: Point[] = [];
     for (let y = Math.max(0,position.y-radius); y <= Math.min(WORLD_SIZE-1,position.y+radius); y++)
       for (let x = Math.max(0,position.x-radius); x <= Math.min(WORLD_SIZE-1,position.x+radius); x++)
-        tiles.push({x,y});
+        if(inBounds({x,y}))tiles.push({x,y});
     return tiles;
   }
   function perceive(position: Point, radius = PERCEPTION_RADIUS) {

@@ -1,3 +1,5 @@
+import {LAND_PRICE} from "../../../shared/world-model/land-parcels";
+import {acquireLand,readGardenMap} from "../world/land";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {gardenSnapshot} from "../garden";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
@@ -43,7 +45,7 @@ import { log } from "../journal/write-event";
 async function inspectObject(db: D1Database, direction: Direction) {
   const from = await getPosition(db);
   const at = destination(from, direction);
-  const object = objectAt(at);
+  const object = (await readGardenMap(db)).objectAt(at);
   if (!object) throw new Error(`No inspectable object directly ${direction}`);
   if(object.kind==="plot"){
     const garden=await gardenSnapshot(db);
@@ -429,6 +431,12 @@ export async function executeAction(env: Env, {
         toolOutcome=await closeSketch(env.DB,call.sketchId,call.status);
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_FINISHED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:call.status==="finished"});
+      } else if(call.name==="acquire_land"){
+        if(env.LAND_EXPANSION_ENABLED!=="true"||!menu.tools.includes("acquire_land")||!menu.landOptions?.some(p=>p.direction===call.direction))throw Error("Land acquisition unavailable");
+        const acquired=await acquireLand(env.DB,call.direction,decisionKey,now);
+        toolOutcome=acquired.message;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"LAND_ACQUIRED",acquired.eventId);
+        actionOutcome={action:"acquire_land",target:call.direction,result:"applied",changes:[{metric:"coins",delta:-LAND_PRICE}],transitions:[{fact:"ownership",before:"not_owned",after:"owned"}]};
       } else if (call.name === "expand_world") {
         if(!menu.tools.includes("expand_world"))throw Error("World expansion proposals unavailable");
         const description = `WORLD EXPANSION (${call.changeType}): ${call.title}\nTarget: ${call.target}\nProposal: ${call.description}\nReason: ${call.reason}`;

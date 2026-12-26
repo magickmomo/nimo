@@ -1,8 +1,9 @@
-import { displayPoint, modelPerception, WORLD_SIZE, shortestPath, objectAt, isWalkable, type Point } from "../../shared/world-model/world-map";
+import { displayPoint, modelPerception, WORLD_SIZE, type Point } from "../../shared/world-model/world-map";
+import {gardenMapForParcels,EXPANDED_SIZE,type LandParcel} from "../../shared/world-model/land-parcels";
 import type { ExperienceEvent } from "./memory";
 import type {visibleFlowerPatches} from "./wildflowers";
 
-export type NavigationPerception=ReturnType<typeof modelPerception> & {wildflowers?:ReturnType<typeof visibleFlowerPatches>};
+export type NavigationPerception=ReturnType<typeof modelPerception> & {land?:LandParcel[];wildflowers?:ReturnType<typeof visibleFlowerPatches>};
 
 export class JourneyError extends Error {
   constructor(readonly code: string) {
@@ -10,8 +11,8 @@ export class JourneyError extends Error {
   }
 }
 
-export function travelDestination(x: number, y: number) {
-  if (![x, y].every(n => Number.isInteger(n) && n >= 1 && n <= WORLD_SIZE)) {
+export function travelDestination(x: number, y: number,size=WORLD_SIZE) {
+  if (![x, y].every(n => Number.isInteger(n) && n >= 1 && n <= size)) {
     throw new JourneyError("invalid_coordinates");
   }
   return {x:x-1,y:y-1};
@@ -19,8 +20,9 @@ export function travelDestination(x: number, y: number) {
 
 /** A visible landmark's footprint isn't a standing tile. Approach that
  * same landmark, never infer a target for an unseen or unreachable tile. */
-export function resolveCoordinateTravel(from:Point,x:number,y:number,perception:ReturnType<typeof modelPerception>){
-  const requested=travelDestination(x,y);
+export function resolveCoordinateTravel(from:Point,x:number,y:number,perception:NavigationPerception){
+  const {isWalkable,objectAt}=gardenMapForParcels(perception.land??[]);
+  const requested=travelDestination(x,y,perception.land?.length?EXPANDED_SIZE:WORLD_SIZE);
   if(isWalkable(requested))return {to:requested,objectId:null};
   const object=objectAt(requested);
   if(!object||!perception.visibleObjects.some(o=>o.id===object.id))throw new JourneyError("blocked_destination");
@@ -28,7 +30,7 @@ export function resolveCoordinateTravel(from:Point,x:number,y:number,perception:
 }
 
 export function navigationContext(
-  perception: ReturnType<typeof modelPerception>,
+  perception: NavigationPerception,
   seen: {x:number;y:number}[],
   objects: {id:string;x:number;y:number}[],
   history: ExperienceEvent[],
@@ -43,13 +45,12 @@ export function navigationContext(
   });
   const tiles = perception.visibleTiles;
   const first = tiles[0];
-  const width = tiles.filter(t=>t.y===first.y).length;
+  const width = Math.max(...tiles.map(t=>t.x))-Math.min(...tiles.map(t=>t.x))+1;
+  const tileMap=new Map(tiles.map(t=>[t.x+","+t.y,t]));
   const rows: string[] = [];
-  for(let i=0;i<tiles.length;i+=width) {
-    rows.push(tiles.slice(i,i+width).map(t=>t.object ? "#" : ".").join(""));
-  }
+  for(let y=first.y;y<=Math.max(...tiles.map(t=>t.y));y++)rows.push(Array.from({length:width},(_,i)=>{const t=tileMap.get((first.x+i)+","+y);return !t||t.object?"#":".";}).join(""));
   return {
-    coordinateRule:"One-based 1–16. East increases x, south increases y. Travel to walkable tiles. Interact with objects from adjacent tiles.",
+    coordinateRule:"One-based grid. East increases x, south increases y. Travel to walkable tiles. Interact with objects from adjacent tiles.",
     visibleTerrain:{origin:{x:first.x,y:first.y},legend:". walkable, # blocked",rows},
     knownObjects,
     recentFailures:history.filter(e=>e.action==="TRAVEL_ERROR").slice(0,4).map(e=>e.content.slice(0,250)),
@@ -57,17 +58,19 @@ export function navigationContext(
 }
 
 export function objectTravelDestination(from:Point,id:string,perception:NavigationPerception):Point {
+ const {isWalkable,shortestPath,objectAt}=gardenMapForParcels(perception.land??[]);
+ const size=perception.land?.length?EXPANDED_SIZE:WORLD_SIZE;
  // Ground-cover is walkable. Its verified visible patch (not its ID spelling)
  // supplies the destination; picking is possible on or next to it.
  const flower=perception.wildflowers?.find(p=>p.id===id);
  if(flower){
-  const to=travelDestination(flower.x,flower.y);
+  const to=travelDestination(flower.x,flower.y,size);
   if(!isWalkable(to)||!shortestPath(from,to))throw new JourneyError("unreachable_object");
   return to;
  }
  if(!perception.visibleObjects.some(o=>o.id===id))throw new JourneyError("object_not_visible");
  const candidates:Point[][]=[];
- for(let y=0;y<WORLD_SIZE;y++)for(let x=0;x<WORLD_SIZE;x++){
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const p={x,y}; if(!isWalkable(p))continue;
   if(![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>objectAt({x:x+dx,y:y+dy})?.id===id))continue;
   const route=shortestPath(from,p); if(route)candidates.push(route);

@@ -55,6 +55,7 @@ export type Env = BudgetEnv & {
   FAST_ACTION_QUEUE?: string;
   DISCOVERY_MARKER_ENABLED?: string;
   WORLD_EDITING_ENABLED?: string;
+  LAND_EXPANSION_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;
 };
 

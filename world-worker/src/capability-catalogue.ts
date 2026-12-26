@@ -117,7 +117,7 @@ export function buildCapabilityCatalogue(
       saleHint??(known.has("store_001")?"Stand adjacent to store_001 with a saleable item":"Find the general store"),
     ]],
   ] as const;
-  return items.filter(([action])=>(action!=="rest"||!menu.restDisabled)&&(action!=="write_document"||!menu.documentsDisabled)).map(([action,purpose,requirements])=>({
+  return [...(menu.landOptions?.length?[{action:"acquire_land",purpose:"Acquire one adjacent 16×16 parcel",requirements:["50 coins; no inventory slot"],availableNow:menu.tools.includes("acquire_land")}]:[]),...items.filter(([action])=>(action!=="rest"||!menu.restDisabled)&&(action!=="write_document"||!menu.documentsDisabled)).map(([action,purpose,requirements])=>({
     action,purpose,requirements:[...requirements],availableNow:menu.tools.includes(action),
-  }));
+  }))];
 }

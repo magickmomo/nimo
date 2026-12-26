@@ -132,7 +132,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing);
+   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing,!!raw.menu.landOptions?.length);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};

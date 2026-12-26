@@ -1,3 +1,5 @@
+import {readLand} from "../world/land";
+import {gardenMapForParcels,parcelOptions,LAND_PRICE} from "../../../shared/world-model/land-parcels";
 import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
 import {listDryRunDrafts,listUtilities,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
@@ -45,7 +47,7 @@ import { ARTWORK_INSPECTION_COST } from "../artwork-inspection";
 import { startTrace, finishTrace } from "../action-trace";
 import { saveDecisionInputAudit, type DecisionInputAudit } from "../decision-input-audit";
 import { advanceJourney, recordSight } from "../journeys";
-import { destination, objectAt, modelPerception, displayPoint, WORLD_SIZE } from "../../../shared/world-model/world-map";
+import { destination, displayPoint, WORLD_SIZE } from "../../../shared/world-model/world-map";
 import { events, INTENTION_RATIONALE, journalDecisionFailure } from "../journal/events";
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
@@ -164,18 +166,20 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // actions. Keep them out of D1 action_trace: each start/finish touches indexed
   // rows and runs for every decision, consuming the daily rows-written quota.
   const allowDocuments=documentsEnabled(env);
+  const land=await readLand(env.DB);
+  const map=gardenMapForParcels(land);
   const [rawHistory,workspace,memory,objects,pendingMessage,projects,creatorRequests,sketchbook,oracleHistory,rate] = await Promise.all([
     events(env.DB,120),allowDocuments?env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
       .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results):Promise.resolve([]),
-    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
+    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true",map),objectMemory(env.DB,map),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
   ]);
   const history=allowDocuments?rawHistory:withoutDocumentEvents(rawHistory);
   let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
   const position = await getWalkablePosition(env.DB);
-  await recordSight(env.DB,position);
+  await recordSight(env.DB,position,map);
   await refreshWildflowers(env.DB,now.getTime());
   const wildflowers=await wildflowerSnapshot(env.DB);
-  const perception = modelPerception(position,WORLD_SIZE);
+  const perception = {...map.modelPerception(position,land.length?32:WORLD_SIZE),...(land.length?{land}:{})};
   const worldEditing=env.WORLD_EDITING_ENABLED==="true";
   const flowerPerception = {...perception,
     wildflowers:visibleFlowerPatches(position,wildflowers.patches,perception.visibleTiles)};
@@ -207,6 +211,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
     ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))&&(worldEditing||tool!=="edit_wildflower_patch")) };
+  if(env.LAND_EXPANSION_ENABLED==="true"&&!land.length)state.tools=[...state.tools,"acquire_land"];
   // Capacity is a live prerequisite, not something that must be learned by failing.
   const flowerPickBagBlocked=garden.capacity-garden.inventoryUsed<FLOWER_PICK_REQUIRED_SLOTS;
   delete state.flowerPickBagBlocked; // Clear the legacy persisted failure latch.
@@ -303,12 +308,16 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
-        ? plantableDirections(position,wildflowers.patches,flowerObstacles):[],
+        ? plantableDirections(position,wildflowers.patches,flowerObstacles,map.isWalkable,FLOWER_PATCH_LIMIT*(land.length+1)):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
+  if(env.LAND_EXPANSION_ENABLED==="true"&&!land.length&&!pendingMessage){
+    baseMenu.landOptions=parcelOptions;
+    if(garden.coins>=LAND_PRICE)baseMenu.tools.push("acquire_land");
+  }
   if(worldEditing&&!pendingMessage){
-    baseMenu.worldEditing={patchCount:wildflowers.patches.length,patchLimit:FLOWER_PATCH_LIMIT};
+    baseMenu.worldEditing={patchCount:wildflowers.patches.length,patchLimit:FLOWER_PATCH_LIMIT*(land.length+1)};
     if(!garden.inventory.some(i=>i.kind==="trowel")){
       if(nearObject(position,"store_001")){
         if(!baseMenu.tools.includes("buy_item"))baseMenu.tools.push("buy_item");
@@ -316,7 +325,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       }
     }else{
       baseMenu.editFlowerPatchIds=editablePatchIds(position,wildflowers.patches);
-      baseMenu.editFlowerDirections=openGardenDirections(position,wildflowers.patches,flowerObstacles);
+      baseMenu.editFlowerDirections=openGardenDirections(position,wildflowers.patches,flowerObstacles,map.isWalkable);
       if(baseMenu.editFlowerPatchIds.length)baseMenu.tools.push("edit_wildflower_patch");
     }
   }
@@ -589,7 +598,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
-    ? objectAt(destination(position,d.toolCall.direction))?.id ?? null : null;
+    ? map.objectAt(destination(position,d.toolCall.direction))?.id ?? null : null;
   const priorityBlock = priorityBlockReason(priority,d.toolCall,priorityTarget);
   if (priorityBlock) {
     await log(env.DB,"system",`Priority gate blocked proposed action: ${priorityBlock}`,"PRIORITY_BLOCK");

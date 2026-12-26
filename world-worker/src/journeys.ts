@@ -1,5 +1,7 @@
+import {readGardenMap} from "./world/land";
+import {EXPANDED_SIZE,type GardenMap} from "../../shared/world-model/land-parcels";
 import { JourneyError } from "./navigation";
-import { shortestPath, visibleTiles, displayPoint, WORLD_SIZE, inBounds, isWalkable, type Point } from "../../shared/world-model/world-map";
+import { displayPoint, type Point } from "../../shared/world-model/world-map";
 import { completedStepIndex, resumeStartTime } from "./journey-clock";
 import { sightInsertSql } from "./sight-sql";
 
@@ -25,9 +27,9 @@ export type JourneySnapshot = {
 
 const parsePath = (value: string): Point[] => {
   const parsed: unknown = JSON.parse(value);
-  if (!Array.isArray(parsed) || parsed.length > WORLD_SIZE * WORLD_SIZE ||
+  if (!Array.isArray(parsed) || parsed.length > EXPANDED_SIZE * EXPANDED_SIZE ||
       !parsed.every(p => p && Number.isInteger(p.x) && Number.isInteger(p.y) &&
-        p.x >= 0 && p.x < WORLD_SIZE && p.y >= 0 && p.y < WORLD_SIZE))
+        p.x >= 0 && p.x < EXPANDED_SIZE && p.y >= 0 && p.y < EXPANDED_SIZE))
     throw new Error("Corrupt persisted journey path");
   return parsed as Point[];
 };
@@ -49,14 +51,15 @@ export async function journeySnapshot(db: D1Database): Promise<JourneySnapshot> 
   };
 }
 
-function sightInsert(db: D1Database, position: Point): D1PreparedStatement {
-  return db.prepare(sightInsertSql(position));
+function sightInsert(db: D1Database, position: Point,map?:GardenMap): D1PreparedStatement {
+  return db.prepare(sightInsertSql(position,map));
 }
-export async function recordSight(db: D1Database, position: Point): Promise<void> {
-  await sightInsert(db,position).run();
+export async function recordSight(db: D1Database, position: Point,map?:GardenMap): Promise<void> {
+  await sightInsert(db,position,map??await readGardenMap(db)).run();
 }
 
 export async function beginJourney(db: D1Database, from: Point, to: Point, now = new Date()): Promise<Point[]> {
+  const {inBounds,isWalkable,shortestPath}=await readGardenMap(db);
   if (!inBounds(to)) throw new JourneyError("invalid_coordinates");
   if (!isWalkable(to)) throw new JourneyError("blocked_destination");
   if (from.x===to.x && from.y===to.y) throw new JourneyError("already_at_destination");
@@ -76,6 +79,8 @@ export async function advanceJourney(db: D1Database, now = new Date(), instant =
   Promise<{status:"idle"|"travelling"|"paused"|"completed";position?:Point;route?:Point[];arrivalEventId?:number}> {
   const row = await journeyRow(db);
   if(row.status==="idle")return {status:"idle"};
+  const map=await readGardenMap(db);
+  const {isWalkable}=map;
   const route = parsePath(row.path);
   // A saved route may cross a tile occupied by a newer layout.
   if(route.slice(row.step_index).some(point=>!isWalkable(point))){
@@ -117,7 +122,7 @@ export async function advanceJourney(db: D1Database, now = new Date(), instant =
         ON CONFLICT(x,y) DO UPDATE SET visit_count=world_visited.visit_count+1,
           last_visited=strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
         .bind(next.x,next.y),
-      sightInsert(db,next),
+      sightInsert(db,next,map),
       // Only new discoveries earn exploration rewards. A repeat visit is
       // recorded in world_visited, but a zero-point reward adds no value.
       // Keeping this in the step transaction preserves retry safety.

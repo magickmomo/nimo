@@ -101,7 +101,7 @@ export type DecisionContext = {
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
-  perception: ReturnType<typeof modelPerception> & {wildflowers?:ReturnType<typeof visibleFlowerPatches>};
+  perception: import("../navigation").NavigationPerception;
   memory: Awaited<ReturnType<typeof environmentMemory>>;
   objects: Awaited<ReturnType<typeof objectMemory>>;
   pendingMessage: PendingVisitorMessage | null;
@@ -320,6 +320,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     Boolean(boundedGoalEnabled&&bound?.contract.outcomes.slice(bound.evidence.length)
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
+    ...(menu.landOptions?.length?{adjacentLand:menu.landOptions,landCoinBalance:garden.coins}:{}),
+    ...(perception.land?.length?{ownedLand:perception.land.map(p=>p.direction),coordinates:"The original 16×16 garden has expanded; one-based coordinates up to 32 on the acquired axis. Unowned tiles are blocked."}:{}),
     ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
     ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
@@ -590,7 +592,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
   };
   try {
-    const decision=validateDecision(parsed, pendingMessage !== null);
+    const decision=validateDecision(parsed, pendingMessage !== null,Boolean(perception.land?.length));
     if(pilot&&decision.toolCall&&pilot.destination(decision.toolCall)&&
       (!Array.isArray(integratedSelection?.next)||integratedSelection.next.length))
       throw new DecisionFailure("plan_length_invalid","Travel requires a single action");

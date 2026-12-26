@@ -110,6 +110,7 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
   if(tool.name==="eat_fruit")return menu.heldFruit.includes(tool.fruit);
   if(!menu.tools.includes(tool.name))return false;
   switch(tool.name){
+    case "acquire_land": return !!menu.landOptions?.some(p=>p.direction===tool.direction);
     case "travel_to_object": return !!menu.travelObjectIds?.includes(tool.objectId);
     case "pick_fruit": return menu.pickTreeIds.includes(tool.treeId);
     case "pick_flowers": return menu.flowerPatchIds.includes(tool.patchId);

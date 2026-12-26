@@ -51,7 +51,7 @@ test("tracked production Wrangler config preserves the every-minute schedule",()
 });
 
 test("ordinary model-selected travel stays instant; only the scripted exhaustion walk is timed",()=>{
-  assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
+  assert.match(worker,/const perception = \{\.\.\.map\.modelPerception\(position,land\.length\?32:WORLD_SIZE\)/);
   assert.match(worker,/advanceJourney\(env\.DB, now, !benchWalk\)/);
   assert.match(actionSource,/recordToolEvent\(env\.DB, "tool", toolOutcome, "TRAVEL_START"\);\s*const arrival=await advanceJourney\(env\.DB,new Date\(\),true\)/);
   assert.match(worker,/allowRest&&nearObject\(position,"garden_nook_001"\),/);

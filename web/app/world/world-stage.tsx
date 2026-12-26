@@ -3,6 +3,7 @@
 import {GALLERY_WALL_ID} from "../../../shared/world-model/gallery-wall";
 import {useState} from "react";
 import WorldObjectCard, {type ObjectView} from "./world-object-card";
+import ExpandedGarden from "./expanded-garden";
 import IsometricWorld from "./isometric-world";
 import WorldInventory from "./world-inventory";
 import WorldIntentions from "./world-intentions";
@@ -14,6 +15,8 @@ import {getBudgetPause,type Snapshot} from "./world-snapshot";
 export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,journalEvents}:{
   data:Snapshot; isOwner:boolean; clock:number; activityLive:boolean; onMapReady:()=>void; journalEvents:readonly WorldEvent[];
 }) {
+  const [overview,setOverview]=useState(false);
+  const outside=Boolean(data.position&&(data.position.x>=16||data.position.y>=16));
   const [selection,setSelection]=useState<{id:string;view:ObjectView}|null>(null);
   const state = data?.world.state;
   const budgetBenchRest=getBudgetPause(state).pause?.benchRest==="seated";
@@ -63,12 +66,13 @@ export default function WorldStage({data,isOwner,clock,activityLive,onMapReady,j
           </div>
         </div>}
       <div className="nimo-game-stage">
-        <IsometricWorld thinking={activityLabel==="Nimo is thinking"} wearsMiningHelmet={data?.vending?.miningHelmetEquipped===true} inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} fruitTrees={data?.food?.trees} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={state?.lastRestedAt} interactionLook={data.offline?undefined:state?.interactionLook} restUntil={activeRest?.atNook?activeRest.until:undefined} groundRest={Boolean(activeRest&&!activeRest.atNook)} budgetBenchRest={budgetBenchRest} sleeping={data.scheduledAsleep===true||(!budgetBenchRest&&data.autonomousEnabled===false)}
+        {data.land?.length&&!outside&&<button type="button" className="world-panel-button" style={{position:"absolute",top:8,right:8,zIndex:10}} onClick={()=>setOverview(v=>!v)}>{overview?"Garden view":"Land overview"}</button>}
+        {data.land?.length&&(outside||overview)?<><ExpandedGarden data={data} onReady={onMapReady}/><WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/></>:<IsometricWorld thinking={activityLabel==="Nimo is thinking"} wearsMiningHelmet={data?.vending?.miningHelmetEquipped===true} inventory={<WorldInventory fruits={fruitItems} supplies={supplyItems} flowers={flowerItems} capacity={inventoryCapacity}/>} position={data?.position ?? null} visited={data?.environmentMemory?.visited} seenTiles={data?.environmentMemory?.seen} inspected={data?.environmentMemory?.inspected} journey={data?.offline ? undefined : data?.journey} fruitTrees={data?.food?.trees} plots={data?.garden?.plots} flowers={data?.wildflowers?.patches} lastRestedAt={state?.lastRestedAt} interactionLook={data.offline?undefined:state?.interactionLook} restUntil={activeRest?.atNook?activeRest.until:undefined} groundRest={Boolean(activeRest&&!activeRest.atNook)} budgetBenchRest={budgetBenchRest} sleeping={data.scheduledAsleep===true||(!budgetBenchRest&&data.autonomousEnabled===false)}
           galleryWall={data.galleryWall} onInitialFrame={onMapReady} discoveryMarker={data.discoveryMarker} showMapDiagnostics={isOwner} renderActivity={moving=><GardenActivityPill label={moving?"Nimo is walking":activityLabel}
             activityLive={activityLive} now={clock} events={data.events} journalEvents={journalEvents}
             savedMilestone={data.gardenMilestone} markerApprovedAt={data.discoveryMarker?.approvedAt} offline={data.offline}/>} selectedObjectId={selection?.id} onSelectObject={(id,context)=>setSelection({id,view:context?"menu":id===GALLERY_WALL_ID?"exhibition":"card"})}
           objectCard={selection&&<WorldObjectCard data={data} isOwner={isOwner} selection={selection}
-            onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />
+            onView={view=>setSelection({...selection,view})} onClose={()=>setSelection(null)}/>} />}
       </div>
   </>;
 }
