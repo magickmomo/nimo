@@ -7,7 +7,7 @@ No database migration, additional model call, infrastructure, or budget change.
 
 ## Vocabulary
 
-The 27 diagnostic garden actions become 18 verbs. The model selects options
+The 29 diagnostic garden actions become 18 verbs. The model selects options
 and targets from a single live menu. The generic target is an ID, a direction,
 a numeric project/sketch ID, or a fixed equipment ID as appropriate.
 
