@@ -1,0 +1,60 @@
+name: Nimo generic actor matched replay (48p remaining cap)
+on:
+  push:
+    branches: [experiment/generic-actor-replay-20261226]
+    paths: ['.github/workflows/generic-actor-replay-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-production-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/experiment/generic-actor-replay-20261226'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Export one private production snapshot read-only
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Scripted zero-cost matched actor preflight
+        run: |
+          umask 077
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 4 --compare generic-actor --resume-awake --resume-copy > "$RUNNER_TEMP/offline-replay.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); if(!r.matched||r.control.stop!=="complete"||r.candidate.stop!=="complete"||r.control.mode!=="scripted"||r.candidate.mode!=="scripted")process.exit(1); console.log(JSON.stringify({snapshot:r.control.snapshot,capturedAt:r.control.capturedAt,matched:r.matched,control:r.control.decisions,candidate:r.candidate.decisions,mode:r.control.mode,capturedActivePursuit:r.control.capturedActivePursuit}));' "$RUNNER_TEMP/offline-replay.json"
+      - name: Compare actual model actions (24p maximum per arm; no new planners)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          set +e
+          node world-worker/scripts/production-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 34 --compare generic-actor --paid-cap-pence 48 --resume-awake --resume-copy > "$RUNNER_TEMP/replay.json"
+          status=$?
+          set -e
+          test -s "$RUNNER_TEMP/replay.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); const brief=a=>a&&({arm:a.arm,stop:a.stop,decisions:a.decisions,rejected:a.rejected,accepted:a.accepted,counts:a.counts,repeated:a.repeated,goals:a.goals,meals:a.meals,plans:a.plans.length,plannerMode:a.plannerMode,capturedActivePursuit:a.capturedActivePursuit,cacheUsage:a.cacheUsage,prefixVersions:a.prefixVersions,simulatedSeconds:a.simulatedSeconds,microGBP:a.microGBP,requestStats:a.requests.map(x=>({status:x.status,input:x.input,cached:x.cached,cacheWrites:x.cacheWrites,output:x.output,rejection:x.rejection,microGBP:x.microGBP}))}); console.log(JSON.stringify({matched:r.matched,comparable:r.comparable,capPence:r.capPence,capturedAt:r.control?.capturedAt,snapshot:r.control?.snapshot,control:brief(r.control),candidate:brief(r.candidate)}));' "$RUNNER_TEMP/replay.json"
+          exit "$status"
+      - name: Remove private snapshot
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/offline-replay.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-actor-replay-summary
+          path: ${{ runner.temp }}/replay.json
+          retention-days: 7
