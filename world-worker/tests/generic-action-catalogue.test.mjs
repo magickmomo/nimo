@@ -15,7 +15,7 @@ function fixture(t,overrides={}){
   const env={DB,OPENAI_API_KEY:"offline",ACTION_SEQUENCES:"true",INTEGRATED_ACTION_QUEUE:"true",
     INTENTION_PROGRESS:"true",EVIDENCE_IDS_IN_CONTEXT:"true",STRUCTURED_THINKING:"true",
     REFLECTION_COMMITMENTS:"true",COMPACT_CONTEXT:"true",WORLD_PROMPT_CACHE_PILOT:"true",
-    LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",GENERIC_ACTIONS_ENABLED:"true",
+    LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true",
     WORLD_EDITING_ENABLED:"true",REST_ACTION_ENABLED:"false",DOCUMENT_ACTIONS_ENABLED:"false",
     BOUNDED_GOALS:"true",WEBSITE_PROJECTS_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"true",...overrides};
   const requests=[];let response=remember;
@@ -156,13 +156,26 @@ test("action aliases translate to persistent executor IDs including generic queu
   const bad=decode({action:"travel",kind:"object",target:1},[{action:"fill",target:"trowel"}]);
   assert.equal(integratedQueueTail({toolCall:{name:"travel_to_object",objectId:"well_001"},goal:null},bad.next).sequenceTailDropped,"plan_step_invalid");
 });
-test("disabled catalogue retains legacy schema and input",async t=>{
-  const {env,requests}=fixture(t,{GENERIC_ACTIONS_ENABLED:"false"});
-  assert.equal((await tick(env,true)).status,"ok");
-  assert.ok(choices(requests[0]).some(v=>v.properties.action.enum.includes("pick_fruit")));
-  assert.doesNotMatch(requests[0].input[0].content[0].text,/Use the action vocabulary/);
+test("settings and the integrated actor share the generic vocabulary with or without caching",async t=>{
+  const {env,requests}=fixture(t,{WORLD_INTERNAL_SECRET:"fixture-secret"});
+  const {default:worker}=await loadWorldWorker();
+  for(const cache of ["true","false"]){
+    env.WORLD_PROMPT_CACHE_PILOT=cache;
+    assert.equal((await tick(env,true)).status,"ok");
+    const request=requests.at(-1);
+    const context=Array.isArray(request.input)?JSON.parse(request.input[2].content):JSON.parse(request.input.split("\n\n")[1]);
+    assert.ok(context.availability.availableHere.some(v=>v.action==="buy"));
+    assert.ok(choices(request).some(v=>v.properties.action.enum.includes("buy")));
+    assert.doesNotMatch(JSON.stringify(choices(request)),/"buy_item"|"pick_fruit"|"pick_flowers"/);
+    assert.match(Array.isArray(request.input)?request.input[0].content[0].text:request.input,/Use the action vocabulary/);
+    const response=await worker.fetch(new Request("https://world.local/snapshot/owner",{headers:{Authorization:"Bearer fixture-secret"}}),env,{waitUntil(){}});
+    assert.equal(response.status,200);
+    const {availableTools}=await response.json();
+    for(const verb of ["buy","collect","travel","edit_world","plant","eat","sketch"])assert.ok(availableTools.includes(verb),verb);
+    assert.equal(availableTools.length,new Set(availableTools).size);
+    for(const old of ["buy_item","pick_fruit","pick_flowers","travel_to","edit_wildflower_patch","plant_seed","eat_item","start_sketch"])assert.ok(!availableTools.includes(old),old);
+  }
 });
-
 
 test("terminal and changing sketch, item and project targets do not change the cached catalogue",()=>{
   const base={tools:["travel_to"],inspectDirections:[],noteObjectIds:[],pickTreeIds:[],heldFruit:[],vendingItemIds:[],

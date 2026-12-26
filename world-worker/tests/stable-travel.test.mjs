@@ -3,19 +3,15 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const {tick}=await loadWorldWorker();
-const ask={action:"ask_oracle",question:"Why do leaves change colour?"};
+const ask={action:"ask",target:"oracle",question:"Why do leaves change colour?"};
 const draft={action:"write_code_draft",slug:"garden",readme:"A garden.",indexHtml:"<p>Garden</p>",stylesheet:null,script:null};
-const travelVariant=req=>req.tools[0]?.parameters.properties.now?.anyOf.find(v=>
-  v.properties.choice?.anyOf?.[0]?.properties.action.enum[0]==="travel_to_object");
-const stableSchema=req=>{
-  const tools=structuredClone(req.tools);
-  const now=tools[0].parameters.properties.now;
-  now.anyOf=now.anyOf.filter(v=>!v.properties.choice?.anyOf?.every(a=>["travel_to_object","eat_fruit","eat_item","sell_item","pick_flowers"].includes(a.properties.action.enum[0])));
-  return tools;
-};
-const harvest={action:"harvest_crop",plotId:"plot_001"};
-const buy={action:"buy_item",itemId:"carrot_seeds"};
-const fruit={action:"pick_fruit",treeId:"tree_001"};
+const variants=req=>req.tools[0].parameters.properties.now.anyOf.flatMap(v=>v.properties.choice?.anyOf??[]);
+const travelVariant=req=>variants(req).find(v=>v.properties.action.enum.includes("travel")&&v.properties.kind?.enum.includes("object"));
+const travelRefs=req=>Object.fromEntries((JSON.parse(req.input.split("\n\n")[1]).availability.availableHere.find(x=>x.action==="travel"&&x.kind==="object")?.target??"").split(" ").filter(Boolean).map(x=>x.split("=")));
+const harvest={action:"harvest",target:"plot_001"};
+const buy={action:"buy",target:"carrot_seeds"};
+const fruit={action:"collect",kind:"fruit",target:"tree_001"};
+const receiptNames={ask:"ask_oracle",harvest:"harvest_crop",buy:"buy_item",collect:"pick_fruit",write_code_draft:"write_code_draft"};
 const ripe="UPDATE garden_plots SET planted_at=0,watered_at=0 WHERE id='plot_001'";
 const inspected="UPDATE vending_state SET inspected_at=CURRENT_TIMESTAMP";
 const known="UPDATE world_food_trees SET last_seen_stock=1,stock=1 WHERE id='tree_001'";
@@ -35,7 +31,8 @@ function setup(t,choice,sql="",enabled=true){
     const req=JSON.parse(init.body);
     requests.push(req);
     const visitor=req.tools[0].name==="reply";
-    const now=choice&&requests.length===1?{choice,goal:null,intentDisposition:"keep"}
+    const chosen=choice?.action==="travel"?{...choice,target:Number(Object.keys(travelRefs(req)).find(k=>travelRefs(req)[k]===choice.target))||99999}:choice;
+    const now=choice&&requests.length===1?{choice:chosen,goal:null,intentDisposition:"keep"}
       :{action:"remember",text:"A garden",intentDisposition:"keep"};
     const args=visitor?{text:"Hi",replyIntent:null,intentDisposition:"keep"}:{now,next:[]};
     return Response.json({output:[{type:"function_call",name:visitor?"reply":"decide_turn",arguments:JSON.stringify(args)}],
@@ -50,14 +47,15 @@ for(const [choice,sql,outcome] of [[ask,"","ORACLE_ASK"],[draft,"","TERMINAL_DRA
     assert.match((await tick(env,true)).toolOutcome,/TRAVEL OK/);
     const {remaining}=state(sqlite).actionSequence;
     assert.equal(remaining.length,1);
-    assert.equal(remaining[0].name,choice.action);
+    assert.equal(remaining[0].name,receiptNames[choice.action]);
     assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='TRAVEL_FOR_ACTION'").get().n,1);
     assert.equal((await tick(env,true)).status,"ok");
     assert.equal(state(sqlite).actionSequence,undefined);
     assert.equal(requests.length,1);
     assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE action LIKE ?").get(outcome+"%"),outcome);
     await tick(env,true);
-    assert.deepEqual(stableSchema(requests[1]),stableSchema(requests[0]));
+    assert.ok(variants(requests[1]).length);
+    assert.ok(!JSON.stringify(requests[1].tools).includes('"action":{"type":"string","enum":["ask_oracle"]}'));
   });
 }
 for(const [choice,sql] of [[harvest,ripe+";"+full],[buy,inspected+";UPDATE vending_state SET coins=0"],[fruit,known+";"+full],
@@ -84,37 +82,6 @@ for(const [reason,sql] of Object.entries({
     await tick(env,true);
     assert.equal(state(sqlite).actionSequence,undefined);
     assert.equal(sqlite.prepare("SELECT count(*) AS n FROM events WHERE action='PURCHASE_OK'").get().n,0);
-  });
-}
-
-const fuller=`UPDATE world SET state=json_set(state,'$.currentGoal','Draw a map of the garden');
-  UPDATE world_position SET x=7,y=4;
-  UPDATE vending_state SET inspected_at=CURRENT_TIMESTAMP;
-  INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
-  INSERT INTO nimo_sketches(title,intention) VALUES ('Garden map','Draw the paths');
-  INSERT INTO nimo_projects(title,objective,next_step) VALUES ('Map','Draw a garden map','Visit the well');
-  INSERT INTO events(kind,action,content) VALUES ('thought','THINK','How do the paths connect?');
-  INSERT INTO garden_inventory(kind) VALUES ('watering_can'),('carrot_seeds'),('carrot');
-  UPDATE world_food_trees SET last_seen_stock=1,seen_fruit=fruit,last_inspected_at=CURRENT_TIMESTAMP;
-  UPDATE garden_plots SET planted_at=0,watered_at=0;`;
-
-for(const enabled of [false,true]){
-  test("matched empty and fuller contexts with pilot "+enabled,async t=>{
-    const {sqlite,env,requests}=setup(t,null,"",enabled);
-    for(const sql of ["",fuller]){
-      sqlite.exec(sql);
-      assert.equal((await tick(env,true)).status,"ok");
-    }
-    assert.equal(JSON.stringify(stableSchema(requests[0]))===JSON.stringify(stableSchema(requests[1])),enabled);
-    if(process.env.NIMO_PROFILE_TOOLS){
-      const {getEncoding}=await import("js-tiktoken");
-      const enc=getEncoding("o200k_base");
-      for(const req of requests){
-        const tokens=enc.encode(JSON.stringify(req)).length;
-        console.log("PROFILE",enabled,tokens,Buffer.byteLength(JSON.stringify(req)));
-        assert.ok(tokens<=6000);
-      }
-    }
   });
 }
 
@@ -160,7 +127,7 @@ const privateDiagnosticText="PRIVATE_FIRST_STEP_VALUE_MUST_NOT_APPEAR";
 for(const [label,choice,sql,expected] of [
   ["unavailable action",{...ask,question:privateDiagnosticText},"INSERT INTO oracle_queries(question) VALUES ('Busy')",
     {problem:"action_unavailable",attemptedAction:"ask_oracle"}],
-  ["unavailable target",{...fruit,treeId:privateDiagnosticText},known,
+  ["unavailable target",{...fruit,target:privateDiagnosticText},known,
     {problem:"enum_mismatch",attemptedAction:"pick_fruit",field:"treeId",offeredValueCount:1}],
   ["unrecognized action",{action:privateDiagnosticText},"",
     {problem:"action_unavailable",attemptedAction:"unknown"}],
@@ -192,28 +159,23 @@ for(const [label,choice,sql,expected] of [
 }
 
 test("pilot constrains direct travel to the live menu and moves to a valid destination",async t=>{
-  const {sqlite,env,requests}=setup(t,{action:"travel_to_object",objectId:"oracle_001"});
+  const {sqlite,env,requests}=setup(t,{action:"travel",kind:"object",target:"oracle_001"});
   const result=await tick(env,true);
   assert.equal(result.status,"ok");
   assert.match(result.toolOutcome,/beside oracle_001/);
-  const now=requests[0].tools[0].parameters.properties.now.anyOf;
-  const variant=travelVariant(requests[0]);
-  assert.equal(now.at(-1),variant);
-  const [choice]=variant.properties.choice.anyOf;
-  const targets=choice.properties.objectId.enum;
-  assert.ok(targets.includes("oracle_001"));
-  assert.ok(!targets.includes("not_a_landmark"));
-  assert.ok(!now[0].properties.choice.anyOf.some(v=>v.properties.action.enum[0]==="travel_to_object"));
+  const refs=travelRefs(requests[0]);
+  assert.ok(Object.values(refs).includes("oracle_001"));
+  assert.deepEqual(travelVariant(requests[0]).properties.target.enum,Object.keys(refs).map(Number));
   assert.ok(sqlite.prepare("SELECT 1 FROM events WHERE action='TRAVEL_OK' LIMIT 1").get());
 });
 
 test("pilot still rejects an invalid direct travel ID without moving",async t=>{
-  const {sqlite,env,requests}=setup(t,{action:"travel_to_object",objectId:"not_a_landmark"});
+  const {sqlite,env,requests}=setup(t,{action:"travel",kind:"object",target:"not_a_landmark"});
   assert.equal((await tick(env,true)).status,"model_error");
   const {metadata}=sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide'").get();
   const {attemptedAction,problem,field,offeredValueCount}=JSON.parse(metadata);
   assert.deepEqual({attemptedAction,problem,field},{attemptedAction:"travel_to_object",problem:"enum_mismatch",field:"objectId"});
-  const targets=travelVariant(requests[0]).properties.choice.anyOf[0].properties.objectId.enum;
+  const targets=travelVariant(requests[0]).properties.target.enum;
   assert.equal(offeredValueCount,targets.length);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='TRAVEL_OK'").get().n,0);
 });

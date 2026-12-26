@@ -48,6 +48,7 @@ function fixture(t, enabled=true){
   const run=async()=>assert.equal((await tick(env,true)).status,"ok",sqlite.prepare("SELECT content FROM events WHERE action='ERROR' ORDER BY id DESC LIMIT 1").get()?.content);
   return {env,sqlite,state,mock,run};
 }
+const physical=(choice,goal,intentDisposition="keep")=>({choice,goal,intentDisposition});
 const set=(goal,doneWhen)=>({now:{action:"update_intention",operation:"set",goal,reason:"A short, finite goal.",evidenceEventIds:[]},next:[],doneWhen});
 test("real tick: 8:27-style travel cannot finish a rest goal; committed rest closes it",async t=>{
   const {sqlite,state,mock,run}=fixture(t);
@@ -62,9 +63,9 @@ test("real tick: 8:27-style travel cannot finish a rest goal; committed rest clo
       const c=JSON.parse(p.input.split("\n\n")[1]);
       assert.equal(c.currentIntention,aim);
       assert.deepEqual(c.goalLimit.remaining,["rest"]);
-      return {now:{action:"travel_to",x:nook.x+1,y:nook.y+2,goal:aim,intentDisposition:"complete"},next:[],doneWhen:null};
+      return {now:physical({action:"travel",kind:"tile",x:nook.x+1,y:nook.y+2},aim,"complete"),next:[],doneWhen:null};
     }
-    return {now:{action:"rest",goal:aim,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:physical({action:"rest"},aim),next:[],doneWhen:null};
   });
   await run();assert.equal(state().currentGoal,aim);
   await run();assert.equal(state().currentGoal,aim);
@@ -83,7 +84,7 @@ test("real tick: a paused project's changing notes end in a stall, not closure",
   mock(()=>{
     if(++calls===1)return set(aim,{outcomes:["hang_art"],stopAfter:3,at:null});
     if(calls===5)return set("Take a short rest",{outcomes:["rest"],stopAfter:3,at:null});
-    return {now:{action:"update_project",projectId:2,nextStep:"Wait",goal:aim,progressNote:"Note "+calls,status:"paused",intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:physical({action:"project",operation:"update",target:2,nextStep:"Wait",progressNote:"Note "+calls,status:"paused"},aim),next:[],doneWhen:null};
   });
   await run();
   await run();assert.equal(state().currentGoal,aim);
@@ -109,8 +110,8 @@ for(const confirmed of [true,false])test("real tick: only a confirmed Terminal s
   const goal="Save a private garden clock draft";
   mock(()=>{
     if(++calls===1)return set(goal,{outcomes:["code_draft"],stopAfter:4,at:{x:TERMINAL.x+1,y:TERMINAL.y+1}});
-    return {now:{action:"write_code_draft",slug:"garden-clock",indexHtml:"<h1>Garden clock</h1>",
-      readme:"A garden clock",stylesheet:null,script:null,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:physical({action:"write_code_draft",slug:"garden-clock",indexHtml:"<h1>Garden clock</h1>",
+      readme:"A garden clock",stylesheet:null,script:null},goal),next:[],doneWhen:null};
   });
   await run();await run();
   assert.equal(calls,2);assert.equal(saves,1);
@@ -171,7 +172,7 @@ test("real tick: wrong fruit does not finish amber collection",async t=>{
   const goal="Collect amber fruit";
   let calls=0;
   mock(()=>++calls===1?set(goal,{outcomes:["pick_fruit"],targets:["amber"],stopAfter:4,at:null}):
-    {now:{action:"pick_fruit",treeId:calls===2?tree.id:amber.id,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+    {now:physical({action:"collect",kind:"fruit",target:calls===2?tree.id:amber.id},goal,"complete"),next:[],doneWhen:null});
   await run();await run();
   assert.ok(sqlite.prepare("SELECT id FROM events WHERE action='PICK_OK' AND content LIKE '%red%'").get());
   assert.equal(state().currentGoal,goal);
@@ -200,7 +201,7 @@ for(const scenario of [
   const goal="Collect a nearby wildflower while making use of the available patch.";
   let calls=0;
   mock(()=>++calls===1?set(goal,{outcomes:["pick_flowers"],targets:[scenario.target],stopAfter:3,at:null}):
-    {now:scenario.full?{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"}:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+    {now:scenario.full?physical({action:"discard",kind:"garden_item",target:"wildflower"},goal):physical({action:"collect",kind:"flowers",target:patch},goal,"complete"),next:[],doneWhen:null});
   await run();await run();
   assert.equal(calls,2);
   const pick=sqlite.prepare("SELECT id FROM events WHERE action='FLOWERS_PICKED'").get();
@@ -219,7 +220,7 @@ test("real tick: a pick can complete an old flower goal when it supplies the mis
   sqlite.prepare("UPDATE world SET state=json_set(state,'$.currentGoal',?)").run(goal);
   t.mock.method(Math,"random",()=>0.5);
   let calls=0;
-  mock(()=>({now:{action:"pick_flowers",patchId:patch,goal,intentDisposition:"complete"},next:[],
+  mock(()=>({now:physical({action:"collect",kind:"flowers",target:patch},goal,"complete"),next:[],
     doneWhen:++calls===1?null:{outcomes:["pick_flowers"],targets:["wildflower"],stopAfter:3,at:null}}));
   await run();
   assert.equal(state().currentGoal,goal,"Bare completion is not verified");
@@ -242,7 +243,7 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
   sqlite.prepare("UPDATE world SET state=json_set(state,'$.emotions.hunger',1,'$.currentGoal',?,'$.boundedGoal',json(?))")
     .run(goal,JSON.stringify({goal,contract,evidence:[],withoutProgress:2}));
   t.mock.method(Math,"random",()=>0.5);
-  const pick={action:"pick_flowers",patchId:patch};
+  const pick={action:"collect",kind:"flowers",target:patch};
   let calls=0, firstRequest;
   mock(p=>{
     const context=JSON.parse(cached?p.input.at(-1).content:p.input.split("\n\n")[1]);
@@ -252,20 +253,18 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
       assert.equal(context.flowerPickingBlocked,undefined);
       // Capacity can change after the request: the atomic action guard must still protect the bag.
       sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
-      return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+      return {now:physical(pick,goal),next:[],doneWhen:null};
     }
     if(calls===2){
       assert.match(context.flowerPickingBlocked,/Free 1 more slot/);
-      assert.ok(!(context.availability?.availableHere??context.availableActions).includes("pick_flowers"));
+      assert.ok(!context.availability.availableHere.some(action=>action.action==="collect"&&action.kind==="flowers"));
       if(cached){
         assert.deepEqual(p.input[0],firstRequest.input[0],"the cacheable prefix is unchanged");
-        assert.ok(!p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]).some(v=>v.properties.action.enum[0]==="pick_flowers"));
-        assert.ok(!context.availability.localTargets.some(action=>action.name==="pick_flowers"));
       }
-      return {now:{action:"discard_wildflower",kind:"wildflower",goal,intentDisposition:"keep"},
-        next:queued?[{action:"pick_flowers",target:patch,seed:null}]:[],doneWhen:null};
+      return {now:physical({action:"discard",kind:"garden_item",target:"wildflower"},goal),
+        next:queued?[{action:"collect",kind:"flowers",target:patch}]:[],doneWhen:null};
     }
-    if(calls===3&&!queued)return {now:{...pick,goal,intentDisposition:"keep"},next:[],doneWhen:null};
+    if(calls===3&&!queued)return {now:physical(pick,goal),next:[],doneWhen:null};
     assert.equal(context.goalLimit,null,"the next decision no longer sees the completed flower contract");
     assert.equal(context.currentIntention,null);
     return {now:{action:"remember",text:"Ready to choose a new activity.",intentDisposition:"keep"},next:[],doneWhen:null};
@@ -306,7 +305,7 @@ for(const scenario of [
   const goal="Complete the new flower drawing";
   let calls=0;
   mock(()=>++calls===1?set(goal,{outcomes:["finish_sketch"],targets:[scenario.target],stopAfter:4,at:null}):
-    {now:{action:"finish_sketch",sketchId:2,status:scenario.status,goal,intentDisposition:"complete"},next:[],doneWhen:null});
+    {now:physical({action:"sketch",operation:"finish",target:2,status:scenario.status},goal,"complete"),next:[],doneWhen:null});
   await run();await run();
   assert.equal(state().currentGoal,scenario.matches?null:goal);
   const saved=sqlite.prepare("SELECT status FROM nimo_sketches WHERE id=2").get();
@@ -325,9 +324,9 @@ test("real tick: start, draw, finish the newly created drawing using its title",
   const doneWhen={outcomes:["start_sketch","draw","finish_sketch"],targets:[drawingTitle,drawingTitle,drawingTitle],stopAfter:5,at:null};
   let calls=0;
   mock(()=>{
-    if(++calls===1)return {now:{action:"start_sketch",title:drawingTitle,intention:"Study petals",paper:null,goal,intentDisposition:"keep"},next:[],doneWhen};
-    if(calls===2)return {now:{action:"draw_strokes",sketchId:1,strokes:drawingMarks,goal,intentDisposition:"keep"},next:[],doneWhen:null};
-    return {now:{action:"finish_sketch",sketchId:1,status:"finished",goal,intentDisposition:"complete"},next:[],doneWhen:null};
+    if(++calls===1)return {now:physical({action:"sketch",operation:"start",title:drawingTitle,intention:"Study petals",paper:null},goal),next:[],doneWhen};
+    if(calls===2)return {now:physical({action:"sketch",operation:"draw",target:1,strokes:drawingMarks},goal),next:[],doneWhen:null};
+    return {now:physical({action:"sketch",operation:"finish",target:1,status:"finished"},goal,"complete"),next:[],doneWhen:null};
   });
   await run();
   assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"1","1"]);
@@ -369,8 +368,8 @@ test("real tick: Terminal dry-run offers save then test, and logs intent without
     assert.doesNotMatch(schema,/"run_tool"|"register"|"unregister"/);
     const save=++calls===1;
     assert.equal(schema.includes('"test"'),!save);
-    return {now:{action:"manage_tool",operation:save?"save":"test",toolId:"bed-check",description:save?"Check beds":null,
-      source:save?'export default () => "private fixture"':null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+    return {now:physical({action:"manage_tool",operation:save?"save":"test",toolId:"bed-check",description:save?"Check beds":null,
+      source:save?'export default () => "private fixture"':null},null),next:[],doneWhen:null};
   });
   await run();await run();
   assert.equal(calls,2);

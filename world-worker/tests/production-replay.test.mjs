@@ -52,12 +52,12 @@ test("automatic travel drains the queue without a second decision",async()=>{
   let context;
   const r=await replay({testConfig,sql,capturedAt,decisions:1,respond:req=>{
     context=JSON.parse(req.input.split("\n\n")[1]);
-    return {now:{choice:{action:"ask_oracle",question:"What makes leaves green?"},goal:null,intentDisposition:"keep"},
+    return {now:{choice:{action:"ask",target:"oracle",question:"What makes leaves green?"},goal:null,intentDisposition:"keep"},
       next:[],doneWhen:null,goalAssessment:null};
   }});
   assert.equal(context.currentIntention,null);
   assert.equal(context.goalCompletion.criteria,null);
-  assert.equal(context.availability.travelIncluded.ask_oracle,"oracle_001");
+  assert.equal(context.availability.travelIncluded.ask,"oracle_001");
   assert.equal(context.projects[0].title,"private sentinel");
   assert.equal(r.decisions,1);
   assert.deepEqual(r.steps.map(s=>[s.action,s.queued]),[["travel_to_object",false],["ask_oracle",true]]);
@@ -164,7 +164,7 @@ test("resume-copy reawakens only a copied manual pause and paused journey",async
 test("lean replay keeps safe rejection codes and recovers with the offered-action schema",async()=>{
   const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
   const report=await replay({testConfig:current,sql,capturedAt,decisions:3,respond:(payload,n)=>{
-    if(n===1)return {now:{choice:{action:"travel_to_object",objectId:"private-invalid-target"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+    if(n===1)return {now:{choice:{action:"travel",kind:"object",target:"private-invalid-target"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
     return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
   }});
   assert.equal(report.stop,"complete");
@@ -205,7 +205,7 @@ test("fulfilled hourly pursuit disappears from the real actor before the hour en
      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
      if(n===1){assert.equal(ctx.hourlyPursuit.goal,"Write a journal entry");return {now:{action:"write_journal",text:"An observation.",intentDisposition:"keep"},next:[],doneWhen:null};}
      assert.equal(ctx.hourlyPursuit,undefined);assert.equal(ctx.currentIntention,null);
-     if(n===2)return {now:{choice:{action:"travel_to_object",objectId:"invalid-retirement-check"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
+     if(n===2)return {now:{choice:{action:"travel",kind:"object",target:"invalid-retirement-check"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null};
      return {now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},next:[],doneWhen:null};
    }});
  assert.equal(report.stop,"complete");assert.equal(report.rejected,1);assert.equal(report.requests[1].status,"model_error");assert.equal(report.requests[2].status,"ok");assert.equal(plans,1);assert.equal(report.pursuitClosures.length,1);
@@ -224,14 +224,14 @@ test("world-editing A/B requires exactly 12 patches and retains the matched snap
     const context=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
     const physical=choice=>({now:{choice,goal:null,intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null});
     if(context.worldEditing){
-      if(n===1)return physical({action:"buy_item",itemId:"trowel"});
-      if(n===2)return physical({action:"travel_to",x:14,y:12});
-      if(n===3)return physical({action:"edit_wildflower_patch",patchId:"wildflowers_001",destination:"north"});
+      if(n===1)return physical({action:"buy",target:"trowel"});
+      if(n===2)return physical({action:"travel",kind:"tile",x:14,y:12});
+      if(n===3)return physical({action:"edit_world",kind:"wildflower_patch",target:"wildflowers_001",destination:"north"});
       if(n===4){
         assert.ok(context.perception.wildflowers.some(p=>p[0]==="wildflowers_001"&&p[1]===14&&p[2]===11));
-        return physical({action:"travel_to",x:14,y:8});
+        return physical({action:"travel",kind:"tile",x:14,y:8});
       }
-      if(n===5)return physical({action:"travel_to",x:14,y:11});
+      if(n===5)return physical({action:"travel",kind:"tile",x:14,y:11});
     }
     return {now:{action:"remember",text:"Scripted replay only",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
   }},"world-editing");
@@ -250,35 +250,22 @@ test("world-editing A/B requires exactly 12 patches and retains the matched snap
 });
 
 
-test("generic action comparison uses one matched capture, both planners and an equal even cap",async()=>{
+test("canonical generic replay retains cache telemetry and hourly planning without a legacy toggle",async()=>{
   const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
-  await assert.rejects(compare({sql,capturedAt,paidCapPence:3},"generic-actions"),/even positive total pence cap/);
-  const seen=[];
-  const report=await compare({sql,capturedAt,testConfig:current,decisions:34,
+  await assert.rejects(compare({sql,capturedAt},"generic-actions"),/Legacy action comparison retired/);
+  const report=await replay({sql,capturedAt,testConfig:current,decisions:34,arm:"generic-actions",hourlyCadence:true,
     respond:(payload,n)=>{
-      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
-      const generic=payload.input[0].content[0].text.includes("Use the action vocabulary");
-      if(n===1){
-        seen.push(generic);
-        return {now:{choice:generic?{action:"travel",kind:"tile",x:5,y:5}:{action:"travel_to",x:5,y:5},goal:null,intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
-      }
+      assert.match(payload.input[0].content[0].text,/Use the action vocabulary/);
+      if(n===1)return {now:{choice:{action:"travel",kind:"tile",x:5,y:5},goal:null,intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
       return {now:{action:"remember",text:"A scripted observation.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
-    }},"generic-actions");
-  assert.deepEqual(seen,[false,true]);
-  assert.equal(report.matched,true);
-  assert.equal(report.comparable,false);
-  for(const arm of [report.control,report.candidate]){
-    assert.equal(arm.stop,"complete");
-    assert.equal(arm.decisions,34);
-    assert.ok(arm.plans.length>=2);
-    assert.equal(arm.cacheUsage,null,"stubbed usage cannot imply provider cache hits");
-    assert.ok(arm.steps.some(s=>s.action==="travel_to"&&s.accepted));
-    assert.ok(arm.requests.every(r=>r.prefixHash));
-  }
-  assert.equal(report.control.actionContract,"legacy");
-  assert.equal(report.candidate.actionContract,"generic");
-  assert.equal(report.control.snapshot,report.candidate.snapshot);
-  assert.ok(report.candidate.prefixVersions<=report.control.prefixVersions);
+    }});
+  assert.equal(report.stop,"complete");
+  assert.equal(report.decisions,34);
+  assert.ok(report.plans.length>=2);
+  assert.equal(report.cacheUsage,null,"stubbed usage cannot imply provider cache hits");
+  assert.ok(report.steps.some(s=>s.action==="travel_to"&&s.accepted));
+  assert.ok(report.requests.every(r=>r.prefixHash));
+  assert.equal(report.actionContract,"generic");
 });
 
 test("actor-only generic replay retains captured live pursuit and makes no fresh planner requests",async()=>{
@@ -286,15 +273,14 @@ test("actor-only generic replay retains captured live pursuit and makes no fresh
   const active={status:"active",startedAt:Date.parse(capturedAt),expiresAt:Date.parse(capturedAt)+3600000,baselineId:999,receipts:[],
     selected:{type:"interest",goal:"Observe garden",why:"Learn from the world",successCriteria:["Make an observation"],firstStep:"Inspect an object",completionProof:null}};
   const snapshot=sql+"\nUPDATE world SET state=json_set(state,'$.hourlyPlanning',json('"+JSON.stringify(active)+"'));";
-  const report=await compare({sql:snapshot,capturedAt,testConfig:current,decisions:3,
+  const report=await replay({sql:snapshot,capturedAt,testConfig:current,decisions:3,arm:"generic-actor",hourlyCadence:true,
     planRespond:()=>{assert.fail("actor-only replay must never request a new hourly plan");},
     respond:payload=>{
       const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
       assert.equal(ctx.hourlyPursuit?.goal,"Observe garden");
       return {now:{action:"remember",text:"Scripted observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
-    }},"generic-actor");
-  assert.equal(report.matched,true);
-  for(const arm of [report.control,report.candidate]){
+    }});
+  for(const arm of [report]){
     assert.equal(arm.stop,"complete");
     assert.equal(arm.decisions,3);
     assert.equal(arm.plans.length,0);

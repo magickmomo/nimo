@@ -235,14 +235,14 @@ test("dry-run planner offers a grounded private utility project, carries review 
      assert.equal(context(p).previousPursuit.status,"completed");
      return planReply();
    }
-   if(++actorCalls>2){assert.doesNotMatch(JSON.stringify(p.tools),/"test"|"run_tool"|"register"|"unregister"/);return actorReply();}
+   if(++actorCalls>2){assert.ok(!context(p).availability.availableHere.some(x=>x.action==="run_tool"||x.action==="manage_tool"&&[x.operation].flat().includes("test")));return actorReply();}
    const c=context(p);
    assert.equal(c.hourlyPursuit.utilityDraftReview,"garden-check");
    assert.match(c.hourlyPursuit.utilityNext,/manage_tool/);
    const save=actorCalls===1;
    if(!save)assert.deepEqual(c.createdTools,[{id:"garden-check",description:"Check beds",revision:1,stage:"draft_saved"}]);
    assert.doesNotMatch(JSON.stringify(p.tools),/"run_tool"|"register"|"unregister"/);
-   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"manage_tool",operation:save?"save":"test",toolId:"garden-check",description:save?"Check beds":null,source:save?"export default ()=>{throw Error('private-source-fixture')}":null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"manage_tool",operation:save?"save":"test",toolId:"garden-check",description:save?"Check beds":null,source:save?"export default ()=>{throw Error('private-source-fixture')}":null},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
  });
  assert.equal((await tick(f.env)).status,"hourly_planned");
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
@@ -277,7 +277,7 @@ test("website progress survives an hour and leaves terminal; review closes only 
    return Response.json({status:"reviewed",slug,revision,hasIndex:true,issues:[],check:"static_entrypoint_only"});
  }};
  const choose=(goal,action,contains)=>Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected:{...answer.selected,goal,firstStep:"Visit terminal",successCriteria:["Verified milestone"],completionProof:{events:[{action,contains}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}})}]}],usage:{input_tokens:5000,output_tokens:150}});
- const act=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{...now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ const act=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
    const p=JSON.parse(init.body),c=context(p);payloads.push(p);
    if(isPlan(p)){
@@ -335,7 +335,7 @@ test("Terminal wizard owns the next turn, survives failures and critical needs, 
   throw Error("Unexpected workshop call");
  }};
  const draft={action:"write_code_draft",slug,indexHtml:"<h1>draft</h1>",readme:"Monitor",stylesheet:null,script:null};
- const decideReply=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{...now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ const decideReply=now=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:now,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
  const modalReply=(choice,extra={})=>Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice,file:null,content:null,offset:null,date:null,files:null,...extra})}],usage:{input_tokens:200,output_tokens:25}});
  let n=0;
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
@@ -343,8 +343,8 @@ test("Terminal wizard owns the next turn, survives failures and critical needs, 
   n++;
   if(n===1)return decideReply(draft);
   if(n===3){
-   assert.equal(p.tools[0].name,"decide_turn");assert.ok(c.availability.availableHere.includes("eat_item"));
-   assert.ok(!c.availability.availableHere.includes("manage_website"));return decideReply({action:"eat_item",item:"amber"});
+   assert.equal(p.tools[0].name,"decide_turn");assert.ok(c.availability.availableHere.some(x=>x.action==="eat"));
+   assert.ok(!c.availability.availableHere.some(x=>x.action==="manage_website"||x==="manage_website"));return decideReply({action:"eat",target:"amber"});
   }
   if(n===7){
    assert.equal(p.tools[0].name,"decide_turn");return decideReply(draft);
@@ -397,7 +397,7 @@ test("reviewed website inherits active publishing pursuit even when actor goal i
   assert.equal(a.operation,"publish");assert.equal(a.slug,slug);assert.equal(a.revision,revision);assert.deepEqual(a.files,["index.html","styles.css"]);publishCalls++;
   return Response.json({status:"release_committed",slug,revision:release,draftRevision:revision,deploymentVerified:false});
  }};
- const inspect=()=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"manage_website",operation:"inspect",slug,revision:null,file:null,content:null,offset:null,date:null,files:null,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ const inspect=()=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"manage_website",operation:"inspect",slug,revision:null,file:null,content:null,offset:null,date:null,files:null},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
  t.mock.method(globalThis,"fetch",async(_url,init)=>{
    const p=JSON.parse(init.body),c=context(p);
    if(isPlan(p)){
