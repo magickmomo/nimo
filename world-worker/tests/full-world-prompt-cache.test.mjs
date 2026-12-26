@@ -10,9 +10,13 @@ const file=readFileSync(new URL("../src/decision/world-prompt-pilot.ts",import.m
 const digest=Buffer.from(file.match(/DIGEST="([a-f0-9]{64})"/)[1],"hex");
 const reply=args=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
   usage:{input_tokens:5300,output_tokens:100,input_tokens_details:{cached_tokens:3257}}});
-const liveNames=new Set(["travel_to_object","eat_fruit","eat_item","sell_item","pick_flowers"]);
 const variants=p=>p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
-const stableTools=p=>{const tools=structuredClone(p.tools);const now=tools[0].parameters.properties.now;now.anyOf=now.anyOf.filter(n=>!n.properties.choice?.anyOf?.every(v=>liveNames.has(v.properties.action.enum[0])));return tools;};
+const stableTools=p=>p.tools;
+const offer=(ctx,action,kind,operation)=>ctx.availability.availableHere.find(x=>typeof x==="string"?x===action&&!kind&&!operation:x.action===action&&(!kind||x.kind===kind)&&(!operation||x.operation===operation));
+const targets=x=>x?.target===undefined?[]:Array.isArray(x.target)?x.target:[x.target];
+const travelMap=ctx=>Object.fromEntries((offer(ctx,"travel","object")?.target??"").split(" ").filter(Boolean).map(s=>s.split("=")));
+const travelRef=(ctx,id)=>Number(Object.keys(travelMap(ctx)).find(key=>travelMap(ctx)[key]===id));
+const has=(p,action,kind)=>variants(p).some(v=>v.properties.action.enum.includes(action)&&(!kind||v.properties.kind?.enum.includes(kind)));
 const remember={now:{action:"remember",text:"Sample memory.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
 function setup(t,values={}){
   const {DB,sqlite}=isolatedWorld();
@@ -50,18 +54,10 @@ test("full prompt stays cached when travel and goal review switch off without ch
   assert.deepEqual(requests[1].prompt_cache_options,{mode:"explicit"});
   assert.match(requests[1].input[0].content[0].text,/^Stable test world/);
   const state=JSON.parse(requests[1].input[2].content);
-  assert.deepEqual(state.availability.travelIncluded,{});
+  assert.equal(state.availability.travelIncluded,undefined);
   assert.equal(state.goalCompletion,undefined);
   assert.match(requests[1].input[1].content,/Goal review is not active/);
-  assert.equal(JSON.parse(sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide' ORDER BY id DESC LIMIT 1").get().metadata).promptVersion,"full-v2");
-});
-
-test("fixed schema does not execute an invalid destination",async t=>{
-  const {env,sqlite}=setup(t);
-  archive(t,env);
-  t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"travel_to_object",objectId:"not-an-object"},goal:null,intentDisposition:"keep"}}));
-  assert.equal((await tick(env,true)).status,"model_error");
-  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[4,4]);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT metadata FROM action_trace WHERE kind='decide' ORDER BY id DESC LIMIT 1").get().metadata).promptVersion,"generic-v1");
 });
 
 test("disabled flag and unverified R2 content both keep the old request",async t=>{
@@ -88,22 +84,24 @@ test("an unavailable fixed action constrains the next paid decision, then restor
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body);requests.push(p);
-    if(requests.length===1)return reply({...remember,now:{choice:{action:"travel_to_object",objectId:"not-an-object"},goal:null,intentDisposition:"keep"}});
+    if(requests.length===1)return reply({...remember,now:{choice:{action:"travel",kind:"object",target:99999},goal:null,intentDisposition:"keep"}});
     return reply(remember);
   });
   const recovery=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state).retryOfferedActions;
   assert.equal((await tick(env,true)).status,"model_error");
   assert.equal(recovery(),true);
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[4,4]);
   assert.equal((await tick(env,true)).status,"ok");
   assert.equal(recovery(),undefined);
   assert.equal((await tick(env,true)).status,"ok");
   const variants=p=>p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
-  const travel=p=>variants(p).find(v=>v.properties.action.enum[0]==="travel_to_object").properties.objectId;
-  const offered=JSON.parse(requests[1].input[2].content).availability.travelObjectIds;
+  const travel=p=>variants(p).find(v=>v.properties.action.enum.includes("travel")&&v.properties.kind?.enum.includes("object")).properties.target;
+  const offered=Object.keys(travelMap(JSON.parse(requests[1].input[2].content))).map(Number);
   assert.ok(offered.length);
   assert.deepEqual(travel(requests[1]).enum,offered);
-  assert.ok(!variants(requests[1]).some(v=>v.properties.action.enum[0]==="eat_fruit"));
-  assert.deepEqual(travel(requests[0]).enum,JSON.parse(requests[0].input[2].content).availability.travelObjectIds);
+  assert.ok(!has(requests[1],"eat"));
+  assert.equal(travel(requests[0]).type,"integer");
+  assert.equal(travel(requests[0]).enum,undefined);
   assert.deepEqual(requests[0].tools,requests[2].tools);
   assert.deepEqual(requests[0].input[0],requests[1].input[0]);
   assert.equal(requests.length,3);
@@ -113,7 +111,7 @@ test("today's blocked landmark coordinate approaches the same visible object",as
   const {env,sqlite}=setup(t);
   archive(t,env);
   sqlite.exec("UPDATE world_position SET x=2,y=7");
-  t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"travel_to",x:6,y:10},goal:null,intentDisposition:"keep"}}));
+  t.mock.method(globalThis,"fetch",async()=>reply({...remember,now:{choice:{action:"travel",kind:"tile",x:6,y:10},goal:null,intentDisposition:"keep"}}));
   const one=await tick(env,true);
   assert.equal(one.status,"ok");
   // Replay continues a legitimate multi-tile journey without another decision.
@@ -232,11 +230,13 @@ test("compact spatial context preserves actions, nearby movement and non-ID coor
   assert.deepEqual(stableTools(requests[0]),stableTools(requests[1]));
   assert.deepEqual(requests[0].input[0],requests[1].input[0]);
   const flowerTargets=(baseline.perception.wildflowers??[]).filter(p=>!p.inReach).map(p=>p.id);
-  assert.deepEqual(candidate.availability,{...baseline.availability,travelObjectIds:[...baseline.availability.travelObjectIds,...flowerTargets]});
+  const nonTravel=ctx=>({...ctx.availability,availableHere:ctx.availability.availableHere.filter(x=>x!==offer(ctx,"travel","object"))});
+  assert.deepEqual(nonTravel(candidate),nonTravel(baseline));
+  assert.deepEqual(Object.values(travelMap(candidate)),[...Object.values(travelMap(baseline)),...flowerTargets]);
   assert.deepEqual(baseline.perception.position,candidate.perception.position);
   assert.deepEqual(candidate.perception.directions,baseline.perception.directions.map(({destination,...d})=>d));
   assert.deepEqual(candidate.perception.wildflowers,baseline.perception.wildflowers?.map(({id,blooms,inReach})=>({id,blooms,inReach})));
-  assert.deepEqual(candidate.perception.otherVisibleObjectIds,baseline.perception.visibleObjects.filter(o=>!baseline.availability.travelObjectIds.includes(o.id)).map(o=>o.id));
+  assert.deepEqual(candidate.perception.otherVisibleObjectIds,baseline.perception.visibleObjects.filter(o=>!Object.values(travelMap(baseline)).includes(o.id)).map(o=>o.id));
   assert.equal(candidate.navigation.visibleTerrain,undefined);
   const {origin,rows}=candidate.navigation.localTerrain;
   const full=baseline.navigation.visibleTerrain;
@@ -259,12 +259,12 @@ test("compact flower IDs support verified travel and picking without exposing co
     const flower=x.perception.wildflowers.find(p=>p.id===id);
     assert.deepEqual(flower,{id,blooms:3,inReach:calls>0});
     if(calls++===0){
-      assert.ok(x.availability.travelObjectIds.includes(id));
-      return reply({now:{choice:{action:"travel_to_object",objectId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+      assert.ok(travelRef(x,id)>0);
+      return reply({now:{choice:{action:"travel",kind:"object",target:travelRef(x,id)},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
     }
-    assert.ok(!x.availability.travelObjectIds.includes(id));
-    assert.ok(x.availability.localTargets.some(a=>a.name==="pick_flowers"&&a.patchIds.includes(id)));
-    return reply({now:{choice:{action:"pick_flowers",patchId:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
+    assert.ok(!Object.values(travelMap(x)).includes(id));
+    assert.ok(targets(offer(x,"collect","flowers")).includes(id));
+    return reply({now:{choice:{action:"collect",kind:"flowers",target:id},goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
   });
   assert.equal((await tick(env,true)).status,"ok");
   assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[6,4]);
@@ -301,7 +301,7 @@ test("conditional artwork history hides prior titles but preserves the full capa
     assert.deepEqual(requests[0].tools,requests[1].tools);
     assert.deepEqual(requests[0].input.slice(0,2),requests[1].input.slice(0,2));
     assert.deepEqual(a.availability,b.availability);
-    assert.ok(b.availability.availableHere.includes("start_sketch"));
+    assert.ok(offer(b,"sketch",undefined,"start"));
     assert.ok(b.availability.availableHere.includes("search_memory"));
     const size=p=>Buffer.byteLength(JSON.stringify(p));
     assert.ok(size(requests[1])<size(requests[0]));
@@ -319,15 +319,15 @@ test("recent art returns after a voluntarily started sketch and disappears after
     call++;
     if(call===1){
       assert.equal(x.sketchbook.recent,undefined);
-      assert.ok(x.availability.availableHere.includes("start_sketch"));
-      return reply({now:{choice:{action:"start_sketch",title:"New drawing",intention:"Study rain",paper:null},
+      assert.ok(offer(x,"sketch",undefined,"start"));
+      return reply({now:{choice:{action:"sketch",operation:"start",title:"New drawing",intention:"Study rain",paper:null},
         goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
     }
     if(call===2){
       id=x.sketchbook.active.id;
       assert.equal(x.sketchbook.active.title,"New drawing");
       assert.ok(x.sketchbook.recent.some(d=>d.title==="Quiet intervals"||d.title==="Warm canopy"));
-      return reply({now:{choice:{action:"finish_sketch",sketchId:id,status:"abandoned"},
+      return reply({now:{choice:{action:"sketch",operation:"finish",target:id,status:"abandoned"},
         goal:null,intentDisposition:"keep"},next:[],doneWhen:null});
     }
     assert.deepEqual(x.sketchbook,{owned:true,active:null});
@@ -361,7 +361,7 @@ test("cached planting field is reconciled with empty bag and only held seeds are
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     requests.push(JSON.parse(req.body));
-    return reply({...remember,now:{choice:{action:"plant_seed",plotId:"plot_001",seed:requests.length===2?null:"carrot_seeds"},goal:null,intentDisposition:"keep"}});
+    return reply({...remember,now:{choice:{action:"plant",kind:"plot",target:"plot_001",seed:requests.length===2?null:"carrot_seeds"},goal:null,intentDisposition:"keep"}});
   });
   const plot=()=>sqlite.prepare("SELECT planted_at,crop FROM garden_plots WHERE id='plot_001'").get();
   for(let i=0;i<2;i++){
@@ -385,8 +385,8 @@ test("argument shape rejection gets an exact live recovery menu and safe feedbac
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     requests.push(JSON.parse(req.body));
-    if(requests.length===1)return reply({...remember,now:{choice:{action:"plant_seed",seed:"carrot_seeds",secretField:"private"},goal:null,intentDisposition:"keep"}});
-    if(requests.length===2)return reply({...remember,now:{choice:{action:"plant_seed",plotId:"plot_001"},goal:null,intentDisposition:"keep"}});
+    if(requests.length===1)return reply({...remember,now:{choice:{action:"plant",kind:"plot",seed:"carrot_seeds",secretField:"private"},goal:null,intentDisposition:"keep"}});
+    if(requests.length===2)return reply({...remember,now:{choice:{action:"plant",kind:"plot",target:"plot_001"},goal:null,intentDisposition:"keep"}});
     return reply(remember);
   });
   const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
@@ -400,9 +400,9 @@ test("argument shape rejection gets an exact live recovery menu and safe feedbac
   assert.equal(ctx.lastDecisionRejection.attemptedAction,"plant_seed");
   assert.deepEqual(ctx.lastDecisionRejection.missingFields,["plotId"]);
   const variants=requests[1].tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
-  const plant=variants.find(v=>v.properties.action.enum[0]==="plant_seed");
+  const plant=variants.find(v=>v.properties.action.enum.includes("plant")&&v.properties.kind?.enum.includes("plot"));
   assert.equal(plant.properties.seed,undefined);
-  assert.ok(plant.properties.plotId.enum.includes("plot_001"));
+  assert.ok(plant.properties.target.enum.includes("plot_001"));
   assert.equal(state().retryOfferedActions,undefined);
   assert.equal(state().lastDecisionRejection,undefined);
   assert.equal((await tick(env,true)).status,"ok");
@@ -410,34 +410,36 @@ test("argument shape rejection gets an exact live recovery menu and safe feedbac
   assert.equal(JSON.parse(requests[2].input[2].content).lastDecisionRejection,undefined);
 });
 
-test("live action schema only offers reachable object IDs, carried fruit and local sale items",async t=>{
+test("live offers only include reachable objects, carried food and local sales; the cached contract stays stable",async t=>{
   const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true"});
   sqlite.exec("DELETE FROM world_food_inventory; DELETE FROM garden_inventory;");
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body);requests.push(p);
-    const ctx=JSON.parse(p.input[2].content),actions=variants(p);
-    for(const [name,key,expected] of [
-      ["travel_to_object","objectId",ctx.availability.travelObjectIds],
-      ["sell_item","item",ctx.availability.localTargets.find(a=>a.name==="sell_item")?.items??[]],
-      ["eat_item","item",ctx.availability.localTargets.find(a=>a.name==="eat_item")?.items??[]],
-    ]){
-      const variant=actions.find(a=>a.properties.action.enum[0]===name);
-      if(expected.length)assert.deepEqual(variant.properties[key].enum,expected);
-      else assert.equal(variant,undefined);
+    const ctx=JSON.parse(p.input[2].content);
+    assert.ok(Object.keys(travelMap(ctx)).length);
+    if(requests.length===1){
+      assert.equal(offer(ctx,"eat"),undefined);
+      assert.equal(offer(ctx,"sell",undefined,"quote"),undefined);
+    }else{
+      assert.ok(targets(offer(ctx,"eat")).includes("carrot"));
+      if(requests.length===2){
+        assert.ok(targets(offer(ctx,"eat")).includes("amber"));
+        assert.ok(offer(ctx,"sell",undefined,"quote"));
+      }else{
+        assert.ok(!targets(offer(ctx,"eat")).includes("amber"));
+        assert.equal(offer(ctx,"sell",undefined,"quote"),undefined);
+      }
     }
     return reply(remember);
   });
   assert.equal((await tick(env,true)).status,"ok");
   sqlite.exec("UPDATE world_position SET x=10,y=4; INSERT INTO world_food_inventory(fruit) VALUES('amber'); INSERT INTO garden_inventory(kind) VALUES('carrot');");
   assert.equal((await tick(env,true)).status,"ok");
-  assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="eat_item"),"carried carrots are edible");
-  assert.ok(variants(requests[1]).some(a=>a.properties.action.enum[0]==="sell_item"));
   sqlite.exec("UPDATE world_position SET x=4,y=4; DELETE FROM world_food_inventory;");
   assert.equal((await tick(env,true)).status,"ok");
-  assert.ok(!variants(requests[2]).some(a=>["eat_fruit","sell_item"].includes(a.properties.action.enum[0])));
+  assert.deepEqual(stableTools(requests[0]),stableTools(requests[1]));
   assert.deepEqual(stableTools(requests[0]),stableTools(requests[2]));
-  console.log("Live-target request bytes (empty/local-stock/remote)",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
 
 test("flower picking is a known capability but only offered with enough room and a live patch",async t=>{
@@ -448,16 +450,16 @@ test("flower picking is a known capability but only offered with enough room and
   t.mock.method(Math,"random",()=>0.5);
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body);requests.push(p);
-    const ctx=JSON.parse(p.input[2].content),pick=variants(p).find(a=>a.properties.action.enum[0]==="pick_flowers");
+    const ctx=JSON.parse(p.input[2].content),pick=offer(ctx,"collect","flowers");
     assert.match(p.input[0].content[0].text,/Picking needs two free bag slots/);
     if(requests.length===2){
       assert.equal(ctx.flowerPickingBlocked,undefined);
-      assert.deepEqual(pick.properties.patchId.enum,["wildflowers_001"]);
-      return reply({...remember,now:{choice:{action:"pick_flowers",patchId:"wildflowers_001"},goal:null,intentDisposition:"keep"}});
+      assert.deepEqual(targets(pick),["wildflowers_001"]);
+      return reply({...remember,now:{choice:{action:"collect",kind:"flowers",target:"wildflowers_001"},goal:null,intentDisposition:"keep"}});
     }
     assert.equal(pick,undefined);
     assert.match(ctx.flowerPickingBlocked,/Free 1 more slot/);
-    return requests.length===1?reply({...remember,now:{choice:{action:"discard_wildflower",kind:"wildflower"},goal:null,intentDisposition:"keep"}}):reply(remember);
+    return requests.length===1?reply({...remember,now:{choice:{action:"discard",kind:"garden_item",target:"wildflower"},goal:null,intentDisposition:"keep"}}):reply(remember);
   });
   for(let i=0;i<3;i++)assert.equal((await tick(env,true)).status,"ok");
   assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);

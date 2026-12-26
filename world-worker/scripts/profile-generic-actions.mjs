@@ -26,18 +26,18 @@ const fuller=`UPDATE world SET state=json_set(state,'$.currentGoal','Draw a map 
     ('project:map','My drawing studies use observations of the trees and paths; finish the map after comparing the canopy.','experience','established',0.9);`;
 const encCount=v=>enc.encode(JSON.stringify(v)).length;
 for(const scenario of ["shop","fuller"]){
-  for(const generic of [false,true]){
+  {
     const {DB,sqlite}=isolatedWorld();
     sqlite.exec("UPDATE world_position SET x=10,y=4; UPDATE world_settings SET hunger_rate=0; UPDATE vending_state SET coins=20; UPDATE world SET state=json_set(state,'$.emotions.hunger',0.2)");
     for(let i=0;i<7;i++)sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_fixture_"+i+"',"+i+",0,3,0)");
     if(scenario==="fuller")sqlite.exec(fuller);
-    const env={...config,DB,OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",HOURLY_PURSUIT_ENABLED:"false",GENERIC_ACTIONS_ENABLED:String(generic)};
+    const env={...config,DB,OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",HOURLY_PURSUIT_ENABLED:"false"};
     let req;
     globalThis.fetch=async(_url,init)=>{req=JSON.parse(init.body);return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"remember",text:"Observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null})}]});};
     const result=await tick(env,true);
     assert.equal(result.status,"ok");
-    if(generic)assert.ok(encCount(req)<=6000,"Generic input estimate must be within 6k");
-    console.log("PROFILE",scenario,generic,result.status,encCount(req),"prefix",encCount({tools:req.tools,input:[req.input[0]]}),"suffix",encCount(req.input.slice(1)),"schema",encCount(req.tools));
+    assert.ok(encCount(req)<=6000,"Generic input estimate must be within 6k");
+    console.log("PROFILE",scenario,result.status,encCount(req),"prefix",encCount({tools:req.tools,input:[req.input[0]]}),"suffix",encCount(req.input.slice(1)),"schema",encCount(req.tools));
     sqlite.close();
   }
 }

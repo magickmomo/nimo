@@ -86,7 +86,7 @@ for(const failed of [false,true])test("tick keeps the goal open until a "+(faile
     let now,evidenceIds;
     if(++turns===1){
       assert.ok(ids.includes(42));evidenceIds=[42];
-      now={choice:{action:"hang_artwork",sketchId:1},goal:null,intentDisposition:"keep"};
+      now={choice:{action:"display",kind:"artwork",target:1},goal:null,intentDisposition:"keep"};
       if(failed)sqlite.exec("UPDATE nimo_sketches SET status='drawing' WHERE id=1");
     }else{
       const receipt=c.goalCompletion.completionReceipt;
@@ -186,7 +186,7 @@ for(const travel of [false,true])test("a verified meal closes its goal alongside
     assert.equal(c.projects[0].next_step,undefined);
     assert.ok(evidenceIds.every(id=>c.citableEvidence.intention.includes(id)));
     return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
-      now:{choice:travel?{action:"ask_oracle",question:"Why do leaves change colour?"}:{action:"update_project",projectId:2,nextStep:"Wait for clarification",progressNote:"Still waiting",status:"paused"},goal:null,intentDisposition:"keep"},
+      now:{choice:travel?{action:"ask",target:"oracle",question:"Why do leaves change colour?"}:{action:"project",operation:"update",target:2,nextStep:"Wait for clarification",progressNote:"Still waiting",status:"paused"},goal:null,intentDisposition:"keep"},
       next:[],doneWhen:null,goalAssessment:{status:"met",dependsOnAction:false,nextEvidence:null,evidenceIds},
     })}]});
   });

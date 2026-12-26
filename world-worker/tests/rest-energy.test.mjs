@@ -127,7 +127,7 @@ test("energy tracks strokes actually saved and the switches off preserve old res
   await beginSketch(f.DB,"Study","Sketch trees");
   const id=f.sqlite.prepare("SELECT id FROM nimo_sketches").get().id;
   f.mock((i,x)=>{
-    if(i===1)return args({action:"draw_strokes",sketchId:id,strokes:[1,2].map(n=>({points:[[n,n],[20+n,30]],width:3,color:"#446644"}))});
+    if(i===1)return args({action:"sketch",operation:"draw",target:id,strokes:[1,2].map(n=>({points:[[n,n],[20+n,30]],width:3,color:"#446644"}))});
     assert.equal(x.rest,undefined);
     return args({action:"rest"});
   });

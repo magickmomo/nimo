@@ -6,46 +6,8 @@ import {integratedQueueTool,type NativeAction} from "./integrated-queue";
 import {integratedActions} from "./action-sequence";
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 
-type Alias={action:string; selector?:{key:"kind"|"operation";value:string}; field?:string; fixedTarget?:string};
-const alias=(action:string,field?:string,kind?:string):Alias=>({action,field,...(kind?{selector:{key:"kind",value:kind}}:{})});
-const operation=(action:string,value:string,field?:string):Alias=>({action,field,selector:{key:"operation",value}});
-const aliases:Record<string,Alias>={
-  travel_to:alias("travel",undefined,"tile"),
-  travel_to_object:alias("travel","objectId","object"),
-  inspect:alias("inspect","direction","direction"),
-  inspect_artwork:alias("inspect","sketchId","artwork"),
-  inspect_discovery_marker:alias("inspect",undefined,"marker"),
-  remember_object:alias("note","objectId"),
-  pick_fruit:alias("collect","treeId","fruit"),
-  pick_flowers:alias("collect","patchId","flowers"),
-  take_can:{...alias("collect",undefined,"equipment"),fixedTarget:"watering_can"},
-  fill_can:{...alias("fill"),fixedTarget:"watering_can"},
-  edit_wildflower_patch:alias("edit_world","patchId","wildflower_patch"),
-  plant_seed:alias("plant","plotId","plot"),
-  plant_wildflower_seed:alias("plant","direction","wildflower"),
-  discard_fruit:alias("discard","fruit","fruit"),
-  discard_wildflower:alias("discard","kind","garden_item"),
-  eat_item:alias("eat","item"),
-  buy_item:alias("buy","itemId"),
-  sell_item:operation("sell","quote","item"),
-  confirm_sale:operation("sell","confirm"),
-  cancel_sale:operation("sell","cancel"),
-  water_plot:alias("water","plotId"),
-  harvest_crop:alias("harvest","plotId"),
-  create_project:operation("project","create"),
-  update_project:operation("project","update","projectId"),
-  start_sketch:operation("sketch","start"),
-  draw_strokes:operation("sketch","draw","sketchId"),
-  finish_sketch:operation("sketch","finish","sketchId"),
-  set_sketch_paper:operation("sketch","paper","sketchId"),
-  review_sketch:operation("sketch","review","sketchId"),
-  undo_sketch_stroke:operation("sketch","undo","sketchId"),
-  hang_artwork:alias("display","sketchId","artwork"),
-  ask_oracle:{...alias("ask"),fixedTarget:"oracle"},
-  expand_world:alias("propose_world_change"),
-};
-export function genericActionName(name:string){return aliases[name]?.action??name;}
-export function genericActionNames(names:readonly string[]){return [...new Set(names.map(genericActionName))];}
+import {aliases} from "./generic-action-vocabulary";
+export {genericActionName,genericActionNames} from "./generic-action-vocabulary";
 function actionLabel(name:string){
   const spec=aliases[name];
   return spec?spec.action+(spec.selector?":"+spec.selector.value:""):name;
@@ -96,7 +58,7 @@ function genericFields(name:string,fields:Record<string,Field>,stable:boolean){
 
 // Merge equal argument shapes with only a differing single selector. This
 // avoids duplicating the entire pick/discard/plant or sketch-review schema.
-function compactChoices(choices:Record<string,Field>[],stable=false){
+function compactChoices(choices:Record<string,Field>[],stable=false,mergeTravel=false){
   // A generic action with a target shouldn't need a different verbose JSON
   // object for every kind of target. At the steady-state cache boundary share
   // simple argument shapes. The exact action/kind/target combination is still
@@ -104,7 +66,7 @@ function compactChoices(choices:Record<string,Field>[],stable=false){
   // Recovery retains the individually constrained variants.
   if(stable){
     for(const keys of [["action","kind","target"],["action","target"],["action","operation","target"]]){
-      const matching=choices.filter(c=>!(c.action.enum?.[0]==="travel"&&c.kind?.enum?.[0]==="object")&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&
+      const matching=choices.filter(c=>(mergeTravel||!(c.action.enum?.[0]==="travel"&&c.kind?.enum?.[0]==="object"))&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&
         keys.filter(k=>k!=="target").every(k=>c[k].enum?.length===1));
       if(matching.length<2)continue;
       const first=choices.indexOf(matching[0]);
@@ -149,12 +111,12 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
     intentDisposition:{type:"string",enum:["keep","complete","abandon"]}}));
   // The same vocabulary applies to short sequences. The existing queue
   // executor rechecks each step against live state before it can execute.
-  const tail=integratedActions.map(name=>{
+  const tail:Record<string,Field>[]=integratedActions.map(name=>{
     const spec=aliases[name];
     return {action:literal(spec.action),...(spec.selector?{[spec.selector.key]:literal(spec.selector.value)}:{}),
-      target:name==="travel_to_object"?travelReference(travelTargets(menu),!recover):spec.fixedTarget?literal(spec.fixedTarget):{type:"string"}};
+      target:name==="travel_to_object"?{type:["integer","string"]}:spec.fixedTarget?literal(spec.fixedTarget):{type:"string"}};
   });
-  Object.assign(tool.parameters.properties.next as object,{items:{anyOf:compactChoices(tail.filter(fields=>Object.values(fields).every(field=>field.enum?.length!==0)),true)}});
+  Object.assign(tool.parameters.properties.next as object,{items:{anyOf:compactChoices(tail.filter(fields=>Object.values(fields).every(field=>field.enum?.length!==0)),true,true)}});
   return tool;
 }
 
@@ -205,7 +167,8 @@ function decodePhysical(choice:Record<string,unknown>,destinations:readonly stri
   }
   if(spec?.field){
     // Do not allow the model to bypass the generic contract with both keys.
-    if(!Object.hasOwn(args,"target")||Object.hasOwn(args,spec.field))throw new DecisionFailure("plan_step_invalid","Use the generic target",firstStepDiagnostic("choice_invalid",name));
+    if(Object.hasOwn(args,spec.field))throw new DecisionFailure("plan_step_invalid","Use the generic target",firstStepDiagnostic("choice_invalid",name));
+    if(!Object.hasOwn(args,"target"))return {action:name,...args};
     if(name==="travel_to_object"){
       const id=objectAtReference(args.target,destinations);
       if(id===undefined)throw new DecisionFailure("plan_first_step_unavailable","Choose a numbered destination from the current travel offer",firstStepDiagnostic("enum_mismatch",name,{name:"objectId",count:destinations.length}));
@@ -233,7 +196,7 @@ export function unpackGenericChoice(raw:string|undefined,menu?:ActionMenu){
       const resolved=resolveAction(step.action,step);
       if(!resolved||!integratedActions.some(action=>action===resolved.name))return null;
       const {name,spec}=resolved;
-      const target=name==="travel_to_object"?objectAtReference(step.target,destinations):step.target;
+      const target=name==="travel_to_object"&&typeof step.target==="number"?objectAtReference(step.target,destinations):step.target;
       if(typeof target!=="string")return null;
       if(spec?.fixedTarget&&step.target!==spec.fixedTarget)return null;
       const expected=["action","target",...(spec?.selector?[spec.selector.key]:[])];
@@ -244,4 +207,4 @@ export function unpackGenericChoice(raw:string|undefined,menu?:ActionMenu){
   });
 }
 
-export const GENERIC_ACTION_GUIDANCE="Use the action vocabulary in decide_turn: exact availableHere action, kind/operation and target. For object travel, use the integer before = from this turn's target list, not an ID or old number. Receipt names are not actions. travelIncluded choices require next=[]. Next uses the same vocabulary; stop on failure, meals, purchases, sales or single-step actions.";
+export const GENERIC_ACTION_GUIDANCE="Use the action vocabulary in decide_turn: exact availableHere action, kind/operation and target. For object travel, use the integer before = from this turn's target list, not an ID or old number. Receipt names are not actions. travelIncluded choices require next=[]. Next uses the same vocabulary; future object travel may use a known object ID instead of a current number. Stop on failure, meals, purchases, sales or single-step actions.";

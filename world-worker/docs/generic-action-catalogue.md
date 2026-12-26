@@ -1,9 +1,7 @@
 # Generic actor actions and prompt cache
 
-Status: staged behind `GENERIC_ACTIONS_ENABLED=false` (requires the existing
-cached actor path). Do not turn it on in production until a matched replay
-compares the exact same real snapshot, actor/planner model, time and budget.
-No database migration, additional model call, infrastructure, or budget change.
+Status: canonical action vocabulary for the integrated actor. No database
+migration, additional model call, infrastructure, or budget change.
 
 ## Vocabulary
 
@@ -14,7 +12,7 @@ a numeric project/sketch ID, or a fixed equipment ID as appropriate.
 | Action | Options and examples |
 |---|---|
 | ask | target oracle; question |
-| travel | kind object + target, or kind tile + x/y |
+| travel | kind object + current numbered target, or kind tile + x/y |
 | inspect | kind direction, artwork, or marker |
 | note | target object; label, observation |
 | collect | kind fruit / flowers / equipment; target tree / patch / watering_can |
@@ -39,7 +37,9 @@ contracts remain separate where appropriate. Goal evidence names and receipt
 IDs are intentionally not renamed. A generic action translates back to the
 existing discriminated DecisionTool, which is validated against live native
 permissions and executed by the existing Worker. The action queue uses the
-same vocabulary, then persists the same internal steps as before.
+same vocabulary, then persists the same internal steps as before. Future
+queued travel may use a known object ID (which is validated when that step
+executes), so a routine round trip to the well can return to the current plot.
 
 ## Cache layout
 
@@ -60,17 +60,17 @@ same vocabulary, then persists the same internal steps as before.
 
 ## Offline evidence
 
-With the production flags, an isolated matched 12-patch fixture and a fuller
+With the cached actor path, an isolated matched 12-patch fixture and a fuller
 fixture (two projects, active sketch, inventory, inspected vending and tree
 stock, memories), o200k_base estimates across the **whole serialized request**:
 
 | Fixture | Legacy | Generic |
 |---|---:|---:|
-| Shop | 5,252 | 5,133 |
-| Fuller | 6,105 | 5,934 |
+| Shop | 5,252 | 5,145 |
+| Fuller | 6,105 | 5,947 |
 
-The generic tool definitions alone are estimated at 2,912 tokens in both
-fixtures; the tool + developer prefix at about 3,619 tokens. These are
+The generic tool definitions alone are estimated at 2,960 tokens in both
+fixtures; the tool + developer prefix at about 3,621 tokens. These are
 tokenizer estimates, not provider measurements or promises of savings.
 Reproduce with `NIMO_TOKENIZER=/absolute/path/to/js-tiktoken/dist/index.js node world-worker/scripts/profile-generic-actions.mjs`
 (or install js-tiktoken separately). The script uses only in-memory SQLite
@@ -88,22 +88,21 @@ Use the matched production snapshot replay with a mutually agreed spending cap.
 Compare completed goals and routine care, model rejections, repetitive actions,
 actor/planner inputs and outputs, cache read/write usage, and actual cost per
 successful decision. Observe recovery rate; if constrained recovery is
-frequent, its cache misses may erase the benefit. Roll back by disabling the
-flag; no persisted-world conversion is needed.
+frequent, its cache misses may erase the benefit. No persisted-world conversion is needed.
 
-The production replay harness has a dedicated `--compare generic-actions`
-mode (both arms retain the hourly planner). It accepts an explicitly approved
-even `--paid-cap-pence`, split exactly in half. Use 34–50 decisions per arm.
-A scripted preflight can run with no cap and no API key. The redacted report
-includes complete-prefix hashes, observed actor input/cache reads/cache writes,
-output tokens, the number of inputs over 6k, actor charges and both arms' plan
-and action diagnostics. A missing provider cache-write field is reported as
-unknown. Fast isolated replay may overstate production cache retention; it does
-not simulate external website/Oracle effects or future visitors.
+The original flag-based A/B replay is retired: there is no legacy arm within
+the integrated actor. Compare separate revisions using the identical snapshot,
+capture time, model, decision limit and independently equal approved budgets.
+Use `--generic-actions` for a canonical actor replay with the hourly planner,
+or `--generic-actor` to retain the captured pursuit without requesting a new
+hourly plan. The redacted report includes complete-prefix hashes, input/cache
+reads/cache writes, output tokens, inputs over 6k, actor charges, plan and
+action diagnostics. Missing provider cache-write fields are reported as unknown.
+Scripted preflights have no API cost. They prove mechanics, not voluntary model
+behaviour or real provider cache retention.
 
-If both full planner arms stop before making actor choices, use
-`--compare generic-actor` to isolate the action contract. The existing live
-hourly state in the copied snapshot still advances receipts, expires or
-completes normally; no new hourly plan is purchased (the replay has no
-archive binding). Both arms retain the same schedule and snapshot. This
-diagnoses actor behaviour and caching, not the hourly planner redesign.
+The cached and uncached integrated actor both use the same vocabulary.
+Uncached and recovery requests are constrained to live offers. The earlier
+non-integrated decision and separate planning protocols remain for historical
+replay and explicit experimental configurations; they are not an alternate
+generic-action flag in the deployed integrated actor.

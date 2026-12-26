@@ -49,7 +49,6 @@ import { destination, objectAt, modelPerception, displayPoint, WORLD_SIZE } from
 import { events, INTENTION_RATIONALE, journalDecisionFailure } from "../journal/events";
 import type { DocumentRow } from "../workspace/documents";
 import { AVAILABLE_TOOLS } from "../world/available-tools";
-import {genericActionNames} from "../decision/generic-actions";
 import { decisionEnvironmentMemory } from "../world/environment-memory";
 import { getWalkablePosition } from "../world/position";
 import { getWorld, type WorldState } from "../world/read-world";
@@ -410,10 +409,6 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
-    ...(env.GENERIC_ACTIONS_ENABLED==="true"&&env.WORLD_PROMPT_CACHE_PILOT==="true"?{
-      genericActions:true,genericKnownTools:genericActionNames(state.tools),
-      genericLocalMenu:genericActionNames(menu.tools),
-    }:{}),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
       drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
     oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),
@@ -523,7 +518,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       // A later trace-persistence error must never overwrite a selected R2
       // decision with a spurious model failure.
       if(error instanceof BudgetBlocked){
-        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:env.GENERIC_ACTIONS_ENABLED==="true"?"generic-v1":env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{}),reasonCode:"budget_blocked"}:undefined);
+        await finishTrace(env.DB,modelTrace,"failed",error.message,cachedWorldPrompt?{promptVersion:"generic-v1",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{}),reasonCode:"budget_blocked"}:undefined);
         const retryAt=error.retryAt??new Date(Date.now()+3600000).toISOString();
         const goToBench=!experiment&&error.status==="exhausted";
         const pause:BudgetPause={startedAt:paused?.startedAt??now.toISOString(),retryAt,status:error.status,
@@ -546,7 +541,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
-          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.GENERIC_ACTIONS_ENABLED==="true"?"generic-v1":env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+          {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"generic-v1",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
       }catch(traceError){
         console.error("Failed to persist model-error trace",traceError);
       }
@@ -572,7 +567,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
-        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:env.GENERIC_ACTIONS_ENABLED==="true"?"generic-v1":env.LEAN_WORLD_PROMPT==="true"?"lean-v1":"full-v2",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
+        {model:dispatchedModel,usage,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"generic-v1",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...queueDiagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(d.sequenceTail?.length?{sequenceLength:1+d.sequenceTail.length}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
     }catch(traceError){
       console.error("Failed to persist selected-decision trace",traceError);
     }

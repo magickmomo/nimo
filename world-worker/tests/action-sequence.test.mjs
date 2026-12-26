@@ -205,8 +205,8 @@ test("matched watering replay compares paid calls, elapsed time and read stateme
     const tail=[step("fill_can","well_001"),step("travel_to_object","plot_001")];
     if(integrated){
       assert.deepEqual(p.tools.map(x=>x.name),["decide_turn"]);
-      return position===1?integratedCall("travel_to_object",{objectId:"well_001"},tail)
-        :integratedCall("water_plot",{plotId:"plot_001"});
+      return position===1?integratedCall(p,travelChoice(p,"well_001"),tail)
+        :integratedCall(p,{action:"water",target:"plot_001"});
     }
     if(position===1&&usePlans){
       assert.ok(p.tools.find(x=>x.name==="plan_actions").parameters.properties.first.enum.includes("travel_to_object:well_001"));
@@ -273,9 +273,29 @@ test("a fast queue invalidation does not accelerate the next paid call",async t=
   assert.equal(calls.mock.callCount(),2);
 });
 
-const integratedCall=(action,args={},next=[])=>call("decide_turn",{
-  now:{action,...args,goal:null,intentDisposition:"keep"},next,
+// Recorded engine-level steps retain canonical receipt IDs. Express them in
+// the actual generic wire contract for integrated requests.
+function travelRef(p,id){
+  if(!p)return 99999;
+  const context=JSON.parse(p.input.split("\n\n")[1]);
+  const offer=context.availability.availableHere.find(x=>x.action==="travel"&&x.kind==="object");
+  return Number(offer?.target.split(" ").find(x=>x.endsWith("="+id))?.split("=")[0])||99999;
+}
+const genericTail=(p,next)=>Array.isArray(next)?next.map(s=>{
+  if(!s)return s;
+  switch(s.action){
+    case "travel_to_object":return {action:"travel",kind:"object",target:s.target};
+    case "pick_fruit":return {action:"collect",kind:"fruit",target:s.target};
+    case "eat_item":return {action:"eat",target:s.target};
+    case "fill_can":return {action:"fill",target:"watering_can"};
+    case "sell_item":return {action:"sell",operation:"quote",target:s.target};
+    default:return s;
+  }
+}):next;
+const integratedCall=(p,choice,next=[])=>call("decide_turn",{
+  now:{choice,goal:null,intentDisposition:"keep"},next:genericTail(p,next),
 });
+const travelChoice=(p,id)=>({action:"travel",kind:"object",target:travelRef(p,id)});
 const integratedSettings=env=>({...env,INTEGRATED_ACTION_QUEUE:"true"});
 
 test("one integrated decision feeds the engine; the meal uses the newly picked fruit, not the same fruit already in the bag",async t=>{
@@ -286,8 +306,8 @@ test("one integrated decision feeds the engine; the meal uses the newly picked f
     assert.deepEqual(request.tools.map(x=>x.name),["decide_turn"]);
     const fields=request.tools[0].parameters.properties;
     assert.equal(fields.next.maxItems,2);
-    assert.ok(fields.now.anyOf.some(x=>x.properties.action.enum[0]==="travel_to_object"&&x.properties.objectId.enum.includes("tree_004")));
-    return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+    assert.ok(fields.now.anyOf.flatMap(x=>x.properties.choice?.anyOf??[]).some(x=>x.properties.action.enum.includes("travel")&&x.properties.kind?.enum.includes("object")&&x.properties.target.enum.includes(travelRef(request,"tree_004"))));
+    return integratedCall(request,travelChoice(request,"tree_004"),plan.slice(1));
   });
   const settings=integratedSettings(env);
   assert.match((await tick(settings,true)).toolOutcome,/beside tree_004/);
@@ -305,7 +325,7 @@ test("one integrated decision feeds the engine; the meal uses the newly picked f
 test("changed fruit stops an integrated plan even when an older matching fruit is available",async t=>{
   const {env,tick,sqlite}=await fixture();
   sqlite.exec("INSERT INTO world_food_inventory(id,fruit) VALUES(11,'amber')");
-  const mock=t.mock.method(globalThis,"fetch",async()=>integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1)));
+  const mock=t.mock.method(globalThis,"fetch",async(_url,init)=>{const p=JSON.parse(init.body);return integratedCall(p,travelChoice(p,"tree_004"),plan.slice(1));});
   const settings=integratedSettings(env);
   await tick(settings,true);
   sqlite.exec("UPDATE world_food_trees SET fruit='blue' WHERE id='tree_004'");
@@ -320,8 +340,8 @@ test("stale first targets, invalid first arguments, and bypassing the wrapper st
   const {env,tick,sqlite}=await fixture();
   const settings=integratedSettings(env);
   const responses=[
-    integratedCall("travel_to_object",{objectId:"unknown"},plan.slice(1)),
-    integratedCall("travel_to_object",{},[null]),
+    integratedCall(null,{action:"travel",kind:"object",target:99999},plan.slice(1)),
+    integratedCall(null,{action:"travel",kind:"object"},[null]),
     call("travel_to_object",{objectId:"tree_004",goal:null,intentDisposition:"keep"}),
   ];
   t.mock.method(globalThis,"fetch",async()=>responses.shift());
@@ -341,8 +361,8 @@ for(const [label,next,reason] of [
   test(`a ${label} follow-up drops the entire tail but still executes the valid first action`,async t=>{
     const {env,tick,sqlite}=await fixture();
     const settings=integratedSettings(env);
-    const mock=t.mock.method(globalThis,"fetch",async()=>mock.mock.callCount()===0
-      ? integratedCall("travel_to_object",{objectId:"tree_004"},next)
+    const mock=t.mock.method(globalThis,"fetch",async(_url,init)=>mock.mock.callCount()===0
+      ? integratedCall(JSON.parse(init.body),travelChoice(JSON.parse(init.body),"tree_004"),next)
       : call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]}));
     assert.match((await tick(settings,true)).toolOutcome,/beside tree_004/);
     assert.equal(models(sqlite),1);
@@ -363,12 +383,11 @@ test("creative actions drop follow-ups and still use the actual drawing validato
   const {env,tick,sqlite}=await fixture();
   sqlite.exec(`INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture');
     INSERT INTO nimo_sketches(title,intention) VALUES('Page','Draw a curve');`);
-  const marks={sketchId:1,strokes:[{media:"pencil",width:3,color:"#aa88cc",
+  const marks={target:1,strokes:[{media:"pencil",width:3,color:"#aa88cc",
     geometry:{shape:"curve",start:[10,30],control:[50,5],end:[95,38]}}]};
   const settings=integratedSettings(env);
-  const responses=[integratedCall("draw_strokes",{...marks,strokes:[]},[plan[0]]),
-    integratedCall("draw_strokes",marks,[plan[0]])];
-  t.mock.method(globalThis,"fetch",async()=>responses.shift());
+  let i=0;
+  t.mock.method(globalThis,"fetch",async(_url,init)=>integratedCall(JSON.parse(init.body),{action:"sketch",operation:"draw",...marks,...(i++===0?{strokes:[]}: {})},[plan[0]]));
   assert.equal((await tick(settings,true)).status,"model_error");
   assert.equal(sqlite.prepare("SELECT stroke_count AS n FROM nimo_sketches").get().n,0);
   assert.match((await tick(settings,true)).toolOutcome,/Added 1 pencil/);
@@ -389,7 +408,7 @@ test("the same offline meal uses three calls with today's single choices and one
     const mock=t.mock.method(globalThis,"fetch",async (_url,init)=>{
       const request=JSON.parse(init.body);
       requests.push(request);
-      if(integrated)return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+      if(integrated)return integratedCall(request,travelChoice(request,"tree_004"),plan.slice(1));
       const [name,args]=[["travel_to_object",{objectId:"tree_004"}],["pick_fruit",{treeId:"tree_004"}],
         ["eat_item",{item:"amber"}]][requests.length-1];
       assert.ok(request.tools.some(x=>x.name==="plan_actions"),"baseline has the separate planning option");
@@ -418,7 +437,7 @@ for(const stop of ["empty tree","critical need","visitor","disabled prototype","
     let calls=0;
     t.mock.method(globalThis,"fetch",async (_url,init)=>{
       const p=JSON.parse(init.body);
-      if(++calls===1)return integratedCall("travel_to_object",{objectId:"tree_004"},plan.slice(1));
+      if(++calls===1)return integratedCall(p,travelChoice(p,"tree_004"),plan.slice(1));
       if(stop==="visitor"){
         assert.deepEqual(p.tools.map(x=>x.name),["reply"]);
         return call("reply",{text:"Hello",replyIntent:null,intentDisposition:"keep"});
@@ -460,8 +479,8 @@ test("a fuller context keeps typed creative, project and garden options in the s
     const mock=t.mock.method(globalThis,"fetch",async (_url,init)=>{
       const p=JSON.parse(init.body);
       snapshots.push(p);
-      const options=integrated?p.tools[0].parameters.properties.now.anyOf.map(x=>x.properties.action.enum[0]):p.tools.map(x=>x.name);
-      for(const action of ["draw_strokes","review_sketch","eat_item","update_project","search_memory","update_intention"])assert.ok(options.includes(action),action);
+      const options=integrated?p.tools[0].parameters.properties.now.anyOf.flatMap(x=>x.properties.choice?.anyOf?.flatMap(v=>v.properties.action.enum)??x.properties.action.enum):p.tools.map(x=>x.name);
+      for(const action of integrated?["sketch","eat","project","search_memory","update_intention"]:["draw_strokes","review_sketch","eat_item","update_project","search_memory","update_intention"])assert.ok(options.includes(action),action);
       return integrated?call("decide_turn",{now:{action:"remember",text:"Noted.",intentDisposition:"keep"},next:[]}):remember();
     });
     assert.equal((await tick({...env,INTENTION_PROGRESS:"true",STRUCTURED_THINKING:"true",REFLECTION_COMMITMENTS:"true",

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       comparison:
-        description: Control or matched experiment comparison
+        description: Control, matched experiment, or single canonical generic replay
         type: choice
         options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor]
       cap:
@@ -59,7 +59,11 @@ jobs:
           umask 077
           args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions "$DECISIONS" --resume-awake --resume-copy)
           if [[ "$CAP" != 0 ]]; then args+=(--paid-cap-pence "$CAP"); fi
-          if [[ "$COMPARISON" != control ]]; then args+=(--compare "$COMPARISON"); fi
+          if [[ "$COMPARISON" == generic-actions || "$COMPARISON" == generic-actor ]]; then
+            args+=("--$COMPARISON")
+          elif [[ "$COMPARISON" != control ]]; then
+            args+=(--compare "$COMPARISON")
+          fi
           node world-worker/scripts/production-replay.mjs "${args[@]}" > "$RUNNER_TEMP/replay.json"
       - name: Remove snapshot
         if: always()

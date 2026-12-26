@@ -1,3 +1,4 @@
+import {genericActionNames} from "./generic-action-vocabulary.ts";
 import {documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy.ts";
 // Shared pure planning contract for replay and live hourly planning.
 import {SALEABLE_ITEMS,itemDefinition} from "../../../shared/world-model/item-registry.ts";
@@ -37,8 +38,8 @@ export function planningContext(c){
   ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.filter(p=>allowDocuments||!documentText(p.goal)).slice(0,2)}:{}),
   ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
   knownObjects:c.objects?.map(o=>({id:o.id,kind:o.kind,x:o.x+1,y:o.y+1,label:text(o.label,60),note:text(o.note,90),inspectionCount:o.inspectionCount,latestComparison:o.latestComparison,latestObservation:o.observations?.[0]?{at:o.observations[0].at,comparison:o.observations[0].comparison}:null})),
-  localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:c.genericActions?c.genericKnownTools:allowDocuments?c.tools:c.tools?.filter(t=>!documentAction(t)),localMenu:c.menu?{tools:c.genericActions?c.genericLocalMenu:allowDocuments?c.menu.tools:c.menu.tools.filter(t=>!documentAction(t)),travelObjectIds:c.menu.travelObjectIds}:null,
-  ...(c.menu?.worldEditing?{worldEditing:{...c.menu.worldEditing,trowel:"store_001 sells a reusable trowel for "+itemDefinition("trowel").buyPrice+" coins, one slot; "+(c.genericActions?"edit_world (wildflower_patch)":"edit_wildflower_patch")+": patch in reach, empty direction adjacent to you, or clear."}}:{}),
+  localPerception:c.perception?{position:c.perception.position,directions:c.perception.directions,wildflowers:c.perception.wildflowers}:null,knownTools:c.tools?genericActionNames(allowDocuments?c.tools:c.tools.filter(t=>!documentAction(t))):undefined,localMenu:c.menu?{tools:genericActionNames(allowDocuments?c.menu.tools:c.menu.tools.filter(t=>!documentAction(t))),travelObjectIds:c.menu.travelObjectIds}:null,
+  ...(c.menu?.worldEditing?{worldEditing:{...c.menu.worldEditing,trowel:"store_001 sells a reusable trowel for "+itemDefinition("trowel").buyPrice+" coins, one slot; edit_world (wildflower_patch): patch in reach, empty direction adjacent to you, or clear."}}:{}),
   food:c.food,garden:c.garden,vending:c.vending,wildflowers:c.menu?.worldEditing&&c.wildflowers?
     {patchFields:"id,x,y,blooms (one-based)",patches:c.wildflowers.patches.map(p=>[p.id,p.x+1,p.y+1,p.blooms]),inventory:c.wildflowers.inventory}:c.wildflowers,
   projects:(allowDocuments?c.projects:c.projects.filter(p=>!documentText([p.title,p.objective,p.next_step,p.progress_note].join(" ")))).slice(0,8).map(p=>({id:p.id,title:text(p.title,120),status:p.status,objective:text(p.objective,350),nextStep:text(p.next_step,350),progress:text(p.progress_note,400)})),...(allowDocuments?{workspace:c.workspace}:{}),sketchbook:c.sketchbook,

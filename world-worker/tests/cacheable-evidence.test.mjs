@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {isolatedWorld,loadWorldWorker} from "../scripts/isolated-world.mjs";
 
 const captureContext=payload=>JSON.parse(payload.input.split("\n\n",3)[1]);
-const tool=(p,name)=>p.tools[0].parameters.properties.now.anyOf.find(x=>x.properties.action.enum[0]===name).properties;
+const tool=(p,name)=>p.tools[0].parameters.properties.now.anyOf.find(x=>x.properties.action?.enum[0]===name).properties;
 const select=(action,args)=>Response.json({output:[{
   type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action,...args},next:[]}),
 }]});

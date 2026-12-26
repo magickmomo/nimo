@@ -66,7 +66,7 @@ for (const testCase of scenarios) test(testCase.name,async t=>{
     const first=++requestCount===1;
     assert.equal(context.currentIntention,first||!closes?goal:null);
     if(!first&&closes)assert.equal(context.lastGoalResult.status,"completed");
-    const choice=first?(isSketch?{action:"finish_sketch",sketchId,status}:{action:"rest"}):{action:"rest"};
+    const choice=first?(isSketch?{action:"sketch",operation:"finish",target:sketchId,status}:{action:"rest"}):{action:"rest"};
     const now=!first&&isSketch?{action:"remember",text:"Pause and reassess.",intentDisposition:"keep"}:
       {choice,goal:first?goal:null,intentDisposition:first?"complete":"keep"};
     const args={now,
