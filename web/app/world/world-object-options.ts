@@ -32,24 +32,24 @@ export function objectOptions(data:Snapshot,object:WorldObject){
   switch(object.kind){
     case "tree":{
       const last=data.food?.trees.find(t=>t.id===object.id);
-      return [title("Pick fruit",place??(!last?.last_seen_stock?"Needs to observe available fruit":
+      return [title("Collect",place??(!last?.last_seen_stock?"Needs to observe available fruit":
         room===0?"Can try · bag full":null)),inspect];
     }
     case "machine":
-      return [title("Buy item",place??(!data.vending?.inspected?"Needs to inspect the machine":null)),inspect];
+      return [title("Buy",place??(!data.vending?.inspected?"Needs to inspect the machine":null)),inspect];
     case "store":{
       const trowel=trowelShelf(data);
-      return [...(trowel?[title("Buy garden trowel",place??(trowel.owned?"Already owned":room===0?"Bag full":(data.garden?.coins??0)<trowel.price?"Not enough coins":null))]:[]),title("Sell item",place??(!saleShelf(data).some(i=>i.count)?"Nothing saleable in the bag":null)),inspect];
+      return [...(trowel?[title("Buy",place??(trowel.owned?"Already owned":room===0?"Bag full":(data.garden?.coins??0)<trowel.price?"Not enough coins":null))]:[]),title("Sell",place??(!saleShelf(data).some(i=>i.count)?"Nothing saleable in the bag":null)),inspect];
     }
     case "well":
-      return [can?title("Refill can",place??(can.water_units>=3?"Can already full":null)):
-        title("Take watering can",place??(room===0?"Can try · bag full":null)),inspect];
+      return [can?title("Fill",place??(can.water_units>=3?"Can already full":null)):
+        title("Collect",place??(room===0?"Can try · bag full":null)),inspect];
     case "plot":{
       const plot=data.garden?.plots.find(p=>p.id===object.id);
       if(plot?.ready)return [title("Harvest",place??(room===0?"Can try · bag full":null)),inspect];
-      if(plot?.stage==="dry")return [title("Water plot",place??(!can?"Can try · needs a watering can":
+      if(plot?.stage==="dry")return [title("Water",place??(!can?"Can try · needs a watering can":
         can.water_units===0?"Can try · can empty":null)),inspect];
-      if(plot?.stage==="empty")return [title("Plant seed",place??(!data.garden?.inventory.some(i=>isAllotmentSeed(i.kind))?
+      if(plot?.stage==="empty")return [title("Plant",place??(!data.garden?.inventory.some(i=>isAllotmentSeed(i.kind))?
         "Can try · no seeds in the bag":null)),inspect];
       return [inspect];
     }

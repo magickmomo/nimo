@@ -248,3 +248,58 @@ test("world-editing A/B requires exactly 12 patches and retains the matched snap
   assert.equal(report.candidate.worldEditing.repeatEdits,0);
   assert.ok(report.control.plans.length>=2&&report.candidate.plans.length>=2);
 });
+
+
+test("generic action comparison uses one matched capture, both planners and an equal even cap",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  await assert.rejects(compare({sql,capturedAt,paidCapPence:3},"generic-actions"),/even positive total pence cap/);
+  const seen=[];
+  const report=await compare({sql,capturedAt,testConfig:current,decisions:34,
+    respond:(payload,n)=>{
+      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+      const generic=payload.input[0].content[0].text.includes("Use the action vocabulary");
+      if(n===1){
+        seen.push(generic);
+        return {now:{choice:generic?{action:"travel",kind:"tile",x:5,y:5}:{action:"travel_to",x:5,y:5},goal:null,intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+      }
+      return {now:{action:"remember",text:"A scripted observation.",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+    }},"generic-actions");
+  assert.deepEqual(seen,[false,true]);
+  assert.equal(report.matched,true);
+  assert.equal(report.comparable,false);
+  for(const arm of [report.control,report.candidate]){
+    assert.equal(arm.stop,"complete");
+    assert.equal(arm.decisions,34);
+    assert.ok(arm.plans.length>=2);
+    assert.equal(arm.cacheUsage,null,"stubbed usage cannot imply provider cache hits");
+    assert.ok(arm.steps.some(s=>s.action==="travel_to"&&s.accepted));
+    assert.ok(arm.requests.every(r=>r.prefixHash));
+  }
+  assert.equal(report.control.actionContract,"legacy");
+  assert.equal(report.candidate.actionContract,"generic");
+  assert.equal(report.control.snapshot,report.candidate.snapshot);
+  assert.ok(report.candidate.prefixVersions<=report.control.prefixVersions);
+});
+
+test("actor-only generic replay retains captured live pursuit and makes no fresh planner requests",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const active={status:"active",startedAt:Date.parse(capturedAt),expiresAt:Date.parse(capturedAt)+3600000,baselineId:999,receipts:[],
+    selected:{type:"interest",goal:"Observe garden",why:"Learn from the world",successCriteria:["Make an observation"],firstStep:"Inspect an object",completionProof:null}};
+  const snapshot=sql+"\nUPDATE world SET state=json_set(state,'$.hourlyPlanning',json('"+JSON.stringify(active)+"'));";
+  const report=await compare({sql:snapshot,capturedAt,testConfig:current,decisions:3,
+    planRespond:()=>{assert.fail("actor-only replay must never request a new hourly plan");},
+    respond:payload=>{
+      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+      assert.equal(ctx.hourlyPursuit?.goal,"Observe garden");
+      return {now:{action:"remember",text:"Scripted observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+    }},"generic-actor");
+  assert.equal(report.matched,true);
+  for(const arm of [report.control,report.candidate]){
+    assert.equal(arm.stop,"complete");
+    assert.equal(arm.decisions,3);
+    assert.equal(arm.plans.length,0);
+    assert.equal(arm.plannerCalls.length,0);
+    assert.equal(arm.plannerMode,"captured_plan_no_new_planner");
+    assert.equal(arm.capturedActivePursuit,true);
+  }
+});
