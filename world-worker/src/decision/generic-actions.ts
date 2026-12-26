@@ -54,6 +54,13 @@ function routeLabel(key:string){return key.replace(/^[a-z_]+/,actionLabel);}
 
 type Field={type?:string|string[];enum?:unknown[];[key:string]:unknown};
 type Variant={properties?:Record<string,Field>};
+// These references are scoped to this decision only. Never store a reference
+// in a receipt, memory, or queue: translate it to the actual object ID first.
+const travelTargets=(menu:ActionMenu)=>menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[];
+const travelReference=(ids:readonly string[]|undefined,stable:boolean):Field=>
+  ({type:"integer",...(stable?{}:{enum:(ids??[]).map((_,i)=>i+1)})});
+const objectAtReference=(target:unknown,ids:readonly string[])=>
+  typeof target==="number"&&Number.isSafeInteger(target)&&target>=1?ids[target-1]:undefined;
 const literal=(value:string)=>({type:"string",enum:[value]});
 const object=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 function variants(menu:ActionMenu,catalogue:boolean){
@@ -74,6 +81,7 @@ function genericFields(name:string,fields:Record<string,Field>,stable:boolean){
     // Dynamic IDs are intentionally in live availability, not the cached schema.
     const fixed=["status","changeType","operation"].includes(key);
     let value=stable&&field.enum&&!fixed?{type:field.type}:field;
+    if(name==="travel_to_object"&&key==="objectId")value=travelReference(field.enum as string[]|undefined,stable);
     if(stable&&key==="direction")value={type:"string",enum:["north","south","east","west"]};
     if(stable&&name==="edit_wildflower_patch"&&key==="destination")value={type:"string",enum:["north","south","east","west","clear"]};
     if(stable&&name==="manage_tool"&&key==="operation")value={type:"string",enum:["save","test","register","unregister"]};
@@ -92,7 +100,7 @@ function compactChoices(choices:Record<string,Field>[],stable=false){
   // Recovery retains the individually constrained variants.
   if(stable){
     for(const keys of [["action","kind","target"],["action","target"],["action","operation","target"]]){
-      const matching=choices.filter(c=>Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&
+      const matching=choices.filter(c=>!(c.action.enum?.[0]==="travel"&&c.kind?.enum?.[0]==="object")&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&
         keys.filter(k=>k!=="target").every(k=>c[k].enum?.length===1));
       if(matching.length<2)continue;
       const first=choices.indexOf(matching[0]);
@@ -139,9 +147,9 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
   const tail=integratedActions.map(name=>{
     const spec=aliases[name];
     return {action:literal(spec.action),...(spec.selector?{[spec.selector.key]:literal(spec.selector.value)}:{}),
-      target:spec.fixedTarget?literal(spec.fixedTarget):{type:"string"}};
+      target:name==="travel_to_object"?travelReference(travelTargets(menu),!recover):spec.fixedTarget?literal(spec.fixedTarget):{type:"string"}};
   });
-  Object.assign(tool.parameters.properties.next as object,{items:{anyOf:compactChoices(tail,true)}});
+  Object.assign(tool.parameters.properties.next as object,{items:{anyOf:compactChoices(tail.filter(fields=>Object.values(fields).every(field=>field.enum?.length!==0)),true)}});
   return tool;
 }
 
@@ -154,7 +162,11 @@ export function genericLocalOffers(menu:ActionMenu){
     if(Object.values(generic).some(field=>field.enum?.length===0))return [];
     const result:Record<string,unknown>={action:generic.action.enum![0]};
     for(const [key,value] of Object.entries(generic)){
-      if(key==="action"||!value.enum||name==="travel_to_object"&&key==="target")continue;
+      if(name==="travel_to_object"&&key==="target"){
+        result.target=travelTargets(menu).map((id,i)=>`${i+1}=${id}`).join(" ");
+        continue;
+      }
+      if(key==="action"||!value.enum)continue;
       result[key]=value.enum.length===1?value.enum[0]:value.enum;
     }
     return [Object.keys(result).length===1?result.action:result];
@@ -162,7 +174,6 @@ export function genericLocalOffers(menu:ActionMenu){
 }
 export function genericAvailability(menu:ActionMenu,travel?:{travelIncluded:Record<string,string>;missing:string[]}){
   return {availableHere:genericLocalOffers(menu),
-    ...(menu.travelObjectIds?.length?{travelObjectIds:menu.travelObjectIds}:{}),
     ...(menu.saleQuote?{sale:menu.saleQuote}:{}),
     ...(travel?{travelIncluded:Object.fromEntries(Object.entries(travel.travelIncluded).map(([k,v])=>[routeLabel(k),v])),
       missing:travel.missing.map(routeLabel)}:{})};
@@ -176,7 +187,7 @@ function resolveAction(action:unknown,args:Record<string,unknown>){
   const match=candidates.find(([,s])=>!s.selector||args[s.selector.key]===s.selector.value);
   return match?{name:match[0],spec:match[1]}:undefined;
 }
-function decodePhysical(choice:Record<string,unknown>){
+function decodePhysical(choice:Record<string,unknown>,destinations:readonly string[]){
   const {action,...args}=choice;
   const resolved=resolveAction(action,args);
   if(!resolved)throw new DecisionFailure("plan_step_invalid","Choose an offered action and kind",firstStepDiagnostic("choice_invalid",undefined));
@@ -189,14 +200,19 @@ function decodePhysical(choice:Record<string,unknown>){
   if(spec?.field){
     // Do not allow the model to bypass the generic contract with both keys.
     if(!Object.hasOwn(args,"target")||Object.hasOwn(args,spec.field))throw new DecisionFailure("plan_step_invalid","Use the generic target",firstStepDiagnostic("choice_invalid",name));
-    args[spec.field]=args.target;
+    if(name==="travel_to_object"){
+      const id=objectAtReference(args.target,destinations);
+      if(id===undefined)throw new DecisionFailure("plan_first_step_unavailable","Choose a numbered destination from the current travel offer",firstStepDiagnostic("enum_mismatch",name,{name:"objectId",count:destinations.length}));
+      args[spec.field]=id;
+    }else args[spec.field]=args.target;
     delete args.target;
   }
   return {action:name,...args};
 }
 /** Decode only the wrapper. The existing strict native choice validator checks
  * all current permissions, enum values and arguments after this translation. */
-export function unpackGenericChoice(raw:string|undefined){
+export function unpackGenericChoice(raw:string|undefined,menu?:ActionMenu){
+  const destinations=menu?travelTargets(menu):[];
   return decisionStage("tool_arguments_invalid",()=>{
     const parsed=JSON.parse(raw??"{}");
     if(!parsed?.now?.choice){
@@ -209,15 +225,17 @@ export function unpackGenericChoice(raw:string|undefined){
     const next=Array.isArray(parsed.next)?parsed.next.map((step:Record<string,unknown>|null)=>{
       if(!step||typeof step!=="object"||Array.isArray(step))return null;
       const resolved=resolveAction(step.action,step);
-      if(!resolved||!integratedActions.some(action=>action===resolved.name)||typeof step.target!=="string")return null;
+      if(!resolved||!integratedActions.some(action=>action===resolved.name))return null;
       const {name,spec}=resolved;
+      const target=name==="travel_to_object"?objectAtReference(step.target,destinations):step.target;
+      if(typeof target!=="string")return null;
       if(spec?.fixedTarget&&step.target!==spec.fixedTarget)return null;
       const expected=["action","target",...(spec?.selector?[spec.selector.key]:[])];
       if(Object.keys(step).some(key=>!expected.includes(key)))return null;
-      return {action:name,target:spec?.fixedTarget?"well_001":step.target,seed:null};
+      return {action:name,target:spec?.fixedTarget?"well_001":target,seed:null};
     }):parsed.next;
-    return JSON.stringify({...parsed,now:{...decodePhysical(choice),goal,intentDisposition},next});
+    return JSON.stringify({...parsed,now:{...decodePhysical(choice,destinations),goal,intentDisposition},next});
   });
 }
 
-export const GENERIC_ACTION_GUIDANCE="Use the action vocabulary in decide_turn. Select exact action, kind or operation and offered target from availability.availableHere (values or lists; object travel uses travelObjectIds). Collect targets: tree, flower patch or watering_can; plant targets: plot or direction. Buy/eat/discard/sell quote use item IDs. edit_world moves or clears a patch with a trowel. propose_world_change is a proposal. Historical receipt and goal-outcome names are not actions. A travelIncluded choice (action:kind(target) or action(target)) requires next=[]. Next uses the same vocabulary and target. Stop on failure, meals, purchases, sales and other single-step actions.";
+export const GENERIC_ACTION_GUIDANCE="Use decide_turn vocabulary: exact availableHere action, kind/operation and target. For object travel, use the integer before = from this turn's target list, not an ID or old number. Receipt names are not actions. travelIncluded choices require next=[]. Next uses the same vocabulary; stop on failure, meals, purchases, sales or single-step actions.";

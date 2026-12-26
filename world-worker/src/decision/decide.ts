@@ -464,9 +464,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       (leanPrompt&&restEnabled(env)&&energyEnabled(env)?"\nEnergy ranges from 0 to 100. Actions can consume energy; resting restores it.":"")+
       "\n"+(allowDocuments?"Documents use lowercase .txt paths, max 2,000 characters and 100 files. ":"")+"Canvas 240×180. Artwork inspection costs 10 coins, once per finished drawing. Up to three unfinished projects.",
       prompt_cache_breakpoint:{mode:"explicit",ttl:"30m"}}]},
-    {role:"developer",content:(genericMode?"Choose only a currently offered action and target. The cached schemas describe capabilities, not permission. For travel kind object use availability.travelObjectIds. ":"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. ") +
+    {role:"developer",content:(genericMode?"":"Choose one currently offered action. The cached tool catalogue describes capabilities, not permission. Use availability.availableHere with availability.localTargets, or a listed travelIncluded action. For travel_to_object, use only the listed availability.travelObjectIds. A travelIncluded choice requires next=[] and queues the action after travel if still eligible. ") +
       (env.EXPERIMENT_ACCESS==="true"?"Oracle: research is free, three questions per run.":"Oracle: three free questions daily, then 10 garden coins; failures refund coins.") +
-      " Ask within two cardinal steps. " + (compactSpatial?"Named destinations (including flower patches) in availability.travelObjectIds can be reached without coordinates. For other destinations use observed coordinates or localTerrain; its origin is the top-left tile. ":"") + (leanPrompt?"Mental actions such as think, search_memory, write_journal and update_intention may also be used when permitted by the schema and turn rules. Goals can end when the evidence shows their purpose has been met. ":"") + messages[0].content.slice(compactSystem.length) +
+      " Ask within two cardinal steps. " + (compactSpatial?(genericMode?"Use observed coordinates or localTerrain (origin is the top-left tile) for tile travel. ":"Named destinations (including flower patches) in availability.travelObjectIds can be reached without coordinates. For other destinations use observed coordinates or localTerrain; its origin is the top-left tile. "):"") + (leanPrompt?"Mental actions such as think, search_memory, write_journal and update_intention may also be used when permitted by the schema and turn rules. Goals can end when the evidence shows their purpose has been met. ":"") + messages[0].content.slice(compactSystem.length) +
       (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
@@ -533,7 +533,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   }
   if(integrated&&calls[0].name!==queueDecisionName)
     throw new DecisionFailure("plan_unavailable","Use the integrated decision queue");
-  const integratedSelection=integrated?unpackQueueDecision(genericMode?unpackGenericChoice(calls[0].arguments):stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices,stableMode):null;
+  const integratedSelection=integrated?unpackQueueDecision(genericMode?unpackGenericChoice(calls[0].arguments,menu):stableMode?unpackStableChoice(calls[0].arguments):calls[0].arguments,nativeChoices,stableMode):null;
   let structuredThought:StructuredThought|undefined;
   let intentionUpdate:IntentionUpdate|undefined;
   let reflectionCommitment:ReflectionCommitment|undefined;

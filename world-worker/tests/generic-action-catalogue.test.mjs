@@ -28,6 +28,7 @@ function fixture(t,overrides={}){
 }
 const offers=request=>JSON.parse(request.input[2].content).availability.availableHere;
 const option=(request,action,kind)=>offers(request).find(a=>a.action===action&&(!kind||a.kind===kind));
+const travelMap=offer=>Object.fromEntries(offer.target.split(" ").map(entry=>entry.split("=")));
 const choices=request=>request.tools[0].parameters.properties.now.anyOf.flatMap(v=>v.properties.choice?.anyOf??[]);
 test("same generic schema and cached prefix at shop, flower patch, and new location; actual purchase and relocation persist",async t=>{
   const {env,sqlite,requests,setResponse}=fixture(t);
@@ -84,31 +85,61 @@ test("stale or unavailable generic choice cannot purchase, edit or travel; recov
   assert.equal((await tick(env,true)).status,"model_error");
   assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[10,4]);
 });
+test("travel's numbered offer resolves to a real reachable destination; invalid refs cannot move Nimo",async t=>{
+  const {env,sqlite,requests,setResponse}=fixture(t);
+  await tick(env,true);
+  const offer=option(requests[0],"travel","object");
+  assert.ok(offer&&Object.values(travelMap(offer)).includes("well_001"));
+  const target=Number(Object.keys(travelMap(offer)).find(ref=>travelMap(offer)[ref]==="well_001"));
+  const variants=choices(requests[0]).filter(v=>v.properties.kind?.enum?.includes("object"));
+  assert.equal(variants.length,1);
+  assert.deepEqual(variants[0].properties.action.enum,["travel"]);
+  assert.equal(variants[0].properties.target.type,"integer");
+  assert.equal(variants[0].properties.target.enum,undefined);
+  setResponse(physical({action:"travel",kind:"object",target:Object.keys(travelMap(offer)).length+1}));
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.deepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[10,4]);
+  setResponse(physical({action:"travel",kind:"object",target}));
+  const result=await tick(env,true);
+  assert.equal(result.status,"ok");
+  const recovery=choices(requests[2]).find(v=>v.properties.kind?.enum?.includes("object"));
+  assert.deepEqual(recovery.properties.target.enum,Object.keys(travelMap(option(requests[2],"travel","object"))).map(Number));
+  assert.notDeepEqual(Object.values(sqlite.prepare("SELECT x,y FROM world_position").get()),[10,4]);
+  assert.match(result.toolOutcome,/well_001|well/i);
+});
 test("action aliases translate to persistent executor IDs including generic queue follow-ups",()=>{
-  const decode=(c,next=[])=>JSON.parse(unpackGenericChoice(JSON.stringify(physical(c,next))));
+  const decode=(c,next=[],ids=["well_001","tree_001"])=>JSON.parse(unpackGenericChoice(JSON.stringify(physical(c,next)),{tools:["travel_to_object"],travelObjectIds:ids}));
   assert.deepEqual(decode({action:"collect",kind:"fruit",target:"tree_001"}).now,{action:"pick_fruit",treeId:"tree_001",goal:null,intentDisposition:"keep"});
   assert.deepEqual(decode({action:"discard",kind:"garden_item",target:"flower_seed"}).now,{action:"discard_wildflower",kind:"flower_seed",goal:null,intentDisposition:"keep"});
   assert.deepEqual(decode({action:"inspect",kind:"artwork",target:7}).now,{action:"inspect_artwork",sketchId:7,goal:null,intentDisposition:"keep"});
   assert.deepEqual(decode({action:"sketch",operation:"paper",target:7,paper:"#abcdef"}).now,{action:"set_sketch_paper",sketchId:7,paper:"#abcdef",goal:null,intentDisposition:"keep"});
   assert.deepEqual(decode({action:"project",operation:"update",target:2,status:"active",nextStep:"Test",progressNote:"Progress"}).now,{action:"update_project",projectId:2,status:"active",nextStep:"Test",progressNote:"Progress",goal:null,intentDisposition:"keep"});
   assert.deepEqual(decode({action:"sell",operation:"quote",target:"tomato"}).now,{action:"sell_item",item:"tomato",goal:null,intentDisposition:"keep"});
-  assert.deepEqual(decode({action:"travel",kind:"object",target:"well_001"},[
+  assert.deepEqual(decode({action:"travel",kind:"object",target:1},[
     {action:"fill",target:"watering_can"},{action:"water",target:"plot_001"}
   ]).next,[{action:"fill_can",target:"well_001",seed:null},{action:"water_plot",target:"plot_001",seed:null}]);
+  assert.deepEqual(decode({action:"travel",kind:"object",target:1},[{action:"travel",kind:"object",target:2}]),{
+    ...physical({}),now:{action:"travel_to_object",objectId:"well_001",goal:null,intentDisposition:"keep"},
+    next:[{action:"travel_to_object",target:"tree_001",seed:null}]
+  });
+  assert.equal(decode({action:"travel",kind:"object",target:1},[],["tree_001"]).now.objectId,"tree_001");
+  for(const invalid of [0,-1,3,1.5,"1","well_001",null])assert.throws(()=>decode({action:"travel",kind:"object",target:invalid}));
+  assert.throws(()=>decode({action:"travel",kind:"object",target:1},[],[]));
+  assert.deepEqual(decode({action:"travel",kind:"object",target:1},[{action:"travel",kind:"object",target:3}]).next,[null]);
   assert.deepEqual(decode({action:"collect",kind:"equipment",target:"watering_can"}).now,{action:"take_can",goal:null,intentDisposition:"keep"});
   assert.throws(()=>decode({action:"collect",kind:"fruit",treeId:"tree_001"}));
   assert.throws(()=>decode({action:"collect",kind:"equipment",target:"trowel"}));
   assert.throws(()=>decode({action:"pick_fruit",treeId:"tree_001"}));
   assert.throws(()=>unpackGenericChoice(JSON.stringify({...remember,now:{action:"buy_item",itemId:"trowel"}})));
   assert.deepEqual(genericActionNames(["buy_item","pick_fruit","pick_flowers","take_can","discard_fruit","discard_wildflower"]),["buy","collect","discard"]);
-  const bad=decode({action:"travel",kind:"object",target:"well_001"},[{action:"fill",target:"trowel"}]);
+  const bad=decode({action:"travel",kind:"object",target:1},[{action:"fill",target:"trowel"}]);
   assert.equal(integratedQueueTail({toolCall:{name:"travel_to_object",objectId:"well_001"},goal:null},bad.next).sequenceTailDropped,"plan_step_invalid");
 });
 test("disabled catalogue retains legacy schema and input",async t=>{
   const {env,requests}=fixture(t,{GENERIC_ACTIONS_ENABLED:"false"});
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(choices(requests[0]).some(v=>v.properties.action.enum.includes("pick_fruit")));
-  assert.doesNotMatch(requests[0].input[0].content[0].text,/Use the action vocabulary/);
+  assert.doesNotMatch(requests[0].input[0].content[0].text,/Use decide_turn vocabulary/);
 });
 
 
@@ -123,6 +154,7 @@ test("terminal and changing sketch, item and project targets do not change the c
   const opts={websites:true,utilities:true,utilityExecution:false};
   assert.deepEqual(JSON.parse(JSON.stringify(genericQueueTool(base,[],opts))),JSON.parse(JSON.stringify(genericQueueTool(local,[],opts))));
   const offers=genericLocalOffers(local);
+  assert.deepEqual(offers.find(o=>o.action==="travel"&&o.kind==="object").target,"1=well_001 2=tree_004");
   assert.ok(offers.some(o=>o.action==="sketch"&&o.operation==="draw"&&o.target===48));
   assert.ok(offers.some(o=>o.action==="project"&&o.operation==="update"&&o.target===22));
   assert.ok(offers.some(o=>o.action==="manage_tool"&&o.operation.includes("test")));
