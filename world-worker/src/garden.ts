@@ -8,7 +8,7 @@ import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 
 export const GARDEN_GROW_MS = allotmentGrowthMs("turnip");
 export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
-export type GardenKind = AllotmentSeed | "watering_can" | AllotmentProduce;
+export type GardenKind = AllotmentSeed | "watering_can" | "trowel" | AllotmentProduce;
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
 export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string;growthStage:"1/3"|"2/3"|"3/3"|null})[];coins:number;capacity:number;inventoryUsed:number};
@@ -167,6 +167,24 @@ export async function sellItem(db:D1Database,pos:Point,item:SaleItem,key:string,
   outcome:{action:"sell_item",target:item,location:"store_001",result:"applied",changes:[
    {metric:"items",delta:-count},{metric:"coins",delta:price*count},{metric:"bagSlotsFree",delta:count}]}};
 }
+/** The general store sells a single reusable hand tool; never dispense it from vending. */
+export async function buyTrowel(db:D1Database,pos:Point,key:string){
+ if(!nearObject(pos,"store_001"))throw Error("Stand next to the general store");
+ const garden=await gardenSnapshot(db);
+ if(garden.inventory.some(i=>i.kind==="trowel"))throw Error("Already carrying a trowel");
+ const cost=purchaseCost("trowel")!;
+ const blocker=purchaseResourceBlocker("trowel",garden.coins,garden);
+ if(blocker)throw new ActionBlocked(blocker.reason==="bag_full"?"Free one slot for the trowel.":"The trowel costs "+cost.coins+" coins.",
+  {action:"buy_item",target:"trowel",location:"store_001",result:"blocked",condition:blocker.reason,missing:blocker.missing});
+ await db.batch([
+  guard(db,key,"buy_trowel","Garden trowel for "+cost.coins+" coins",
+   "EXISTS(SELECT 1 FROM vending_state WHERE id=1 AND coins>=?) AND NOT EXISTS(SELECT 1 FROM garden_inventory WHERE kind='trowel') AND "+inventoryRoomFor(cost.slots),[cost.coins]),
+  db.prepare("UPDATE vending_state SET coins=coins-? WHERE id=1").bind(cost.coins),
+  db.prepare("INSERT INTO garden_inventory(kind) VALUES('trowel')")
+ ]);
+ return {message:"Bought a garden trowel for "+cost.coins+" coins; occupies one bag slot.",outcome:{...purchaseActionOutcome("trowel",cost.coins,cost.slots),location:"store_001"}};
+}
+
 export async function buySeedsResult(db:D1Database,pos:Point,key:string,requestedPacket?:AllotmentSeed){
  const packet=requestedPacket??"seed_packet";
  if(!nearObject(pos,"vending_001"))throw Error("Stand next to vending machine");

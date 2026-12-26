@@ -37,7 +37,7 @@ export async function scheduled(_event: ScheduledEvent, env: Env, ctx: Execution
   })());
   // Store a public, last-known world view every ten minutes independently of visitors.
   if(env.ARCHIVES && new Date().getUTCMinutes()%10===0) {
-    ctx.waitUntil(publicWorldSnapshot(env.DB,undefined,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",undefined,documentsEnabled(env))
+    ctx.waitUntil(publicWorldSnapshot(env.DB,undefined,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",undefined,documentsEnabled(env),env.WORLD_EDITING_ENABLED==="true")
       .then(snapshot=>saveWorldSnapshot(env.ARCHIVES,snapshot,true))
       .catch(error=>console.error("World snapshot cache refresh failed",error)));
   }

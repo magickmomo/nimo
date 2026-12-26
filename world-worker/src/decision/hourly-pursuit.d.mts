@@ -5,5 +5,5 @@ export const successEvents:readonly string[];
 export function planningContext(context:Record<string,unknown>):Record<string,unknown>;
 export function compactBrowserPlanner(context:Record<string,unknown>):Record<string,unknown>;
 export function plannerRequest(context:Record<string,unknown>,allowDocuments?:boolean):Record<string,unknown>;
-export function validatePlan(plan:unknown,allowDocuments?:boolean,allowDryRun?:boolean,websites?:boolean,browser?:boolean):Selected;
+export function validatePlan(plan:unknown,allowDocuments?:boolean,allowDryRun?:boolean,websites?:boolean,browser?:boolean,worldEditing?:boolean):Selected;
 export function matchesCompletionEvent(requirement:Proof["events"][number],event:{kind:string;action:string|null;content:string},raw:Record<string,unknown>):boolean;

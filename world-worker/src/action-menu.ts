@@ -42,6 +42,9 @@ export type ActionMenu = {
   galleryChoices?:readonly {id:number;title:string}[];
   inspectArtworkIds: number[];
   flowerPatchIds: string[];
+  worldEditing?:{patchCount:number;patchLimit:number};
+  editFlowerPatchIds?:string[];
+  editFlowerDirections?:Direction[];
   flowerPickBagBlocked?: true;
   flowerPlantDirections: Direction[];
   heldFlowerKinds: ("wildflower"|"flower_seed")[];
@@ -196,6 +199,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     }));
     if(catalogue||menu.pickTreeIds.length)variants.push(obj({name:{type:"string",enum:["pick_fruit"]},treeId:{type:"string",enum:menu.pickTreeIds}}));
     if(catalogue||menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
+    if(menu.tools.includes("edit_wildflower_patch"))variants.push(obj({name:{type:"string",enum:["edit_wildflower_patch"]},patchId:{type:"string",enum:menu.editFlowerPatchIds},destination:{type:"string",enum:[...(menu.editFlowerDirections??[]),"clear"]}}));
     if(catalogue||menu.tools.includes("plant_wildflower_seed"))variants.push(obj({name:{type:"string",enum:["plant_wildflower_seed"]},direction:{type:"string",enum:menu.flowerPlantDirections}}));
     if(catalogue||menu.heldFlowerKinds.length)variants.push(obj({name:{type:"string",enum:["discard_wildflower"]},kind:{type:"string",enum:menu.heldFlowerKinds}}));
     if(catalogue||menu.tools.includes("eat_item")&&menu.edibleItems?.length)

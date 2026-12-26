@@ -37,7 +37,7 @@ import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches } from "../wildflowers";
+import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches, editablePatchIds, openGardenDirections, FLOWER_PATCH_LIMIT } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -176,12 +176,16 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   await refreshWildflowers(env.DB,now.getTime());
   const wildflowers=await wildflowerSnapshot(env.DB);
   const perception = modelPerception(position,WORLD_SIZE);
+  const worldEditing=env.WORLD_EDITING_ENABLED==="true";
   const flowerPerception = {...perception,
     wildflowers:visibleFlowerPatches(position,wildflowers.patches,perception.visibleTiles)};
   await refreshFood(env.DB,now.getTime());
   const food=await foodView(env.DB);
   const vending=await vendingSnapshot(env.DB);
   const garden=await gardenSnapshot(env.DB,now.getTime());
+  const markerEnabled=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage;
+  const marker=(markerEnabled||worldEditing&&!pendingMessage)?await readMarker(env.DB):null;
+  const flowerObstacles=[...garden.plots,...(marker?[marker]:[])];
   const edibleItems=[...new Set([...food.inventory.map(i=>i.fruit),...[...garden.inventory,...wildflowers.inventory].map(i=>i.kind).filter(isConsumable)])];
   const urgentNeed:UrgentNeed|undefined=isCriticalFullness(fullnessFromHunger(emotions.hunger))?{
     metric:"fullness",improve:"increase",carried:[...food.inventory.map(item=>"fruit:"+item.fruit),...edibleItems.map(item=>"food:"+item)],
@@ -202,7 +206,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   if(curiosityEnabled)emotions={...emotions,curiosity:Math.max(0,Math.min(1,(emotions.curiosity??0.35)-asyncNovelty))};
   // Messages do not modify paused needs.
   const state: WorldState = { ...world.state, emotions, rewardCursor: lastRewardId,
-    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))) };
+    ...(curiosityEnabled?{curiosityActionHistory:actionHistory}:{}), tools: AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))&&(worldEditing||tool!=="edit_wildflower_patch")) };
   // Capacity is a live prerequisite, not something that must be learned by failing.
   const flowerPickBagBlocked=garden.capacity-garden.inventoryUsed<FLOWER_PICK_REQUIRED_SLOTS;
   delete state.flowerPickBagBlocked; // Clear the legacy persisted failure latch.
@@ -299,10 +303,23 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
      env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
-        ? plantableDirections(position,wildflowers.patches):[],
+        ? plantableDirections(position,wildflowers.patches,flowerObstacles):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
+  if(worldEditing&&!pendingMessage){
+    baseMenu.worldEditing={patchCount:wildflowers.patches.length,patchLimit:FLOWER_PATCH_LIMIT};
+    if(!garden.inventory.some(i=>i.kind==="trowel")){
+      if(nearObject(position,"store_001")){
+        if(!baseMenu.tools.includes("buy_item"))baseMenu.tools.push("buy_item");
+        baseMenu.vendingItemIds.push("trowel");
+      }
+    }else{
+      baseMenu.editFlowerPatchIds=editablePatchIds(position,wildflowers.patches);
+      baseMenu.editFlowerDirections=openGardenDirections(position,wildflowers.patches,flowerObstacles);
+      if(baseMenu.editFlowerPatchIds.length)baseMenu.tools.push("edit_wildflower_patch");
+    }
+  }
   if(!pendingMessage){
     const dryTargets=dryPlots.map(p=>p.id).join(", ");
     const routeToWell=besideWell?"":baseMenu.travelObjectIds?.includes("well_001")
@@ -327,8 +344,6 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     baseMenu.edibleItems=edibleItems;
     if(!baseMenu.tools.includes("eat_item"))baseMenu.tools.push("eat_item");
   }
-  const markerEnabled=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage;
-  const marker=markerEnabled?await readMarker(env.DB):null;
   const planMenu=markerEnabled
     ?withMarkerMenu(baseMenu,marker,position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
     :baseMenu;
@@ -603,7 +618,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
       : call.name==="confirm_sale" ? menu.saleQuote?.item??call.name
       : "plotId" in call ? call.plotId : "item" in call ? call.item
-      : "itemId" in call ? call.itemId : "sketchId" in call ? String(call.sketchId) : call.name;
+      : "itemId" in call ? call.itemId : "patchId" in call ? call.patchId : "sketchId" in call ? String(call.sketchId) : call.name;
     const outcome=verifiedExperience?.type==="eating"
       ? {...(isFruit(verifiedExperience.subject)?{fruit:verifiedExperience.subject}:{item:verifiedExperience.subject}),beforeFullness:100-verifiedExperience.before,
         afterFullness:100-verifiedExperience.after,censored:verifiedExperience.censored,

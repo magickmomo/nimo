@@ -81,8 +81,8 @@ export function buildCapabilityCatalogue(
     ]],
     ["eat_item","Eat a carried edible item",["Carry the item being eaten"]],
     ["discard_fruit","Discard carried fruit",["Carry the fruit being discarded"]],
-    ["buy_item","Buy something from the vending machine",[
-      known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",
+    ["buy_item",menu.worldEditing?"Buy supplies from the vending machine or a trowel from the store":"Buy something from the vending machine",[
+      menu.worldEditing?"Trowel: store_001, "+itemDefinition("trowel").buyPrice+" coins, one bag slot; vending supplies as before":known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",
       vending.inspected ? "Machine has been inspected" : "Inspect the machine to learn its stock and prices",
       "Have enough coins; bag items also need free space",
     ]],

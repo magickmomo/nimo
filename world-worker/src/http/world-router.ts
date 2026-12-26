@@ -190,7 +190,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         const [world,position,journey,enabled] = await Promise.all([
           getWorld(env.DB),getPosition(env.DB),journeySnapshot(env.DB),autonomousEnabled(env.DB),
         ]);
-        world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))) };
+        world.state = { ...world.state, tools: AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))&&(env.WORLD_EDITING_ENABLED==="true"||tool!=="edit_wildflower_patch")) };
         delete world.state.saleQuote;
         delete world.state.pendingActionResolution;
         const hourlyIntention=owner?hourlyIntentionView(world.state.hourlyPlanning):null;
@@ -269,14 +269,14 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         // Owner-only projection from the same world read, before public sanitisation.
         const ownerWorld=owner?await getWorld(env.DB):undefined;
         const hourlyIntention=owner?hourlyIntentionView(ownerWorld?.state.hourlyPlanning):null;
-        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",ownerWorld,documentsEnabled(env));
+        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",ownerWorld,documentsEnabled(env),env.WORLD_EDITING_ENABLED==="true");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,snapshot));
         const publicSnapshot={...snapshot,...restAndEnergy(env,snapshot.world.state,new Date())};
         if(!owner)return json({...publicSnapshot,offline:false});
         const [workspace,traces,rate]=await Promise.all([documents(env.DB),recentTrace(env.DB),hungerRate(env.DB)]);
-        return json({...publicSnapshot,documents:workspace,actionTrace:traces,hourlyIntention,availableTools:AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))),hungerRate:rate,offline:false});
+        return json({...publicSnapshot,documents:workspace,actionTrace:traces,hourlyIntention,availableTools:AVAILABLE_TOOLS.filter(tool=>(env.REST_ACTION_ENABLED!=="false"||tool!=="rest")&&(documentsEnabled(env)||!documentAction(tool))&&(env.WORLD_EDITING_ENABLED==="true"||tool!=="edit_wildflower_patch")),hungerRate:rate,offline:false});
       } catch(error) {
         console.error("World unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);

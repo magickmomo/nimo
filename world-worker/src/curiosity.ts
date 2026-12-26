@@ -13,6 +13,7 @@ const ACTIONS:Record<string,Activity> = {
   remember_object:{name:"recording_observations",category:"exploration",phase:"instant"},
   pick_fruit:{name:"foraging",category:"survival",phase:"instant"},
   pick_flowers:{name:"flower_gathering",category:"nature",phase:"instant"},
+  edit_wildflower_patch:{name:"gardening",category:"gardening",phase:"instant"},
   plant_wildflower_seed:{name:"gardening",category:"gardening",phase:"instant"},
   discard_wildflower:{name:"inventory_management",category:"survival",phase:"instant"},
   eat_item:{name:"eating",category:"survival",phase:"instant"},

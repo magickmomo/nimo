@@ -16,9 +16,9 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>,allowDocuments=true) {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>,allowDocuments=true,worldEditing=false) {
   const world=suppliedWorld??await getWorld(db);
-  world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool)))};
+  world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))&&(worldEditing||tool!=="edit_wildflower_patch"))};
   delete world.state.lastSocialInvitationDay;
   delete world.state.lastDecisionRejection;
   delete world.state.hourlyPlanning;

@@ -54,6 +54,7 @@ export type Env = BudgetEnv & {
   GOAL_REVIEW_PILOT_UNTIL?: string;
   FAST_ACTION_QUEUE?: string;
   DISCOVERY_MARKER_ENABLED?: string;
+  WORLD_EDITING_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;
 };
 

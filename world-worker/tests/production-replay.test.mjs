@@ -211,3 +211,40 @@ test("fulfilled hourly pursuit disappears from the real actor before the hour en
  assert.equal(report.stop,"complete");assert.equal(report.rejected,1);assert.equal(report.requests[1].status,"model_error");assert.equal(report.requests[2].status,"ok");assert.equal(plans,1);assert.equal(report.pursuitClosures.length,1);
  assert.equal(report.pursuitClosures[0].status,"completed");
 });
+
+test("world-editing A/B requires exactly 12 patches and retains the matched snapshot and hourly planner",async()=>{
+  const rejected=await compare({sql,capturedAt,decisions:2},"world-editing");
+  assert.deepEqual(rejected,{gate:"world-editing",matched:false,patchCount:5,reason:"expected 12 patches"});
+  const twelve=sql+"\nUPDATE world_position SET x=10,y=4;\n"+Array.from({length:7},(_,i)=>
+    "INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_fixture_"+i+"',"+i+",0,3,0);").join("\n");
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const planRespond=()=>({candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],
+    selected:{type:"interest",goal:"Explore the garden",why:"Observe",successCriteria:["An observation"],firstStep:"Travel",completionProof:null}});
+  const report=await compare({sql:twelve,capturedAt,testConfig:current,decisions:34,planRespond,respond:(payload,n)=>{
+    const context=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+    const physical=choice=>({now:{choice,goal:null,intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null});
+    if(context.worldEditing){
+      if(n===1)return physical({action:"buy_item",itemId:"trowel"});
+      if(n===2)return physical({action:"travel_to",x:14,y:12});
+      if(n===3)return physical({action:"edit_wildflower_patch",patchId:"wildflowers_001",destination:"north"});
+      if(n===4){
+        assert.ok(context.perception.wildflowers.some(p=>p[0]==="wildflowers_001"&&p[1]===14&&p[2]===11));
+        return physical({action:"travel_to",x:14,y:8});
+      }
+      if(n===5)return physical({action:"travel_to",x:14,y:11});
+    }
+    return {now:{action:"remember",text:"Scripted replay only",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+  }},"world-editing");
+  assert.equal(report.matched,true);
+  assert.equal(report.comparable,false,"Scripted replay cannot prove autonomous choice");
+  assert.equal(report.control.snapshot,report.candidate.snapshot);
+  assert.equal(report.control.decisions,34);
+  assert.equal(report.candidate.decisions,34);
+  assert.equal(report.control.worldEditing.moves,0);
+  assert.equal(report.candidate.worldEditing.moves,1);
+  assert.equal(report.candidate.worldEditing.revisitedEdits,1);
+  assert.equal(report.candidate.worldEditing.persistedEdits,1);
+  assert.equal(report.candidate.worldEditing.finalPatchCount,12);
+  assert.equal(report.candidate.worldEditing.repeatEdits,0);
+  assert.ok(report.control.plans.length>=2&&report.candidate.plans.length>=2);
+});

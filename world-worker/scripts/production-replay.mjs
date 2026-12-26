@@ -66,7 +66,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -75,14 +75,56 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
+  const editingReplay=arm==="world-editing"||arm==="world-editing-control";
+  if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
+  if(editingReplay){
+    // Upgrade only the private replay copies, from the same capture.
+    const inventorySql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='garden_inventory'").get().sql;
+    if(!inventorySql.includes("'trowel'"))db.exec(readFileSync(new URL("../migrations/103_garden_trowel.sql",import.meta.url),"utf8"));
+  }
+  const initialPatchCount=editingReplay?db.prepare("SELECT count(*) n FROM wildflower_patches").get().n:null;
+  const editReceipts=[],visits=new Map(),latestEdits=new Map();
+  function observeEdits(before,step){
+    if(!editingReplay)return;
+    const pos=db.prepare("SELECT x+1 x,y+1 y FROM world_position WHERE id=1").get();
+    const near=point=>Math.abs(pos.x-point.x)+Math.abs(pos.y-point.y)<=1;
+    for(const [id,visit] of visits){
+      if(!near(visit.point))visit.left=true;
+      else if(visit.left)visit.revisited=true;
+    }
+    if(!step?.accepted||step.action!=="edit_wildflower_patch")return;
+    const row=db.prepare("SELECT action,detail FROM garden_transactions WHERE source_key=?").get("decision:"+(before.tickCount+1));
+    if(!row||!["move_wildflower_patch","clear_wildflower_patch"].includes(row.action))return;
+    const receipt=JSON.parse(row.detail);
+    const previous=latestEdits.get(receipt.patchId);
+    const reversal=!!(receipt.to&&previous?.to&&receipt.to.x===previous.from.x&&receipt.to.y===previous.from.y);
+    editReceipts.push({operation:row.action,repeat:!!previous,reversal});
+    latestEdits.set(receipt.patchId,receipt);
+    visits.set(receipt.patchId,{point:receipt.to??receipt.from,left:false,revisited:false});
+  }
+  function editSummary(){
+    if(!editingReplay)return {};
+    const final=db.prepare("SELECT id,x+1 x,y+1 y FROM wildflower_patches").all();
+    const persisted=[...latestEdits.values()].filter(r=>{
+      const current=final.find(p=>p.id===r.patchId);
+      return r.to?current?.x===r.to.x&&current?.y===r.to.y:!current;
+    }).length;
+    return {worldEditing:{enabled:arm==="world-editing",initialPatchCount,finalPatchCount:final.length,
+      trowelOwned:!!db.prepare("SELECT 1 FROM garden_inventory WHERE kind='trowel'").get(),
+      moves:editReceipts.filter(r=>r.operation==="move_wildflower_patch").length,
+      clears:editReceipts.filter(r=>r.operation==="clear_wildflower_patch").length,
+      repeatEdits:editReceipts.filter(r=>r.repeat).length,reversals:editReceipts.filter(r=>r.reversal).length,
+      revisitedEdits:[...visits.values()].filter(v=>v.revisited).length,distinctEditedPatches:latestEdits.size,
+      persistedEdits:persisted}};
+  }
   const RealDate=Date, send=globalThis.fetch;
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
-  const hourly=arm==="hourly-pursuit"?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
+  const hourly=arm==="hourly-pursuit"||editingReplay?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
@@ -191,6 +233,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
           change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
+      observeEdits(before,step);
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
       ms=Math.max(ms+(hourlyCadence&&request?120000:result.status==="action_in_progress"?2000:1000),
@@ -203,7 +246,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,...editSummary(),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
@@ -214,6 +257,21 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 // Pick one observable symptom before running the control. A failed match
 // stops the comparison before spending anything on a candidate.
 export async function compare(options,gate){
+  if(gate==="world-editing"){
+    const copy=importSnapshot(options.sql);
+    let patchCount;
+    try{patchCount=copy.prepare("SELECT count(*) n FROM wildflower_patches").get().n;}finally{copy.close();}
+    if(patchCount!==12)return {gate,matched:false,patchCount,reason:"expected 12 patches"};
+    const cap=options.paidCapPence;
+    // Exactly equal independent budgets; never borrow between arms.
+    if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<2||cap%2!==0))throw Error("World-editing comparison needs an even positive total pence cap");
+    const each=cap===undefined?undefined:cap/2;
+    const control=await replay({...options,arm:"world-editing-control",paidCapPence:each,hourlyCadence:true});
+    const candidate=await replay({...options,arm:"world-editing",paidCapPence:each,hourlyCadence:true});
+    const completed=control.stop==="complete"&&candidate.stop==="complete"&&control.decisions===candidate.decisions&&
+      control.plans.length>=2&&candidate.plans.length>=2&&control.snapshot===candidate.snapshot;
+    return {gate,matched:true,patchCount,capPence:cap??null,control,candidate,comparable:completed&&control.mode==="model"};
+  }
   const tests={
     "repeated-meals":r=>r.highFullnessMeals>=2,
     "compact-spatial":r=>r.decisions>0,

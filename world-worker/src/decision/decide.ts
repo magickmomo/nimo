@@ -1,3 +1,4 @@
+import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
 import {decideActionResolution} from "./action-resolution-decision";
 import {decideWebsiteInteraction} from "./website-interaction-decision";
@@ -192,6 +193,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="remember_object"?{name,objectIds:menu.noteObjectIds}:
     name==="pick_fruit"?{name,treeIds:menu.pickTreeIds}:
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
+    name==="edit_wildflower_patch"?{name,patchIds:menu.editFlowerPatchIds,destinations:[...(menu.editFlowerDirections??[]),"clear"]}:
     name==="plant_wildflower_seed"?{name,directions:menu.flowerPlantDirections}:
     name==="discard_wildflower"?{name,kinds:menu.heldFlowerKinds}:
     name==="eat_item"?{name,items:menu.edibleItems}:
@@ -305,6 +307,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const leanPrompt=fixedWorldPrompt===selectedLeanPrompt;
   const leanContext=Boolean(fixedWorldPrompt&&env.LEAN_DECISION_CONTEXT==="true");
   const compactSpatial=Boolean(fixedWorldPrompt&&env.COMPACT_SPATIAL_CONTEXT==="true");
+  const compactGardenEdit=compactSpatial&&Boolean(menu.worldEditing);
+  const fullerGardenEdit=compactGardenEdit&&(projects.filter(p=>p.status==="active"||p.status==="paused").length>1||recalledMemories.length>=3);
   const namedDestinations=new Set(menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[]);
   const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
@@ -338,7 +342,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       ...(pilot?pilot.availability:{availableHere:menu.tools,travelIncluded:{},missing:[],
         ...(menu.saleQuote?{sale:menu.saleQuote}:{})}),
       travelObjectIds:menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[],
-      localTargets:offeredActions.filter(action=>Object.keys(action).length>1),
+      localTargets:offeredActions.filter(action=>Object.keys(action).length>1&&(!fullerGardenEdit||action.name!=="edit_wildflower_patch")),
     }:pilot&&pilot.availability}:{}),
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
@@ -364,7 +368,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,leanContext?4:1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
-    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,fullerGardenEdit?160:450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
@@ -372,11 +376,14 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       otherVisibleObjectIds:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>o.id),
     }:{visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects}),
-      ...(perception.wildflowers?.length?{wildflowers:compactSpatial?perception.wildflowers.map(({id,blooms,inReach})=>({id,blooms,inReach})):perception.wildflowers}:{}),
+      ...(perception.wildflowers?.length?compactGardenEdit?{
+        flowerFields:"id,x,y,blooms,inReach",
+        wildflowers:perception.wildflowers.map(({id,x,y,blooms,inReach})=>[id,x,y,blooms,inReach]),
+      }:{wildflowers:compactSpatial?perception.wildflowers.map(({id,blooms,inReach})=>({id,blooms,inReach})):perception.wildflowers}:{}),
       directions:perception.directions.map(d=>compactSpatial?{direction:d.direction,canMove:d.canMove,blockedBy:d.blockedBy,objectId:d.objectId,canInspect:menu.inspectDirections.includes(d.direction)}:{...d,canInspect:menu.inspectDirections.includes(d.direction)})},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective,...(!goalReviewEnabled||status==="active"?{next_step}:{})})):projects,
+    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,100)??null:next_step}:{})})):projects,
     creatorRequests:(leanContext?creatorRequests.filter(r=>r.status!=="implemented"):creatorRequests).slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,leanContext?1:2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
@@ -390,9 +397,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     }:null,...(showRecentArt?{recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     ...(allowDocuments?{workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision}))}:{}),
-    food:{inventory:food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
-    garden:{inventory:garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
-    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",i.description]):vending.items}:{inspected:false})}} : {}),
+    food:{inventory:fullerGardenEdit?food.inventory.map(({fruit})=>({fruit})):food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
+    ...(menu.worldEditing?{worldEditing:{...menu.worldEditing,trowel:"store_001: "+itemDefinition("trowel").buyPrice+" coins, 1 slot, reusable. Edit a patch in reach to an empty direction adjacent to you, or clear.",...(!vending.inspected?{coins:vending.coins}:{})}}:{}),
+    garden:{inventory:fullerGardenEdit?garden.inventory.map(({kind,water_units})=>({kind,...(kind==="watering_can"?{water_units}:{})})):garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
+    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",...(!fullerGardenEdit||menu.vendingItemIds.some(id=>id!=="trowel")?[i.description]:[])]):vending.items}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:stableMode?undefined:compact?menu.tools:offeredActions,
     capabilityCatalogue:stableMode?undefined:capabilityCatalogue.filter(c=>
