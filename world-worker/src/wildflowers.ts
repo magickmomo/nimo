@@ -1,4 +1,5 @@
-import {isWalkable,destination,type Direction,type Point,WORLD_SIZE} from "../../shared/world-model/world-map";
+import {isWalkable,destination,type Direction,type Point} from "../../shared/world-model/world-map";
+import {readGardenMap} from "./world/land";
 import {INVENTORY_CAPACITY} from "./garden";
 import {ActionBlocked} from "./turn/action-outcome";
 
@@ -33,15 +34,15 @@ export type PatchEditDestination=Direction|"clear";
 export function editablePatchIds(position:Point,patches:readonly FlowerPatch[]):string[]{
  return patches.filter(p=>flowerInReach(position,p)).map(p=>p.id);
 }
-export function openGardenDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[]):Direction[]{
+export function openGardenDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[],walkable=isWalkable):Direction[]{
  const directions:Direction[]=["north","east","south","west"];
  return directions.filter(d=>{
   const tile=destination(position,d);
-  return isWalkable(tile)&&![...patches,...occupied].some(p=>p.x===tile.x&&p.y===tile.y);
+  return walkable(tile)&&![...patches,...occupied].some(p=>p.x===tile.x&&p.y===tile.y);
  });
 }
-export function plantableDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[]):Direction[]{
- return patches.length>=FLOWER_PATCH_LIMIT?[]:openGardenDirections(position,patches,occupied);
+export function plantableDirections(position:Point,patches:readonly FlowerPatch[],occupied:readonly Point[]=[],walkable=isWalkable,limit=FLOWER_PATCH_LIMIT):Direction[]{
+ return patches.length>=limit?[]:openGardenDirections(position,patches,occupied,walkable);
 }
 const coordinate=(p:Point)=>"("+(p.x+1)+", "+(p.y+1)+")";
 export async function editWildflowerPatch(db:D1Database,pos:Point,patchId:string,choice:PatchEditDestination,key:string){
@@ -50,7 +51,7 @@ export async function editWildflowerPatch(db:D1Database,pos:Point,patchId:string
  if(!patch||!flowerInReach(pos,patch))throw Error("Stand on or directly next to the patch");
  if(!await db.prepare("SELECT 1 FROM garden_inventory WHERE kind='trowel'").first())throw Error("A garden trowel is required");
  const target=choice==="clear"?null:destination(pos,choice);
- if(target&&!openGardenDirections(pos,state.patches).includes(choice as Direction))throw Error("Choose an empty adjacent grass tile");
+ if(target&&!openGardenDirections(pos,state.patches,[],(await readGardenMap(db)).isWalkable).includes(choice as Direction))throw Error("Choose an empty adjacent grass tile");
  // Keep the same row on relocation; clear leaves a permanent transaction
  // receipt containing the original ID, position and growth state.
  const condition="EXISTS(SELECT 1 FROM garden_inventory WHERE kind='trowel') AND EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND x=? AND y=? AND blooms=? AND regrow_at IS ? AND planted_at=?)";
@@ -138,10 +139,12 @@ export async function pickFlowers(db:D1Database,pos:Point,patchId:string,key:str
 }
 export async function plantFlowerSeed(db:D1Database,pos:Point,direction:Direction,key:string){
  const tile=destination(pos,direction);
- if(!isWalkable(tile)||tile.x<0||tile.y<0||tile.x>=WORLD_SIZE||tile.y>=WORLD_SIZE)
+ const map=await readGardenMap(db);
+ const limit=FLOWER_PATCH_LIMIT*(map.inBounds({x:16,y:0})||map.inBounds({x:0,y:16})?2:1);
+ if(!map.isWalkable(tile))
   throw Error("Choose an empty adjacent grass tile for the wildflower seed");
  const state=await wildflowerSnapshot(db);
- if(!plantableDirections(pos,state.patches).includes(direction))
+ if(!plantableDirections(pos,state.patches,[],map.isWalkable,limit).includes(direction))
   throw Error("No planting space there, or wildflower patch limit reached");
  const seed=state.inventory.find(item=>item.kind==="flower_seed");
  if(!seed)throw Error("No wildflower seed carried");
@@ -154,7 +157,7 @@ export async function plantFlowerSeed(db:D1Database,pos:Point,direction:Directio
    "NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND "+
    "NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?) AND "+
    "(SELECT COUNT(*) FROM wildflower_patches)<?",
-   [seed.id,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,FLOWER_PATCH_LIMIT]),
+   [seed.id,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,limit]),
   db.prepare("DELETE FROM wildflower_inventory WHERE id=? AND kind='flower_seed'").bind(seed.id),
   db.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,regrow_at,planted_at) VALUES(?,?,?,0,?,?)")
    .bind(id,tile.x,tile.y,now+FLOWER_REGROW_MS,now),

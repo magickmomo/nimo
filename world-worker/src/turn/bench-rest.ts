@@ -1,4 +1,6 @@
-import {modelPerception,WORLD_SIZE,type Point} from "../../../shared/world-model/world-map";
+import {readLand} from "../world/land";
+import {gardenMapForParcels} from "../../../shared/world-model/land-parcels";
+import {WORLD_SIZE,type Point} from "../../../shared/world-model/world-map";
 import {nearObject} from "../garden";
 import {beginJourney} from "../journeys";
 import {JourneyError,objectTravelDestination} from "../navigation";
@@ -40,7 +42,8 @@ export async function continueBudgetBenchRest(db:D1Database,pause:BudgetPause,no
     return {status:"budget_wait"};
   }
   try{
-    const target=objectTravelDestination(position,NOOK,modelPerception(position,WORLD_SIZE));
+    const land=await readLand(db);
+    const target=objectTravelDestination(position,NOOK,{...gardenMapForParcels(land).modelPerception(position,land.length?32:WORLD_SIZE),land});
     await beginJourney(db,position,target,now);
     return {status:"action_in_progress"};
   }catch(error){

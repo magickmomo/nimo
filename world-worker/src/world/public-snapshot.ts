@@ -1,3 +1,5 @@
+import {gardenMapForParcels} from "../../../shared/world-model/land-parcels";
+import {readLand} from "./land";
 import {documentAction} from "../workspace/document-policy";
 import {readMarker,visibleMarker} from "./discovery-marker";
 import { AVAILABLE_TOOLS } from "./available-tools";
@@ -16,9 +18,11 @@ import { scheduledAsleep } from "../sleep-schedule";
 import { vendingSnapshot } from "../vending";
 import { wildflowerSnapshot } from "../wildflowers";
 
-export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>,allowDocuments=true,worldEditing=false) {
+export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,unknown>,markerEnabled=false,terminalEnabled=false,allowRest=true,suppliedWorld?:Awaited<ReturnType<typeof getWorld>>,allowDocuments=true,worldEditing=false,landExpansion=false) {
   const world=suppliedWorld??await getWorld(db);
+  const land=await readLand(db);
   world.state={...world.state,tools:AVAILABLE_TOOLS.filter(tool=>(allowRest||tool!=="rest")&&(allowDocuments||!documentAction(tool))&&(worldEditing||tool!=="edit_wildflower_patch"))};
+  if(landExpansion&&!land.length)world.state.tools=[...world.state.tools,"acquire_land"];
   delete world.state.lastSocialInvitationDay;
   delete world.state.lastDecisionRejection;
   delete world.state.hourlyPlanning;
@@ -38,9 +42,10 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
     galleryWall:await galleryWallSnapshot(db),
     gardenMilestone:cached ? cached.gardenMilestone??null : await readGardenMilestone(db),
     journey:await journeySnapshot(db),environmentMemory:cached?.environmentMemory??await environmentMemory(db),
-    objects:await objectMemory(db),food:await foodView(db),
+    objects:await objectMemory(db,gardenMapForParcels(land)),food:await foodView(db),
     vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
     wildflowers:await wildflowerSnapshot(db),
+    land,
     autonomousEnabled:await autonomousEnabled(db),
     manualAutonomousEnabled:await manualAutonomousEnabled(db),
     scheduledAsleep:scheduledAsleep(new Date()),

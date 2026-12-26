@@ -66,7 +66,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","land-expansion-control","land-expansion"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -77,9 +77,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
   const editingReplay=arm==="world-editing"||arm==="world-editing-control";
   if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
+  const landReplay=arm==="land-expansion"||arm==="land-expansion-control";
+  if(landReplay)vars.LAND_EXPANSION_ENABLED=arm==="land-expansion"?"true":"false";
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
+  if(landReplay&&!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='garden_land'").get())db.exec(readFileSync(new URL("../migrations/104_garden_land.sql",import.meta.url),"utf8"));
   if(editingReplay){
     // Upgrade only the private replay copies, from the same capture.
     const inventorySql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='garden_inventory'").get().sql;
@@ -246,7 +249,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,...editSummary(),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,...editSummary(),...(landReplay?{landExpansion:{enabled:vars.LAND_EXPANSION_ENABLED==="true",parcels:db.prepare("SELECT direction FROM garden_land ORDER BY direction").all().map(p=>p.direction),coins:db.prepare("SELECT coins FROM vending_state WHERE id=1").get().coins,position:db.prepare("SELECT x,y FROM world_position WHERE id=1").get(),plots:db.prepare("SELECT count(*) n FROM garden_plots").get().n,receipts:db.prepare("SELECT count(*) n FROM garden_transactions WHERE action='acquire_land'").get().n}}:{}),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);

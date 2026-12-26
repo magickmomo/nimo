@@ -6,6 +6,7 @@ export type WorldObject = Point & { id: string; kind: SceneryKind };
 export type ObjectFootprint = { width: number; height: number; offsetX?: number; offsetY?: number };
 export type GardenLayout = {
   size: number;
+  tileExists?: (point:Point)=>boolean;
   startPosition: Point;
   perceptionRadius: number;
   objects: readonly WorldObject[];

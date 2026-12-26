@@ -269,7 +269,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         // Owner-only projection from the same world read, before public sanitisation.
         const ownerWorld=owner?await getWorld(env.DB):undefined;
         const hourlyIntention=owner?hourlyIntentionView(ownerWorld?.state.hourlyPlanning):null;
-        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",ownerWorld,documentsEnabled(env),env.WORLD_EDITING_ENABLED==="true");
+        const snapshot=await publicWorldSnapshot(env.DB,cached,env.DISCOVERY_MARKER_ENABLED==="true",env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,env.REST_ACTION_ENABLED!=="false",ownerWorld,documentsEnabled(env),env.WORLD_EDITING_ENABLED==="true",env.LAND_EXPANSION_ENABLED==="true");
         // Only actual map reads may refresh the cache timestamp. The cron
         // refreshes slow map history every 10 min; position/events stay live.
         if(!cached)ctx.waitUntil(saveWorldSnapshot(env.ARCHIVES,snapshot));

@@ -17,6 +17,7 @@ export type TraceRecord = {
 };
 export type Snapshot = {
   offline?:boolean;
+  land?:import("../../../shared/world-model/land-parcels").LandParcel[];
   hourlyIntention?:HourlyIntentionView|null;
   activeRest?:{until:string;atNook:boolean}|null;
   energy?:number|null;

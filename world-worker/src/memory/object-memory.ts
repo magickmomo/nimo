@@ -1,4 +1,5 @@
-import { WORLD_OBJECTS, objectById, observableProperties, type WorldObject } from "../../../shared/world-model/world-map";
+import {readGardenMap} from "../world/land";
+import { observableProperties, type WorldObject } from "../../../shared/world-model/world-map";
 
 type ObservationRow = { id:number; object_id:string; observed_at:string; properties_json:string; comparison:string; changed_properties:string };
 type NoteRow = { object_id:string; label:string; note:string; updated_at:string };
@@ -33,7 +34,7 @@ export async function inspectAndRemember(db:D1Database, object:WorldObject, obse
 }
 
 export async function saveObjectNote(db:D1Database,id:string,label:string,note:string) {
-  const object = objectById(id);
+  const object = (await readGardenMap(db)).objectById(id);
   if (!object) throw new Error("Unknown object ID");
   const seen = await db.prepare("SELECT 1 AS known FROM world_seen WHERE x=? AND y=?")
     .bind(object.x,object.y).first<{known:number}>();
@@ -46,7 +47,7 @@ export async function saveObjectNote(db:D1Database,id:string,label:string,note:s
   return {objectId:id,label:label.trim(),note:note.trim()};
 }
 
-export async function objectMemory(db:D1Database) {
+export async function objectMemory(db:D1Database,map?:import("../../../shared/world-model/land-parcels").GardenMap) {
   const [observations,notes,counts] = await Promise.all([
     db.prepare(`SELECT id,object_id,observed_at,properties_json,comparison,changed_properties
       FROM object_observations ORDER BY id DESC LIMIT 120`).all<ObservationRow>(),
@@ -66,7 +67,7 @@ export async function objectMemory(db:D1Database) {
       counts:counts.meta?.rows_read ?? null,
     },
   }));
-  return WORLD_OBJECTS.map(object => {
+  return (map??await readGardenMap(db)).objects.map(object => {
     const history=observations.results.filter(o=>o.object_id===object.id);
     const note=notes.results.find(n=>n.object_id===object.id);
     return { id:object.id,kind:object.kind,x:object.x,y:object.y,

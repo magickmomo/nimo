@@ -13,6 +13,7 @@ import {validateTerminalProject,type TerminalProject} from "./terminal";
 import {socialDraftInput} from "./social-drafts";
 import type {SketchStroke} from "./sketchbook";
 import {prepareDrawingStrokes} from "./decision/drawing-strokes";
+import {EXPANDED_SIZE,parcelObjects} from "../../shared/world-model/land-parcels";
 import { WORLD_SIZE,objectById } from "../../shared/world-model/world-map";
 import {isSaleableItem,type SaleableItem} from "../../shared/world-model/item-registry";
 
@@ -31,6 +32,7 @@ export type DecisionTool =
   | { name:"set_sketch_paper";sketchId:number;paper:string }
   | { name:"review_sketch"|"undo_sketch_stroke"|"hang_artwork";sketchId:number }
   | { name:"inspect_artwork";sketchId:number }
+  | { name:"acquire_land";direction:"east"|"south" }
   | { name: "expand_world";changeType:"add"|"modify";title:string;target:string;description:string;reason:string }
   | { name: "ask_oracle";question:string }
   | { name: "write_document"; path: string; content: string }
@@ -69,14 +71,14 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","edit_wildflower_patch","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = ["acquire_land","manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","rest","pick_flowers","edit_wildflower_patch","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const string = (v: unknown, maximum: number): v is string =>
   typeof v === "string" && v.length <= maximum;
 
-export function validateDecision(input: unknown, hasPendingVisitor: boolean): Decision {
+export function validateDecision(input: unknown, hasPendingVisitor: boolean,expanded=false): Decision {
   function fail(reason: string): never { throw new Error(reason); }
   if (!object(input)) fail("expected JSON object");
   const d = input as Record<string, unknown>;
@@ -128,6 +130,9 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if(tool.name==="search_memory"){
       if(!string(tool.query,200)||!tool.query.trim())fail("Invalid search query");
       toolCall={name:"search_memory",query:tool.query.trim()};
+    } else if(tool.name==="acquire_land"){
+      if(tool.direction!=="east"&&tool.direction!=="south")fail("Unknown adjacent parcel");
+      toolCall={name:"acquire_land",direction:tool.direction};
     } else if (tool.name === "expand_world") {
       if(!["add","modify"].includes(String(tool.changeType))||!string(tool.title,100)||!tool.title.trim()||!string(tool.target,120)||!tool.target.trim()||!string(tool.description,700)||!tool.description.trim()||!string(tool.reason,400)||!tool.reason.trim())fail("Invalid world expansion proposal");
       toolCall={name:"expand_world",changeType:tool.changeType as "add"|"modify",title:tool.title.trim(),target:tool.target.trim(),description:tool.description.trim(),reason:tool.reason.trim()};
@@ -145,7 +150,7 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
         fail("inspect direction must be north/south/east/west");
       toolCall = { name: "inspect", direction: tool.direction as "north" | "south" | "east" | "west" };
     } else if (tool.name === "remember_object") {
-      if (!string(tool.objectId, 80) || !objectById(tool.objectId) ||
+      if (!string(tool.objectId, 80) || !(objectById(tool.objectId)||[...parcelObjects("east"),...parcelObjects("south")].some(o=>o.id===tool.objectId)) ||
           !string(tool.label, 80) || !string(tool.note, 500) ||
           (!tool.label.trim() && !tool.note.trim()))
         fail("remember_object requires an object ID, a label (max 80) or note (max 500)");
@@ -224,7 +229,7 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if (tool.name === "take_can" || tool.name === "fill_can") {
       toolCall={name:tool.name};
     } else if (tool.name === "plant_seed" || tool.name === "water_plot" || tool.name === "harvest_crop") {
-      if(!string(tool.plotId,20)||objectById(tool.plotId)?.kind!=="plot")fail("Unknown garden plot");
+      if(!string(tool.plotId,80)||!(objectById(tool.plotId)?.kind==="plot"||[...parcelObjects("east"),...parcelObjects("south")].some(o=>o.id===tool.plotId&&o.kind==="plot")))fail("Unknown garden plot");
       if(tool.name==="plant_seed"&&tool.seed!==undefined){
         if(typeof tool.seed!=="string"||!isAllotmentSeed(tool.seed))fail("Unknown allotment seed");
         toolCall={name:"plant_seed",plotId:tool.plotId,seed:tool.seed};
@@ -242,9 +247,9 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       toolCall={name:"travel_to_object",objectId:tool.objectId};
     } else if (tool.name === "travel_to") {
       if (!Number.isInteger(tool.x) || !Number.isInteger(tool.y) ||
-          (tool.x as number) < 1 || (tool.x as number) > WORLD_SIZE ||
-          (tool.y as number) < 1 || (tool.y as number) > WORLD_SIZE)
-        fail("travel_to requires one-based integer x,y in 1–${WORLD_SIZE}");
+          (tool.x as number) < 1 || (tool.x as number) > (expanded?EXPANDED_SIZE:WORLD_SIZE) ||
+          (tool.y as number) < 1 || (tool.y as number) > (expanded?EXPANDED_SIZE:WORLD_SIZE))
+        fail(`travel_to requires one-based integer x,y in 1–${expanded?EXPANDED_SIZE:WORLD_SIZE}`);
       toolCall = { name: "travel_to", x: tool.x as number, y: tool.y as number };
     } else fail("unknown tool name");
   }

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 
-export function isolatedWorld(){
+export function isolatedWorld(throughMigration=Infinity){
   const sqlite=new DatabaseSync(":memory:");
   const contents=path=>readFileSync(new URL(path,import.meta.url),"utf8");
   sqlite.exec(contents("../schema.sql"));
@@ -14,7 +14,7 @@ export function isolatedWorld(){
   )`);
   for(const file of readdirSync(new URL("../migrations/",import.meta.url)).sort()){
     const version=Number(file.slice(0,3));
-    if(version<14 || version===31)continue; // 030 already defines 031's column on fresh installs.
+    if(version<14 || version===31 || version>throughMigration)continue; // 030 already defines 031's column on fresh installs.
     sqlite.exec(contents("../migrations/"+file));
   }
   sqlite.exec(`UPDATE world SET state=json_set(state,'$.emotions.hunger',0.4,

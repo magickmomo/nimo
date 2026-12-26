@@ -10,8 +10,8 @@ test("preparation reads don't create expensive D1 action traces",()=>{
   assert.doesNotMatch(worker,/traced\(env\.DB,"recall"/);
   assert.doesNotMatch(worker,/traced\(env\.DB,"perceive"/);
   assert.match(worker,/const recalled=await recallMemories\(env\.DB,Boolean\(urgentNeed\)\)/);
-  assert.match(worker,/await recordSight\(env\.DB,position\)/);
-  assert.match(worker,/const perception = modelPerception\(position,WORLD_SIZE\)/);
+  assert.match(worker,/await recordSight\(env\.DB,position,map\)/);
+  assert.match(worker,/const perception = \{\.\.\.map\.modelPerception\(position,land\.length\?32:WORLD_SIZE\)/);
 });
 
 test("passive monologue is persisted in journal but not action_trace",()=>{

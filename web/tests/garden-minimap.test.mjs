@@ -97,3 +97,19 @@ test("rendered object card puts the world title above Nimo’s label in every vi
   assert.match(render("reliable amber tree","fruit","tree_004"),/<h2>Fruit Tree 4<\/h2>/);
   assert.match(render("quiet bench","card","garden_nook_001"),/<h2>Garden Nook<\/h2>/);
 });
+
+test("expanded render shows both parcels, persisted features and Nimo in the acquired square",()=>{
+ const Expanded=load(fromHere("../app/world/expanded-garden.tsx")).default;
+ const {parcelObjects,parcelOrigin}=load(fromHere("../../shared/world-model/land-parcels.ts"));
+ for(const direction of ["east","south"]){
+  const objects=parcelObjects(direction),origin=parcelOrigin(direction);
+  const plots=objects.filter(o=>o.kind==="plot").map(o=>({...o,stage:"growing"}));
+  const markup=renderToStaticMarkup(React.createElement(Expanded,{data:{land:[{direction,terrain:"grass",acquired_at:"2026-12-26",objects}],position:{x:origin.x,y:origin.y},garden:{plots},wildflowers:{patches:[{id:"wildflowers_land_"+direction,x:origin.x+3,y:origin.y+3,blooms:3}]}},onReady:()=>{}}));
+  assert.equal((markup.match(/<rect /g)||[]).length,512);
+  assert.match(markup,/512 owned tiles/);
+  assert.match(markup,new RegExp("land_"+direction+"_plot_2"));
+  assert.match(markup,/growing/);
+  assert.match(markup,/wildflowers_land_/);
+  assert.match(markup,/<title>Nimo<\/title>/);
+ }
+});
