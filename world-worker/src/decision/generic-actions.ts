@@ -238,4 +238,4 @@ export function unpackGenericChoice(raw:string|undefined,menu?:ActionMenu){
   });
 }
 
-export const GENERIC_ACTION_GUIDANCE="Use decide_turn vocabulary: exact availableHere action, kind/operation and target. For object travel, use the integer before = from this turn's target list, not an ID or old number. Receipt names are not actions. travelIncluded choices require next=[]. Next uses the same vocabulary; stop on failure, meals, purchases, sales or single-step actions.";
+export const GENERIC_ACTION_GUIDANCE="Use the action vocabulary in decide_turn: exact availableHere action, kind/operation and target. For object travel, use the integer before = from this turn's target list, not an ID or old number. Receipt names are not actions. travelIncluded choices require next=[]. Next uses the same vocabulary; stop on failure, meals, purchases, sales or single-step actions.";

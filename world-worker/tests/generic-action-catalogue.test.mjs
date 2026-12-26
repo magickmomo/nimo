@@ -139,7 +139,7 @@ test("disabled catalogue retains legacy schema and input",async t=>{
   const {env,requests}=fixture(t,{GENERIC_ACTIONS_ENABLED:"false"});
   assert.equal((await tick(env,true)).status,"ok");
   assert.ok(choices(requests[0]).some(v=>v.properties.action.enum.includes("pick_fruit")));
-  assert.doesNotMatch(requests[0].input[0].content[0].text,/Use decide_turn vocabulary/);
+  assert.doesNotMatch(requests[0].input[0].content[0].text,/Use the action vocabulary/);
 });
 
 
