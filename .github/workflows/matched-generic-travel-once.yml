@@ -1,0 +1,85 @@
+name: Matched generic travel correction (one time)
+on:
+  push:
+    branches: ['experiment/generic-travel-matched-20261226']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-production-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/experiment/generic-travel-matched-20261226' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: corrected
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d726c3da669a80fbdffea653db657f745d0adf84
+          path: prior
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix corrected/world-worker --no-audit --no-fund && npm install --prefix prior/world-worker --no-audit --no-fund
+      - name: Capture read-only production snapshot
+        working-directory: corrected/world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Prepare isolated replay driver
+        run: |
+          umask 077
+          cat > "$RUNNER_TEMP/run-replay.mjs" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {pathToFileURL} from 'node:url';
+          import {resolve} from 'node:path';
+          try {
+            const {replay}=await import(pathToFileURL(resolve('world-worker/scripts/production-replay.mjs')));
+            const cap=process.env.PAID_CAP?Number(process.env.PAID_CAP):undefined;
+            const root=process.env.RUNNER_TEMP;
+            const r=await replay({sql:readFileSync(root+'/world.sql','utf8'),capturedAt:readFileSync(root+'/captured-at','utf8').trim(),decisions:Number(process.env.DECISIONS),arm:'generic-actor',paidCapPence:cap,resumeAwake:true,resumeCopy:true,hourlyCadence:true});
+            process.stdout.write(JSON.stringify(r,null,2)+'\n');
+            if(r.stop!=='complete')process.exitCode=2;
+          } catch {console.error('Isolated replay failed (details suppressed).');process.exitCode=1;}
+          JS
+      - name: Validate both revisions offline
+        env:
+          DECISIONS: '4'
+        run: |
+          umask 077
+          for arm in prior corrected; do
+            (cd "$arm" && node "$RUNNER_TEMP/run-replay.mjs") >"$RUNNER_TEMP/$arm-offline.json"
+          done
+          node -e 'const fs=require("fs"), t=process.env.RUNNER_TEMP;const a=JSON.parse(fs.readFileSync(t+"/prior-offline.json")),b=JSON.parse(fs.readFileSync(t+"/corrected-offline.json"));if(a.snapshot!==b.snapshot||a.resumedAt!==b.resumedAt||a.settings!==b.settings||a.model!==b.model||a.stop!=="complete"||b.stop!=="complete")process.exit(1)'
+      - name: Matched paid actor replays (5p per revision)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PAID_CAP: '5'
+          DECISIONS: '34'
+        run: |
+          umask 077
+          for arm in prior corrected; do
+            (cd "$arm" && node "$RUNNER_TEMP/run-replay.mjs") >"$RUNNER_TEMP/$arm-replay.json"
+          done
+      - name: Remove private capture
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/run-replay.mjs" "$RUNNER_TEMP/prior-offline.json" "$RUNNER_TEMP/corrected-offline.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-generic-travel-summary
+          path: |
+            ${{ runner.temp }}/prior-replay.json
+            ${{ runner.temp }}/corrected-replay.json
+          retention-days: 7
