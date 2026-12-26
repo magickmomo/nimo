@@ -66,7 +66,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions-control","generic-actions"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -77,6 +77,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
   const editingReplay=arm==="world-editing"||arm==="world-editing-control";
   if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
+  const genericReplay=arm==="generic-actions"||arm==="generic-actions-control";
+  if(genericReplay){
+    if(vars.WORLD_PROMPT_CACHE_PILOT!=="true"||vars.LEAN_WORLD_PROMPT!=="true")
+      throw Error("Generic comparison requires the fixed lean actor prompt in both arms");
+    vars.GENERIC_ACTIONS_ENABLED=arm==="generic-actions"?"true":"false";
+  }
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
@@ -124,7 +130,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
-  const hourly=arm==="hourly-pursuit"||editingReplay?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
+  const hourly=arm==="hourly-pursuit"||editingReplay||genericReplay?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
@@ -182,10 +188,23 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
+      if(genericReplay){
+        if(!Array.isArray(payload.input)||!payload.prompt_cache_options)
+          throw Error("Expected the cached actor prompt");
+        // Hash, not export, the tools and developer prefix. Cache usage below
+        // comes from the provider, not from our hash comparison.
+        request.prefixHash=sha256(JSON.stringify({tools:payload.tools,input:payload.input[0]}));
+      }
       requests.push(request);
       if(paid){
-        return send(url,{...init,redirect:"error",headers:{...init.headers,
+        const response=await send(url,{...init,redirect:"error",headers:{...init.headers,
           Authorization:"Bearer "+process.env.OPENAI_API_KEY}});
+        if(genericReplay&&response.ok){
+          const data=await response.clone().json().catch(()=>null);
+          const details=data?.usage?.input_tokens_details;
+          request.cacheWrites=Number.isSafeInteger(details?.cache_write_tokens)?details.cache_write_tokens:null;
+        }
+        return response;
       }
       // A transport probe only. Scripted decisions cannot establish behaviour.
       const args=respond?await respond(payload,requests.length):{
@@ -219,7 +238,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           stop="unsettled";break;
         }
         budget.settle(charge.chargedMicropounds);
-        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds});
+        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...(genericReplay?{output:charge.output}:{})});
       }
       if(request)request.status=result.status;
       if(stop)break;
@@ -241,12 +260,22 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     }
     const stats=metrics(steps);
     const finished=!stop&&requests.length===decisions;
+    const measured=genericReplay?requests.filter(r=>Number.isSafeInteger(r.input)):[];
+    const sum=(key)=>measured.reduce((total,r)=>total+(r[key]??0),0);
+    const actionCache=genericReplay?{
+      actionContract:vars.GENERIC_ACTIONS_ENABLED==="true"?"generic":"legacy",
+      prefixVersions:new Set(requests.map(r=>r.prefixHash)).size,
+      cacheUsage:measured.length?{calls:measured.length,input:sum("input"),cached:sum("cached"),output:sum("output"),
+        cacheWrites:measured.every(r=>Number.isSafeInteger(r.cacheWrites))?sum("cacheWrites"):null,
+        maxInput:Math.max(...measured.map(r=>r.input)),over6000:measured.filter(r=>r.input>6000).length,
+        costMicropounds:sum("microGBP")}:null,
+    }:{};
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,...editSummary(),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,...editSummary(),...actionCache,plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
@@ -257,6 +286,17 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 // Pick one observable symptom before running the control. A failed match
 // stops the comparison before spending anything on a candidate.
 export async function compare(options,gate){
+  if(gate==="generic-actions"){
+    const cap=options.paidCapPence;
+    if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<2||cap%2!==0))throw Error("Generic comparison needs an even positive total pence cap");
+    const each=cap===undefined?undefined:cap/2;
+    const control=await replay({...options,arm:"generic-actions-control",paidCapPence:each,hourlyCadence:true});
+    const candidate=await replay({...options,arm:"generic-actions",paidCapPence:each,hourlyCadence:true});
+    const matched=control.snapshot===candidate.snapshot&&control.resumedAt===candidate.resumedAt&&control.model===candidate.model;
+    const complete=control.stop==="complete"&&candidate.stop==="complete"&&control.decisions===candidate.decisions&&
+      control.plans.length>=2&&candidate.plans.length>=2;
+    return {gate,matched,capPence:cap??null,control,candidate,comparable:matched&&complete&&control.mode==="model"};
+  }
   if(gate==="world-editing"){
     const copy=importSnapshot(options.sql);
     let patchCount;

@@ -90,3 +90,13 @@ actor/planner inputs and outputs, cache read/write usage, and actual cost per
 successful decision. Observe recovery rate; if constrained recovery is
 frequent, its cache misses may erase the benefit. Roll back by disabling the
 flag; no persisted-world conversion is needed.
+
+The production replay harness has a dedicated `--compare generic-actions`
+mode (both arms retain the hourly planner). It accepts an explicitly approved
+even `--paid-cap-pence`, split exactly in half. Use 34–50 decisions per arm.
+A scripted preflight can run with no cap and no API key. The redacted report
+includes complete-prefix hashes, observed actor input/cache reads/cache writes,
+output tokens, the number of inputs over 6k, actor charges and both arms' plan
+and action diagnostics. A missing provider cache-write field is reported as
+unknown. Fast isolated replay may overstate production cache retention; it does
+not simulate external website/Oracle effects or future visitors.
