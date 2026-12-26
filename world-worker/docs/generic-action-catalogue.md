@@ -100,3 +100,10 @@ output tokens, the number of inputs over 6k, actor charges and both arms' plan
 and action diagnostics. A missing provider cache-write field is reported as
 unknown. Fast isolated replay may overstate production cache retention; it does
 not simulate external website/Oracle effects or future visitors.
+
+If both full planner arms stop before making actor choices, use
+`--compare generic-actor` to isolate the action contract. The existing live
+hourly state in the copied snapshot still advances receipts, expires or
+completes normally; no new hourly plan is purchased (the replay has no
+archive binding). Both arms retain the same schedule and snapshot. This
+diagnoses actor behaviour and caching, not the hourly planner redesign.

@@ -280,3 +280,26 @@ test("generic action comparison uses one matched capture, both planners and an e
   assert.equal(report.control.snapshot,report.candidate.snapshot);
   assert.ok(report.candidate.prefixVersions<=report.control.prefixVersions);
 });
+
+test("actor-only generic replay retains captured live pursuit and makes no fresh planner requests",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  const active={status:"active",startedAt:Date.parse(capturedAt),expiresAt:Date.parse(capturedAt)+3600000,baselineId:999,receipts:[],
+    selected:{type:"interest",goal:"Observe garden",why:"Learn from the world",successCriteria:["Make an observation"],firstStep:"Inspect an object",completionProof:null}};
+  const snapshot=sql+"\nUPDATE world SET state=json_set(state,'$.hourlyPlanning',json('"+JSON.stringify(active)+"'));";
+  const report=await compare({sql:snapshot,capturedAt,testConfig:current,decisions:3,
+    planRespond:()=>{assert.fail("actor-only replay must never request a new hourly plan");},
+    respond:payload=>{
+      const ctx=JSON.parse(payload.input.findLast(m=>m.role==="user").content);
+      assert.equal(ctx.hourlyPursuit?.goal,"Observe garden");
+      return {now:{action:"remember",text:"Scripted observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null};
+    }},"generic-actor");
+  assert.equal(report.matched,true);
+  for(const arm of [report.control,report.candidate]){
+    assert.equal(arm.stop,"complete");
+    assert.equal(arm.decisions,3);
+    assert.equal(arm.plans.length,0);
+    assert.equal(arm.plannerCalls.length,0);
+    assert.equal(arm.plannerMode,"captured_plan_no_new_planner");
+    assert.equal(arm.capturedActivePursuit,true);
+  }
+});

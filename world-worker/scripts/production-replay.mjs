@@ -66,7 +66,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions-control","generic-actions"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions-control","generic-actions","generic-actor-control","generic-actor"].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -77,11 +77,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
   const editingReplay=arm==="world-editing"||arm==="world-editing-control";
   if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
-  const genericReplay=arm==="generic-actions"||arm==="generic-actions-control";
+  const actorOnly=arm==="generic-actor"||arm==="generic-actor-control";
+  const genericReplay=actorOnly||arm==="generic-actions"||arm==="generic-actions-control";
   if(genericReplay){
     if(vars.WORLD_PROMPT_CACHE_PILOT!=="true"||vars.LEAN_WORLD_PROMPT!=="true")
       throw Error("Generic comparison requires the fixed lean actor prompt in both arms");
-    vars.GENERIC_ACTIONS_ENABLED=arm==="generic-actions"?"true":"false";
+    vars.GENERIC_ACTIONS_ENABLED=arm==="generic-actions"||arm==="generic-actor"?"true":"false";
   }
   const {tick,resumeJourney}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
@@ -130,7 +131,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
-  const hourly=arm==="hourly-pursuit"||editingReplay||genericReplay?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
+  const hourly=arm==="hourly-pursuit"||editingReplay||genericReplay&&!actorOnly?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
@@ -264,6 +265,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const sum=(key)=>measured.reduce((total,r)=>total+(r[key]??0),0);
     const actionCache=genericReplay?{
       actionContract:vars.GENERIC_ACTIONS_ENABLED==="true"?"generic":"legacy",
+      plannerMode:actorOnly?"captured_plan_no_new_planner":"matched_hourly_planner",
+      capturedActivePursuit:initial.hourlyPlanning?.status==="active",
       prefixVersions:new Set(requests.map(r=>r.prefixHash)).size,
       cacheUsage:measured.length?{calls:measured.length,input:sum("input"),cached:sum("cached"),output:sum("output"),
         cacheWrites:measured.every(r=>Number.isSafeInteger(r.cacheWrites))?sum("cacheWrites"):null,
@@ -286,15 +289,15 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 // Pick one observable symptom before running the control. A failed match
 // stops the comparison before spending anything on a candidate.
 export async function compare(options,gate){
-  if(gate==="generic-actions"){
+  if(gate==="generic-actions"||gate==="generic-actor"){
     const cap=options.paidCapPence;
     if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<2||cap%2!==0))throw Error("Generic comparison needs an even positive total pence cap");
     const each=cap===undefined?undefined:cap/2;
-    const control=await replay({...options,arm:"generic-actions-control",paidCapPence:each,hourlyCadence:true});
-    const candidate=await replay({...options,arm:"generic-actions",paidCapPence:each,hourlyCadence:true});
+    const control=await replay({...options,arm:gate+"-control",paidCapPence:each,hourlyCadence:true});
+    const candidate=await replay({...options,arm:gate,paidCapPence:each,hourlyCadence:true});
     const matched=control.snapshot===candidate.snapshot&&control.resumedAt===candidate.resumedAt&&control.model===candidate.model;
     const complete=control.stop==="complete"&&candidate.stop==="complete"&&control.decisions===candidate.decisions&&
-      control.plans.length>=2&&candidate.plans.length>=2;
+      (gate==="generic-actor"||control.plans.length>=2&&candidate.plans.length>=2);
     return {gate,matched,capPence:cap??null,control,candidate,comparable:matched&&complete&&control.mode==="model"};
   }
   if(gate==="world-editing"){
