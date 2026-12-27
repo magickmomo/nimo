@@ -85,7 +85,7 @@ export function applyBoundedGoal(input:{
     const sketch=receipt?.sketch;
     const {targets,outcomes}=active.contract;
     const contract=sketch?.title&&targets
-      ?{...active.contract,targets:pinCreatedEntity(outcomes.map((m,j)=>({action:milestones[m],contains:targets[j]})),active.evidence.length,sketch.title,`sketch:${sketch.id}`).map(e=>e.contains)}
+      ?{...active.contract,targets:pinCreatedEntity(outcomes.map((m,j)=>({action:milestones[m],contains:targets[j]})),active.evidence.length,targets[active.evidence.length]??sketch.title,`sketch:${sketch.id}`).map(e=>e.contains)}
       :active.contract;
     active={...active,contract,evidence:[...active.evidence,matched],withoutProgress:0};
   }else if(input.pauseStallClock){
