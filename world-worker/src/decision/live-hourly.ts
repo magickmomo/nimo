@@ -21,7 +21,7 @@ export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntention
    successCriteria:selected?.successCriteria??[],firstStep:selected?.firstStep??null,
    matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
 }
-type Event={id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[]};
+type Event={id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[];sketchTitleAliases?:string[]};
 type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vending">&{
   history:Event[];
   fullness:number;
