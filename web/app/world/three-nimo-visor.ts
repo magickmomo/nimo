@@ -1,8 +1,8 @@
 import {Group,Mesh,Vector3,type Object3D} from "three";
 
-const PARTS=["Continuous visor strap","Visor soft dark edge","Visor plum housing",
-  "Raised stitched piping","Recessed smoked glass","Rear buckle edge",
-  "Rear buckle piping","Rear buckle inset","Eye_L","Eye_R"] as const;
+const PARTS=["Continuous_visor_strap","Visor_soft_dark_edge","Visor_plum_housing",
+  "Raised_stitched_piping","Recessed_smoked_glass","Rear_buckle_edge",
+  "Rear_buckle_piping","Rear_buckle_inset","Eye_L","Eye_R"] as const;
 const FIT=new Vector3(.94,.91,.85);
 const OFFSET=new Vector3(0,.465-.728*FIT.y,0);
 
@@ -41,7 +41,7 @@ export function fitOnionVisor(shell:Object3D,donor:Object3D){
     const mesh=part.clone(false);
     mesh.geometry=part.geometry.clone();
     mesh.material=Array.isArray(part.material)?part.material.map(m=>m.clone()):part.material.clone();
-    if(mesh.name==="Continuous visor strap")fitStrap(mesh);
+    if(mesh.name==="Continuous_visor_strap")fitStrap(mesh);
     else {
       mesh.position.multiply(FIT).add(OFFSET);
       mesh.scale.multiply(FIT);
@@ -51,7 +51,7 @@ export function fitOnionVisor(shell:Object3D,donor:Object3D){
   }
   // Keep eye pivots directly under Shell for the shared blink/sleep renderer.
   for(const eye of originalEyes){eye!.visible=false;eye!.name+=" (original)";}
-  for(const name of ["Face rim","Face inset"]){
+  for(const name of ["Face_rim","Face_inset"]){
     const original=shell.getObjectByName(name);
     if(original)original.visible=false;
   }
