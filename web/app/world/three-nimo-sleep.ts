@@ -53,7 +53,12 @@ export function makeNimoSleep(shell:Object3D,eyeNodes:readonly Object3D[]){
     },
     pose(time:number,still:boolean){
       const closed=active||nimoBlink(time,still);
-      for(const eye of eyeNodes)eye.visible=!closed;
+      for(const [i,eye] of eyeNodes.entries()){
+        eye.visible=!closed;
+        const lid=lids.children[i];lid.position.copy(eye.position);lid.position.z+=.018;
+        lid.scale.setScalar(eye.scale.x);
+        if(eye instanceof Mesh&&"color" in eye.material)material.color.copy(eye.material.color as import("three").Color);
+      }
       lids.visible=closed;
       if(!active)return;
       startedAt??=time;

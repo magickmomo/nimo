@@ -1,3 +1,5 @@
+import {DEFAULT_APPEARANCE,type CharacterAppearance} from "../../../shared/world-model/character-appearance";
+import {makePebbleAppearance,PEBBLE_ASSET} from "./three-nimo-appearance";
 import {addPebbleFelt} from "./three-pebble-felt";
 import {nimoPoseHeading} from "./three-nimo-facing";
 import {CircleGeometry, Group, Mesh, MeshBasicMaterial, type DataTexture} from "three";
@@ -10,12 +12,12 @@ import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
-const ASSET="/models/world-005/nimo-pebble.glb?v=pebble-v5";
+const ASSET=PEBBLE_ASSET;
 const FRONT=0;
 
 // No rig, network polling or additional animation loop. The route supplies
 // the gait phase, and the renderer's existing wind frames supply idle time.
-export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requestDraw:()=>void){
+export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requestDraw:()=>void,initialAppearance:CharacterAppearance={...DEFAULT_APPEARANCE}){
   const {scene}=await new GLTFLoader().loadAsync(ASSET);
   if(isDisposed()){disposeThreeShop(scene);return;}
   const shell=scene.getObjectByName("Shell");
@@ -29,9 +31,8 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   }
   // Diagonal legs alternate so he walks on four little feet.
   const legs=[{node:frontLeft,direction:1,seat:NIMO_SEATED_LEGS.front},{node:frontRight,direction:-1,seat:NIMO_SEATED_LEGS.front},
-    {node:hindLeft,direction:-1,seat:NIMO_SEATED_LEGS.hind},{node:hindRight,direction:1,seat:NIMO_SEATED_LEGS.hind}]
-    .map(leg=>({...leg,restY:leg.node.position.y}));
-  const shellRestY=shell.position.y;
+    {node:hindLeft,direction:-1,seat:NIMO_SEATED_LEGS.hind},{node:hindRight,direction:1,seat:NIMO_SEATED_LEGS.hind}];
+  const appearance=makePebbleAppearance(scene);
   // Cosmetic gear should never change the base character's ground pivot.
   helmet.removeFromParent();
   const {pivot}=groundImportedModel(scene);
@@ -39,6 +40,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   helmet.visible=false;
   const object=new Group();
   object.add(pivot);
+  appearance.apply(initialAppearance);
   addPebbleFelt(shell);
   const shadow=new Mesh(new CircleGeometry(.28,28),new MeshBasicMaterial({
     color:0x283b32,transparent:true,opacity:.25,depthWrite:false,
@@ -60,6 +62,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   let walking=false,sleeping=false,seated=false,groundRest=false,wearsHelmet=false,helmetLoading=false,disposed=false;
   let mintHelmet:Group|undefined;
   let modelOrder=0;
+  let mintBaseScale:import("three").Vector3|undefined,mintBasePosition:import("three").Vector3|undefined;
 
   const showHelmet=(equipped:boolean)=>{
     wearsHelmet=equipped;
@@ -72,7 +75,8 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
       illustrateGardenProp(model,ramp);
       shell.add(model);
       orderShop(model,modelOrder);
-      mintHelmet=model;
+      mintHelmet=model;mintBaseScale=model.scale.clone();mintBasePosition=model.position.clone();
+      appearance.fitHelmet(model,mintBaseScale,mintBasePosition);
       showHelmet(wearsHelmet);
       requestDraw();
     }).catch(()=>{/* The built-in helmet stays visible if the download fails. */});
@@ -85,23 +89,24 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
     const swing=still||sleeping?0:stride;
     const crouch=sleeping||groundRest ? .70 : 1;
     shell.scale.set(1+breath*.009,1+breath*.023,1+breath*.009);
-    shell.position.y=shellRestY-(seated ? .26 : sleeping||groundRest ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
-    for(const {node,restY,direction,seat} of legs){
+    shell.position.y=appearance.restShellY()-(seated ? .26 : sleeping||groundRest ? .142 : 0)+(still||sleeping?0:bob)+breath*.009;
+    for(const [index,{node,direction,seat}] of legs.entries()){
       if(seated){
         node.rotation.x=seat.pitch;
-        node.scale.y=seat.length;
-        node.position.y=seat.hipHeight;
+        node.scale.y=seat.length*appearance.current.legLength;
+        node.position.y=seat.hipHeight*appearance.current.legLength;
         continue;
       }
       const step=swing*direction;
       node.rotation.x=step;
-      node.scale.y=crouch;
-      node.position.y=restY*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
+      node.scale.y=crouch*appearance.current.legLength;
+      node.position.y=appearance.restLegY(index)*crouch+Math.abs(step)*.13+Math.max(0,step)*.12;
     }
     sleep.pose(time,still);
   };
   return {
     object,pose,
+    setAppearance(next:CharacterAppearance){appearance.apply(next);if(mintHelmet&&mintBaseScale)appearance.fitHelmet(mintHelmet,mintBaseScale,mintBasePosition);requestDraw();},
     place(x:number,z:number,mode:string,gait:number,lift:number,heading:number|undefined,glow:boolean,wearsHelmet:boolean,order:number,seatHeight=0,thinking=false,lookHeading?:number){
       walking=mode==="walk";
       groundRest=mode==="ground-rest";
