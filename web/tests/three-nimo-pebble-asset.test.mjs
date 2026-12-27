@@ -130,3 +130,18 @@ test("the visor has a flat roof, nearly vertical face and tapered lower edge",as
   assert.ok(profile(.34).gap<.025,"lower edge tucks close to the shell");
   assert.ok(profile(.34).gap>0,"lower edge stays outside the shell");
 });
+
+test("pebble's rear is fuller without changing the front, height or width",async()=>{
+  const bytes=readFileSync(new URL("../public/models/world-005/nimo-pebble.glb",import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,"");
+  const body=scene.getObjectByName("Outer_shell");
+  scene.updateMatrixWorld(true);
+  const bounds=new Box3().setFromObject(body,true);
+  const close=(actual,expected,label)=>assert.ok(Math.abs(actual-expected)<.002,label);
+  close(bounds.min.x,-.32657,"unchanged left outline");
+  close(bounds.max.x,.32657,"unchanged right outline");
+  close(bounds.min.y,.30576,"unchanged belly");
+  close(bounds.max.y,.93576,"unchanged crown");
+  close(bounds.max.z,.24792,"unchanged front shell");
+  close(bounds.min.z,-.33368,"fuller rear shell");
+});

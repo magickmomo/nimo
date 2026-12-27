@@ -1,3 +1,4 @@
+import {fetchActiveAppearance} from "../../lib/character-appearance-client";
 import {
   CanvasTexture, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
   Scene, Sprite, SpriteMaterial, SRGBColorSpace, WebGLRenderer,
@@ -172,12 +173,27 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   }
 
   let nimo:Awaited<ReturnType<typeof loadThreeNimo>>;
+  let appearanceRequest:AbortController|undefined,lastAppearance="";
+  function updateAppearance(){
+    if(stopped||failed||!nimo||document.visibilityState!=="visible")return;
+    appearanceRequest?.abort();
+    const request=new AbortController();appearanceRequest=request;
+    void fetchActiveAppearance(request.signal).then(appearance=>{
+      if(request.signal.aborted||stopped||failed||!nimo)return;
+      const key=JSON.stringify(appearance);if(key!==lastAppearance){nimo.setAppearance(appearance);lastAppearance=key;queueDraw();}
+    }).catch(()=>{/* keep the last good character on transient failure */});
+  }
+  const appearanceTimer=window.setInterval(updateAppearance,30_000);
+  window.addEventListener("storage",updateAppearance);
+  window.addEventListener("nimo:appearance",updateAppearance);
+  document.addEventListener("visibilitychange",updateAppearance);
   canvas.dataset.nimoModel="sprite";
   void loadThreeNimo(toneRamp,()=>stopped||failed,queueDraw).then(model=>{
     if(!model)return;
     if(stopped||failed){model.dispose();return;}
     nimo=model;
     scene.add(model.object);
+    updateAppearance();
     canvas.dataset.nimoModel="ready";
     sync();
   }).catch(()=>{if(!stopped&&!failed)canvas.dataset.nimoModel="fallback";});
@@ -460,6 +476,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       planting.forEach(({model})=>model.dispose());
       furnishings.forEach(prop=>prop.dispose());
       if(shop)disposeThreeShop(shop);
+      appearanceRequest?.abort();window.clearInterval(appearanceTimer);
+      window.removeEventListener("storage",updateAppearance);window.removeEventListener("nimo:appearance",updateAppearance);document.removeEventListener("visibilitychange",updateAppearance);
       nimo?.dispose();
       shopFooting.dispose();
       toneRamp.dispose();

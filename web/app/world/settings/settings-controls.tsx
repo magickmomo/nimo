@@ -80,6 +80,7 @@ export default function SettingsControls({passwordSession}: {passwordSession:boo
         <button type="button" disabled={busy} onClick={()=>void signOut()}>Sign out</button>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
+      <div className="world-card"><h2>Character Studio</h2><p>Adjust Nimo’s appearance, preview poses, and save character versions.</p><a href="/world/settings/character">Open Character Studio</a></div>
       <div className="world-card">
         <h2>Autonomous loop</h2>
         {snapshot?.journey && snapshot.journey.status !== "idle" && <p className="meta">Journey: {snapshot.journey.status} · {snapshot.journey.stepIndex} of {Math.max(0,snapshot.journey.path.length-1)} steps completed.</p>}

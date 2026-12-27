@@ -1,3 +1,4 @@
+import {characterAppearanceRequest} from "./character-appearance";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {energyEnabled,finishRest,hasRestTime,restEnabled} from "../turn/rest-energy";
 import {affectHistory} from "../affect/live";
@@ -64,6 +65,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
   }
   try {
     const path = new URL(request.url).pathname;
+    if(path==="/character-appearance"||path==="/character-appearance/owner")return await characterAppearanceRequest(request,env.DB,path);
     // Lightweight status poll. Historical journal, documents and observations
     // are deliberately excluded so the dashboard can update without D1 scans.
     if (path === "/journal" && request.method === "GET") {

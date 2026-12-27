@@ -88,10 +88,14 @@ def pebble(parent, material):
         # allowing the inset faceplate to nest into the shell instead of
         # projecting like goggles.
         depth = .296 if y < 0 else .350
+        # Give the rear hemisphere more volume without shifting the face,
+        # crown, lateral silhouette or leg pivots. The quadratic offset
+        # eases smoothly to zero at the side seam and both vertical poles.
+        rear_rounding = .046 * max(y, 0)**2
         # Keep the lower curve broad at the leg attachments, matching the
         # reference's low, rounded belly rather than exposing the hips.
         height = z if z >= 0 else z * (1 + .10 * (1 - z*z))
-        vert.co = (.388 * x * bulge * radial, depth * y * bulge * radial - .007 * z, .375 * height)
+        vert.co = (.388 * x * bulge * radial, (depth * y + rear_rounding) * bulge * radial - .007 * z, .375 * height)
         tint = .984 + .016 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
         # Bake soft contact shading directly into the shell around the
         # rounded panel. This stays attached when Nimo turns or breathes.
@@ -165,11 +169,14 @@ def eye(name, parent, xyz, material):
     obj.scale.y = .36
 
 
-cream = color("Cream felt shell", "FFF1D7", .51)
-plum = color("Muted purple felt", "645777", .24)
-rim = color("Purple faceplate rim", "67547B", .25)
-glass = color("Deep muted purple faceplate", "4F4C68", .22)
-amber = color("Pale butter-yellow eyes", "FFEAA0", .62)
+# Base colours from the predecessor's live capsule shell and legs,
+# with the plum housing, smoked glass and golden eyes from its fitted visor.
+# Keep the Pebble material response, shape and vertex tint intact.
+cream = color("Cream felt shell", "F8E7C9", .51)
+plum = color("Muted purple felt", "644D70", .24)
+rim = color("Purple faceplate rim", "543450", .25)
+glass = color("Deep muted purple faceplate", "281B2C", .22)
+amber = color("Pale butter-yellow eyes", "FFDC7F", .62)
 root = group("Nimo")
 root.scale = (.84, .84, .84)
 leg_extension = .14
@@ -183,7 +190,7 @@ face_panel("Face inset", body, .462, .324, .138,
 
 # Rear legs sit in the shell's shade. Separate materials preserve
 # that depth in the garden, where the character does not self-shadow.
-hind_plum = color("Shaded purple felt", "504461", .20)
+hind_plum = color("Shaded purple felt", "4F3C59", .20)
 for sign, side in ((-1, "L"), (1, "R")):
     ex = sign * .101
     eye("Eye_" + side, body, (ex, -.430 + .091 + .030*(ex/(.462/2))**2-.006, .512), amber)
