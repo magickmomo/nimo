@@ -143,5 +143,5 @@ test("pebble's rear is fuller without changing the front, height or width",async
   close(bounds.min.y,.30576,"unchanged belly");
   close(bounds.max.y,.93576,"unchanged crown");
   close(bounds.max.z,.24792,"unchanged front shell");
-  close(bounds.min.z,-.38226,"fuller rear shell");
+  close(bounds.min.z,-.33368,"fuller rear shell");
 });

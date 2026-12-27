@@ -91,7 +91,7 @@ def pebble(parent, material):
         # Give the rear hemisphere more volume without shifting the face,
         # crown, lateral silhouette or leg pivots. The quadratic offset
         # eases smoothly to zero at the side seam and both vertical poles.
-        rear_rounding = .105 * max(y, 0)**2
+        rear_rounding = .046 * max(y, 0)**2
         # Keep the lower curve broad at the leg attachments, matching the
         # reference's low, rounded belly rather than exposing the hips.
         height = z if z >= 0 else z * (1 + .10 * (1 - z*z))
