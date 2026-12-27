@@ -1,4 +1,5 @@
 import type {SketchStroke} from "./sketchbook";
+import {budgetFetch, budgetSnapshot, type BudgetEnv} from "./api-budget";
 
 export const ARTWORK_INSPECTION_COST=10;
 export const ARTWORK_INSPECTION_MODEL="gpt-4.1-mini";
@@ -22,7 +23,7 @@ function brush(pixels:Uint8Array,x:number,y:number,width:number,r:number,g:numbe
  }
 }
 /** Rasterize the saved polyline exactly as an image, not as text for the vision model. */
-export async function artworkPng(strokes:readonly SketchStroke[],paper="#faf5e9"):Promise<Uint8Array>{
+export function artworkPixels(strokes:readonly SketchStroke[],paper="#faf5e9"):Uint8Array{
  const pixels=new Uint8Array(WIDTH*HEIGHT*4);
  const colour=/^#[0-9a-f]{6}$/i.test(paper)?parseInt(paper.slice(1),16):0xfaf5e9;
  for(let i=0;i<pixels.length;i+=4){pixels[i]=colour>>16;pixels[i+1]=(colour>>8)&255;pixels[i+2]=colour&255;pixels[i+3]=255;}
@@ -48,6 +49,18 @@ export async function artworkPng(strokes:readonly SketchStroke[],paper="#faf5e9"
    pixels[at+2]=Math.round(pixels[at+2]*(1-opacity)+b*opacity);
   }
  }
+ return pixels;
+}
+/** Grid is a transient overlay, never a saved stroke. */
+export async function artworkPng(strokes:readonly SketchStroke[],paper="#faf5e9",grid=false):Promise<Uint8Array>{
+ const pixels=artworkPixels(strokes,paper);
+ if(grid)for(let y=0;y<HEIGHT;y++)for(let x=0;x<WIDTH;x++){
+  if((x%40===0||y%30===0)&&(x+y)%4<2){
+   const at=(y*WIDTH+x)*4;
+   const shade=pixels[at]+pixels[at+1]+pixels[at+2]>384?0:255;
+   for(let c=0;c<3;c++)pixels[at+c]=Math.round(pixels[at+c]*.55+shade*.45);
+  }
+ }
  const raw=new Uint8Array(HEIGHT*(1+WIDTH*4));
  for(let y=0;y<HEIGHT;y++)raw.set(pixels.subarray(y*WIDTH*4,(y+1)*WIDTH*4),y*(WIDTH*4+1)+1);
  const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"));
@@ -55,14 +68,21 @@ export async function artworkPng(strokes:readonly SketchStroke[],paper="#faf5e9"
  const ihdr=join([u32(WIDTH),u32(HEIGHT),Uint8Array.of(8,6,0,0,0)]);
  return join([Uint8Array.of(137,80,78,71,13,10,26,10),chunk("IHDR",ihdr),chunk("IDAT",compressed),chunk("IEND",new Uint8Array())]);
 }
-function base64(bytes:Uint8Array){let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);}
+export function base64(bytes:Uint8Array){let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);}
 function responseText(data:unknown){
  const d=data as {output?:{content?:{type?:string;text?:string}[]}[]};
  return (d.output??[]).flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"").join("\n").trim().slice(0,1600);
 }
 /** One paid visual inspection per finished drawing. A failed call refunds the charge. */
-export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;ARTWORK_VISION_MODEL?:string;API_BUDGET_ENABLED?:string},sketchId:number){
- if(env.API_BUDGET_ENABLED==="true")throw Error("Paid artwork inspection is temporarily disabled under the budget policy");
+type InspectionEnv=BudgetEnv & {OPENAI_API_KEY:string;ARTWORK_VISION_MODEL?:string};
+/** Conservative menu preflight; budgetFetch remains the atomic authority. */
+export async function artworkInspectionAvailable(env:InspectionEnv,now=new Date()){
+ if(env.API_BUDGET_ENABLED!=="true")return true;
+ if((env.ARTWORK_VISION_MODEL||ARTWORK_INSPECTION_MODEL)!==ARTWORK_INSPECTION_MODEL)return false;
+ const b=await budgetSnapshot(env.DB,now);
+ return !b.stopped&&Math.min(b.pacedLimit-b.dailyMicropounds,b.monthlyLimit-b.monthlyMicropounds)>=8000;
+}
+export async function inspectArtwork(env:InspectionEnv,sketchId:number){
  const db=env.DB;
  if(!Number.isSafeInteger(sketchId)||sketchId<1)throw Error("Invalid sketch ID");
  const sketch=await db.prepare("SELECT id,title,intention,status,strokes_json,paper_color FROM nimo_sketches WHERE id=? AND status='finished'")
@@ -107,14 +127,14 @@ export async function inspectArtwork(env:{DB:D1Database;OPENAI_API_KEY:string;AR
  try{
   const strokes=JSON.parse(sketch.strokes_json) as SketchStroke[];
   const png=await artworkPng(strokes,sketch.paper_color);
-  const res=await fetch("https://api.openai.com/v1/responses",{
+  const res=await budgetFetch(env,"cognition","https://api.openai.com/v1/responses",{
    method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
    body:JSON.stringify({
     model:env.ARTWORK_VISION_MODEL||ARTWORK_INSPECTION_MODEL,
     max_output_tokens:550,
     input:[{role:"system",content:"You are an objective visual observer for a simple digital drawing. Describe only what is actually visible in the attached image: lines, shapes, arrangements, colors, and possible visual impression. Do not invent objects that are not visible. Compare with the artist's intention carefully and say plainly where it does or does not seem evident. Do not decide whether the art is good or bad. Respond in under 180 words."},
      {role:"user",content:[{type:"input_text",text:"Title: "+sketch.title+"\nArtist intention: "+sketch.intention+"\nPlease examine the actual image and provide visual feedback."},
-       {type:"input_image",image_url:"data:image/png;base64,"+base64(png),detail:"high"}]}]
+       {type:"input_image",image_url:"data:image/png;base64,"+base64(png),detail:"low"}]}]
    }),signal:AbortSignal.timeout(45000)
   });
   if(!res.ok)throw Error("Vision API HTTP "+res.status+": "+(await res.text()).slice(0,200));

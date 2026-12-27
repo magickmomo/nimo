@@ -7,6 +7,7 @@ export type Env = BudgetEnv & {
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;
   CONDITIONAL_ART_HISTORY?: string;
+  DRAWING_FEEDBACK?: string;
   CREATED_TOOLS_ENABLED?: string;
   CREATED_TOOLS_DRY_RUN?: string;
   UTILITY_LOADER?: import("./created-tools").UtilityLoader;

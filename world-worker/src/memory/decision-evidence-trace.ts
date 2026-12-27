@@ -11,6 +11,14 @@ export function decisionContext(request:unknown){
      const msg=asRecord(part);
      if(msg?.role==="user"){
        const context=parse(msg.content);if(context)return context;
+       // Responses input can attach an active-canvas image alongside the
+       // existing JSON context. Only parse text blocks; never decode images.
+       if(Array.isArray(msg.content))for(const block of msg.content){
+         const b=asRecord(block);
+         if(b?.type!=="input_text")continue;
+         const ctx=parse(b.text);
+         if(ctx&&("availability" in ctx||"observedActionHistory" in ctx))return ctx;
+       }
      }
    }
  }

@@ -51,6 +51,8 @@ LEAN_DECISION_CONTEXT = "false"
 COMPACT_SPATIAL_CONTEXT = "true"
 # Do not prime ordinary decisions with past artwork titles; restore during drawing.
 CONDITIONAL_ART_HISTORY = "true"
+# Active-page guidance and deterministic spatial feedback. Visual transport needs a paid compatibility replay.
+DRAWING_FEEDBACK = "spatial"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "false"

@@ -72,3 +72,17 @@ Production selects the tested lean prefix (`LEAN_WORLD_PROMPT=true`) and retains
 
 
 `CONDITIONAL_ART_HISTORY=true` independently omits `sketchbook.recent` from ordinary decisions. An open sketch or an unfinished start/draw/finish sketch milestone in Nimo's own bounded goal restores the existing recent list; when neither is present it is omitted again. Sketchbook ownership, active canvas state, available tools, directly actionable gallery choices, normal event/semantic recall and explicit memory search remain unchanged. Switching the flag off restores the original always-on artwork history. This isolates one source of creative priming without suppressing drawing or adding model calls.
+
+### Active drawing feedback
+
+`DRAWING_FEEDBACK` selects baseline (old context), guidance (conditional
+artistic process), spatial (guidance plus a deterministic composited-pixel
+summary replacing endpoint-only feedback), or visual (spatial plus inline
+canvas images on Luna decisions after successful draw/undo/paper/review).
+The existing generic sketch review action requests a transient dashed
+coordinate grid (40 px x, 30 px y); ordinary feedback never paints the grid
+onto the saved work. This adds no action or extra model call. Spatial mode
+works without image support and is the proposed default. Visual is opt-in
+until a representative provider replay and the 6,000-token decision ceiling are checked on the final candidate. A synthetic paid replay on the original branch confirmed Luna accepted ten images (maximum 4,506 provider input tokens); the rebased candidate additionally compacts incidental active-drawing context.
+The independent finished-art inspection still costs ten garden coins, now
+also reserving its API charge against the existing cognition ledger.
