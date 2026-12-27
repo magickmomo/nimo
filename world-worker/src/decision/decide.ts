@@ -16,6 +16,7 @@ import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {integratedQueueTail,integratedQueueTool,type QueueTailSelection,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
+import {drawingMode,drawingGuidance,spatialSummary,canvasImage} from "./drawing-feedback";
 import {sketchDecisionFailure,sketchRejectionContext} from "./sketch-rejection";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
@@ -75,6 +76,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;
   CONDITIONAL_ART_HISTORY?: string;
+  DRAWING_FEEDBACK?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
   DOCUMENT_ACTIONS_ENABLED?: string;
@@ -211,6 +213,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
+  const artMode=drawingMode(env.DRAWING_FEEDBACK);
+  const activeArt=!pendingMessage&&menu.tools.includes("review_sketch")?sketchbook.active:null;
+  const spatialArt=activeArt&&(artMode==="spatial"||artMode==="visual")&&activeArt.strokes?spatialSummary(activeArt.strokes,activeArt.paper_color):null;
   const sketchFeedback=structuredThinking&&!pendingMessage&&sketchbook.active&&menu.tools.includes("draw_strokes")
     ? sketchRejectionContext(history) : null;
   // A rejection is not a world experience. Keep the latest actual outcome
@@ -389,9 +394,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,
       marks:sketchbook.active.stroke_count,paper:sketchbook.active.paper_color,
       ...(sketchFeedback?{lastRejectedAction:sketchFeedback}:{}),
-      recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
+      ...(spatialArt?{spatial:spatialArt}:{recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
-      })),
+      }))}),
+      ...(activeArt&&artMode!=="baseline"?{drawingGuidance,...(artMode==="visual"&&model==="gpt-6-luna"?{review:"Review sketch to see a coordinate-grid overlay on the next decision."}:{})}:{}),
       tools:"#RRGGBB. Pencil width 1–8; brush 1–16. [x 0–240,y 0–180].",
     }:null,...(showRecentArt?{recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
@@ -463,10 +469,24 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
+  // The existing review action requests a grid on the next actor decision.
+  // Other successful drawing changes show the actual page, not a second paid
+  // critique. No image on unrelated actions, non-Luna models or visitor replies.
+  const latestArtEvent=history.find(e=>e.kind==="tool"||e.kind==="thought");
+  const explicitReview=latestArtEvent?.action==="SKETCH_REVIEWED";
+  const artImage=artMode==="visual"&&model==="gpt-6-luna"&&activeArt?.strokes&&
+    latestArtEvent&&["SKETCH_REVIEWED","SKETCH_DRAWN","SKETCH_UNDONE","SKETCH_PAPER_CHANGED"].includes(latestArtEvent.action??"")&&
+    new RegExp("sketch #"+activeArt.id+"(?![0-9])","i").test(latestArtEvent.content)
+    ? await canvasImage(activeArt.strokes,activeArt.paper_color,explicitReview):null;
+  const visualInput=artImage?[
+    ...(splitInput??[{role:"developer",content:messages[0].content},{role:"user",content:messages[1].content}]).slice(0,-1),
+    {role:"user",content:[{type:"input_text",text:messages[1].content},
+      {type:"input_text",text:explicitReview?"Active canvas with transient dashed grid every 40px horizontally and 30px vertically; grid is not artwork.":"Current active canvas, no overlay."},artImage]},
+  ]:null;
   const payload = reasoningModel
     ? {
         model,
-        input: splitInput??messages.map(m=>m.content).join("\n\n"),
+        input: visualInput??splitInput??messages.map(m=>m.content).join("\n\n"),
         ...(splitInput?{prompt_cache_options:{mode:"explicit"}}:{}),
         reasoning: { effort: "low" },
         max_output_tokens: 2200,

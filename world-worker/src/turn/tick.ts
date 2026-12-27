@@ -41,7 +41,7 @@ import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, pic
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
-import { ARTWORK_INSPECTION_COST } from "../artwork-inspection";
+import { ARTWORK_INSPECTION_COST, artworkInspectionAvailable } from "../artwork-inspection";
 import { startTrace, finishTrace } from "../action-trace";
 import { saveDecisionInputAudit, type DecisionInputAudit } from "../decision-input-audit";
 import { advanceJourney, recordSight } from "../journeys";
@@ -300,7 +300,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     {canCreate:projects.filter(p=>p.status==="active"||p.status==="paused").length<3,editableIds:projects.filter(p=>p.status==="active"||p.status==="paused").map(p=>p.id)},
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
-     env.API_BUDGET_ENABLED!=="true"&&vending.coins>=ARTWORK_INSPECTION_COST ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
+     vending.coins>=ARTWORK_INSPECTION_COST&&sketchbook.drawings.some(d=>d.status==="finished"&&!d.inspection)&&await artworkInspectionAvailable(env,now) ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
      {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches,flowerObstacles):[],

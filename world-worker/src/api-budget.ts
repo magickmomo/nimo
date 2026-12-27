@@ -74,7 +74,27 @@ function lunaCharge(input:number,output:number,details?:CacheUsage){
 export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
  const payload=JSON.parse(body) as {model:string;max_output_tokens?:number;max_completion_tokens?:number;max_tokens?:number;tools?:{type?:string}[]};
  const price=prices[payload.model], max=payload.max_output_tokens??payload.max_completion_tokens??payload.max_tokens;
- const bytes=new TextEncoder().encode(body).length;
+ // Only bounded inline canvas PNGs are permitted; base64 transport bytes are
+ // not model text tokens. Independently reserve a conservative 4096 image
+ // tokens per low-detail 240×180 image, in addition to text/framing/output.
+ if(body.length>310000)throw new BudgetBlocked("Request exceeds transport bound");
+ let images=0;
+ const textBody=JSON.stringify(payload,(_key,value)=>{
+  if(value&&typeof value==="object"&&(value.type==="input_image"||value.type==="image_url")){
+   if(purpose!=="cognition"||value.type!=="input_image"||++images!==1||value.detail!=="low"||
+     !["gpt-6-luna","gpt-4.1-mini"].includes(payload.model)||typeof value.image_url!=="string"||
+     Object.keys(value).some(k=>!["type","image_url","detail"].includes(k)))throw new BudgetBlocked("Unsupported image input");
+   const match=/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(value.image_url);
+   if(!match||match[1].length>240000)throw new BudgetBlocked("Unsupported image data");
+   let header:string;
+   try{header=atob(match[1].slice(0,32));}catch{throw new BudgetBlocked("Invalid image encoding");}
+   if(header.slice(0,8)!=="\x89PNG\r\n\x1a\n"||header.slice(12,16)!=="IHDR"||
+     header.slice(16,24)!=="\x00\x00\x00\xf0\x00\x00\x00\xb4")throw new BudgetBlocked("Unsupported image dimensions");
+   return {type:"input_image",image_url:"[bounded canvas]",detail:"low"};
+  }
+  return value;
+ });
+ const bytes=new TextEncoder().encode(textBody).length;
  const hourly=hourlyPlanner&&purpose==="cognition"&&payload.model==="gpt-6-luna"&&
    (payload as {text?:{format?:{name?:string}}}).text?.format?.name==="hourly_pursuit"&&!payload.tools?.length;
  if(!price||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
@@ -82,7 +102,7 @@ export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
  // Text-only requests: UTF-8 byte count plus generous provider framing allowance.
  const luna=purpose==="cognition"&&payload.model==="gpt-6-luna";
  const writeRate="prompt_cache_options" in payload ? 0.25 : 0.125;
- const reserve=micros(bytes+4096,max,luna?[writeRate,price[1]]:price);
+ const reserve=micros(bytes+4096+images*4096,max,luna?[writeRate,price[1]]:price);
  return {model:payload.model,price,reserve};
 }
 // Deploy the Worker before enabling ledger triggers, so every production
