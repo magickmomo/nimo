@@ -3,10 +3,11 @@ import type {ActionMenu} from "../action-menu";
 /** Read the engine's durable measured outcomes directly. Legacy fruit and
  * generic meals share one identity; zero and negative effects are useful too. */
 export async function measuredMealFacts(db:D1Database,menu:ActionMenu,
-  trees:readonly {id:string;seen_fruit:string|null;last_seen_stock:number|null}[],need:boolean){
+  trees:readonly {id:string;seen_fruit:string|null;last_seen_stock:number|null}[],includeKnown:boolean){
   const carried=[...new Set([...menu.heldFruit,...(menu.edibleItems??[])])];
-  const destinations=new Set([...menu.pickTreeIds,...(menu.travelObjectIds??[])]);
-  const known=need?trees.flatMap(t=>t.seen_fruit&&(t.last_seen_stock??0)>0&&destinations.has(t.id)?[t.seen_fruit]:[]):[];
+  // An observed food effect remains relevant when a known tree is empty, or
+  // temporarily out of reach. Current stock and permissions remain separate.
+  const known=includeKnown?trees.flatMap(t=>t.seen_fruit?[t.seen_fruit]:[]):[];
   const targets=[...new Set([...carried.sort(),...known.sort()])].slice(0,24);
   if(!targets.length)return [];
   const keys=targets.flatMap(target=>[
@@ -29,7 +30,7 @@ export async function measuredMealFacts(db:D1Database,menu:ActionMenu,
   return targets.flatMap(target=>{
     const e=grouped.get(target);
     if(!e)return [];
-    const effect=e.minimum===e.maximum?signed(e.minimum)
+    const effect=e.minimum===e.maximum?(e.minimum===0?"unchanged":signed(e.minimum))
       :`mean ${signed(e.total/e.samples)} [${signed(e.minimum)},${signed(e.maximum)}]`;
     return [{target,fact:`eat_item(${target}): fullness ${effect} (n=${e.samples})`}];
   });

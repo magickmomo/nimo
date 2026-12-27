@@ -115,7 +115,17 @@ test("one-action managed draft, static review/validation and selected release ke
  assert.equal(review.status,"reviewed");assert.deepEqual(review.issues,[]);
  await assert.rejects(op({operation:"validate",slug:"clock",revision:saved.revision,files:["index.html","missing.js"]}),/not_found/);
  assert.equal((await op({operation:"validate",slug:"clock",revision:saved.revision,files:["index.html"]})).status,"validated");
- const edited=await op({operation:"write",slug:"clock",revision:saved.revision,file:"index.html",content:"<h1>New</h1>"});
+ const broken=await op({operation:"write",slug:"clock",revision:saved.revision,file:"index.html",content:'<script src="script.js"></script>'});
+ const brokenReview=await op({operation:"review",slug:"clock",revision:broken.revision});
+ assert.deepEqual(brokenReview.issues,["Missing local asset: script.js"]);
+ const blocked=await op({operation:"publish",slug:"clock",revision:broken.revision,files:["index.html","app.js"]});
+ assert.equal(blocked.status,"release_check_failed");assert.equal(repos.size,1);
+ const repaired=await op({operation:"write",slug:"clock",revision:broken.revision,file:"index.html",content:'<script src="app.js"></script>'});
+ const omitted=await op({operation:"validate",slug:"clock",revision:repaired.revision,files:["index.html"]});
+ assert.deepEqual(omitted.issues,["Missing local asset: app.js"]);
+ const omittedPublish=await op({operation:"publish",slug:"clock",revision:repaired.revision,files:["index.html"]});
+ assert.equal(omittedPublish.status,"release_check_failed");assert.equal(repos.size,1);
+ const edited=await op({operation:"write",slug:"clock",revision:repaired.revision,file:"index.html",content:"<h1>New</h1>"});
  await assert.rejects(op({operation:"publish",slug:"clock",revision:saved.revision,files:["index.html"]}),/stale_revision/);
  const release=await op({operation:"publish",slug:"clock",revision:edited.revision,files:["index.html"]});
  assert.equal(release.draftRevision,edited.revision);assert.equal(release.deploymentVerified,false);

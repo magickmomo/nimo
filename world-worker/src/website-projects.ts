@@ -55,6 +55,15 @@ export async function executeWebsite(env:Env,position:Point,menu:ActionMenu,call
   // public snapshots or decision-outcome logs.
   const key=resultKey(now.toISOString());
   await env.ARCHIVES.put(key,serialized);
+  if(response.ok&&result.status==="release_check_failed"&&["publish","validate"].includes(call.operation)&&
+    result.slug===call.slug&&result.revision===call.revision&&result.check==="static_entrypoint_only"&&
+    Array.isArray(result.issues)&&result.issues.length>0&&result.issues.length<=6&&
+    result.issues.every(i=>typeof i==="string"&&i.startsWith("Missing local asset: ")&&i.length<=125)){
+    // This is a confirmed check failure, not a stale revision or a publication.
+    // Keep the workspace and its private diagnostics available for a repair.
+    await advanceWebsiteInteraction(env,call,result,key,now,true);
+    return "Release not committed: local assets are missing from the selected files. Inspect the private check result; repair or select the missing files.";
+  }
   if(!response.ok||!["ok","saved","reviewed","validated","release_committed","removal_committed"].includes(String(result.status))){
     await advanceWebsiteInteraction(env,call,result,key,now,false);throw Error("Website action not confirmed");
   }
@@ -68,7 +77,7 @@ export async function executeWebsite(env:Env,position:Point,menu:ActionMenu,call
       await advanceWebsiteInteraction(env,call,result,key,now,false);throw error;
     }
   }
-  return call.operation==="review"?"Static entrypoint review retrieved; no code was run.":call.operation==="validate"?"Selected release files checked; functionality not tested.":call.operation==="publish"?"Website release committed at https://hello-nimo.github.io/"+call.slug+"/; Pages deployment not verified.":
+  return call.operation==="review"?"Static entrypoint and local asset review retrieved; no code was run.":call.operation==="validate"?"Selected release files checked; functionality not tested.":call.operation==="publish"?"Website release committed at https://hello-nimo.github.io/"+call.slug+"/; Pages deployment not verified.":
     call.operation==="unpublish"?"Website removal committed; Pages deployment not verified.":call.operation==="create"||call.operation==="write"||call.operation==="delete"||call.operation==="import"?"Private website project saved.":"Website project information retrieved.";
 }
 

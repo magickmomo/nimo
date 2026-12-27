@@ -77,6 +77,12 @@ test("sketch proof matches committed drawing ID to title and rejects abandoned o
  assert.equal(check("SKETCH_DRAWN","Added 3 pencil strokes to sketch #42; total 3."),true);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #42"),true);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #43"),false);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall."),true);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #43 on the gallery wall."),false);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall.","#42"),true);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall.","#4"),false);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall.","Red-Fruited Pause",[...drawings,{id:44,title:"Red-Fruited Pause"}]),false);
+ assert.equal(check("GALLERY_ARTWORK_HUNG","Tried to hang finished drawing #42",null),false);
  assert.equal(check("SKETCH_FINISHED","Abandoned sketch #42",null),false);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #42","Red-Fruited Pause",[...drawings,{id:44,title:"Red-Fruited Pause"}]),false);
 });

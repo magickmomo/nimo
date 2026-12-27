@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - 'world-worker/**'
+      - 'workshop-writer/**'
       - 'shared/world-model/**'
       - '.github/workflows/nimo-worker-checks.yml'
   push:
     branches: [main]
     paths:
       - 'world-worker/**'
+      - 'workshop-writer/**'
       - 'shared/world-model/**'
       - '.github/workflows/nimo-worker-checks.yml'
 
@@ -31,6 +33,8 @@ jobs:
         run: npm run typecheck --prefix world-worker
       - name: Run Worker test suite
         run: npm test --prefix world-worker
+      - name: Run Workshop writer tests
+        run: node --test workshop-writer/*.test.mjs
       - name: Exercise isolated website browser
         working-directory: world-worker
         run: |

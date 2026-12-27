@@ -69,6 +69,11 @@ export async function advanceWebsiteInteraction(env:Env,call:WebsiteAction,resul
   if(old?.slug===call.slug)await saveInteraction(env,old.slug,old.revision,fileNames(JSON.parse(old.files_json)),old.next_offset,!!old.review_attempted,!!old.review_issues,true,key,now);
   return;
  }
+ if(result.status==="release_check_failed"&&["publish","validate"].includes(call.operation)){
+  if(old?.slug===call.slug&&old.revision===result.revision)
+   await saveInteraction(env,old.slug,old.revision,fileNames(JSON.parse(old.files_json)),old.next_offset,true,false,false,key,now);
+  return;
+ }
  if(call.operation==="publish"){if(old?.slug===call.slug)await closeWebsiteInteraction(env);return;}
  const revision=call.operation==="unpublish"?result.draftRevision:result.revision;
  if(typeof revision!=="string"||!/^[a-f0-9]{40}$/.test(revision))return;

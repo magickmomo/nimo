@@ -7,6 +7,13 @@ const MIME={html:"text/html; charset=utf-8",css:"text/css; charset=utf-8",js:"te
 const CSP="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const compact=(v,n)=>String(v??"").replace(/\s+/g," ").trim().slice(0,n);
 const size=x=>new TextEncoder().encode(JSON.stringify(x)).length;
+// Long instruction pages often put their form results at the bottom.
+function pageExcerpt(value,limit){
+ const text=String(value??"").replace(/\s+/g," ").trim();
+ if(text.length<=limit)return text;
+ const head=Math.floor((limit-3)*0.55);
+ return text.slice(0,head)+" … "+text.slice(-(limit-3-head));
+}
 export function validateInput(input){
  if(!input||typeof input.slug!=="string"||input.slug.length>34||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug)||input.slug.endsWith("-draft")||input.slug==="nimo-workshop"||
   typeof input.release!=="string"||!/^[a-f0-9]{40}$/.test(input.release))throw Error("Invalid release");
@@ -39,10 +46,13 @@ async function snapshot(page){
   if(tag==="input"&&["password","file","hidden"].includes(type))return [];
   let label=String(e.getAttribute("aria-label")||Array.from(e.labels??[],x=>x.innerText).join(" ")||e.getAttribute("placeholder")||e.innerText||e.name||e.id||e.value||tag).replace(/\s+/g," ").trim().slice(0,100);
   if(tag==="select")label=(label+" Options: "+Array.from(e.options??[],o=>o.value+":"+o.text).slice(0,8).join(", ")).slice(0,100);
-  return [{target,tag,type,label}];
+  // Flags are observations only; never expose unsaved field text.
+  const required=Boolean(e.required&&["input","select","textarea"].includes(tag));
+  const hasValue=type==="checkbox"||type==="radio"?Boolean(e.checked):Boolean(e.value);
+  return [{target,tag,type,label,...(required?{required,hasValue}:{})}];
  }).slice(0,12));
  const text=await page.locator("body").innerText({timeout:2000});
- return {controls,text:compact(text,900)};
+ return {controls,text:pageExcerpt(text,900)};
 }
 const same=(a,b)=>a&&b&&a.target===b.target&&a.tag===b.tag&&a.type===b.type&&a.label===b.label;
 export async function useRelease(browser,raw,readAsset=fetchReleaseAsset){

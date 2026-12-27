@@ -1,3 +1,4 @@
+import {entrypointAssetIssues} from "./entrypoint-assets.mjs";
 // Persistent private projects and explicitly selected static releases.
 // All Git operations are limited to dedicated repos and fixed branches.
 const privateRepo="hello-nimo/nimo-workshop";
@@ -196,11 +197,14 @@ export async function operateProject(api,request,managed){
       const source=index?await content(git,draft,index):"";
       if(!index)issues.push("Missing index.html");
       else if(!source.trim())issues.push("Empty index.html");
+      else issues.push(...entrypointAssetIssues(source,files.map(f=>f.name)));
       // Keep source private and bounded; read the remaining chunks for semantic review.
       const preview=Array.from(source).slice(0,240).join("");
       return {status:"reviewed",slug:name,revision:snap.revision,hasIndex:!!index,issues,fileCount:files.length,files:files.slice(0,5).map(x=>x.name),entrypointPreview:preview,nextOffset:preview.length<source.length?preview.length:null,check:"static_entrypoint_only"};
     }
-    await releaseFiles(request.files);
+    const entries=await releaseFiles(request.files);
+    const issues=entrypointAssetIssues(entries.find(f=>f.path==="index.html").content,request.files);
+    if(issues.length)return {status:"release_check_failed",slug:name,revision:snap.revision,issues,check:"static_entrypoint_only"};
     return {status:"validated",slug:name,revision:snap.revision,hasIndex:true,check:"selected_files_readable_nonempty_entrypoint"};
   }
   if(operation==="publish"||operation==="unpublish"){
@@ -209,6 +213,10 @@ export async function operateProject(api,request,managed){
     let changes=[],selected=new Set();
     if(operation==="publish"){
       changes=await releaseFiles(request.files);
+      // The exact selected release must contain the entrypoint's local assets.
+      // Return private actionable feedback before any release repo is created or changed.
+      const issues=entrypointAssetIssues(changes.find(f=>f.path==="index.html").content,request.files);
+      if(issues.length)return {status:"release_check_failed",slug:name,revision:snap.revision,issues,check:"static_entrypoint_only"};
       selected=new Set(request.files);
       if(!record.releaseId){
         if(record.releasePending)throw Error("project_exists");
