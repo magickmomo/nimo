@@ -64,7 +64,7 @@ def soft_foot(name, parent, xyz, material):
     obj = bpy.context.object
     obj.name = name
     for vert in obj.data.vertices:
-        vert.co = tuple(copysign(abs(v)**.87, v)*d/2 for v,d in zip(vert.co, (.145,.172,.105)))
+        vert.co = tuple(copysign(abs(v)**.87, v)*d/2 for v,d in zip(vert.co, (.148,.177,.105)))
     for polygon in obj.data.polygons:
         polygon.use_smooth = True
     obj.data.materials.append(material)
@@ -82,9 +82,16 @@ def pebble(parent, material):
     colors = obj.data.color_attributes.new(name="Felt tint", type="FLOAT_COLOR", domain="POINT")
     for i, vert in enumerate(obj.data.vertices):
         x, y, z = vert.co
-        bulge = (1 - .17 * z) / 1.014
+        bulge = (1 - .19 * z) / 1.017
         radial = max(sqrt(x*x + y*y), 1e-6)**(-.10)
-        vert.co = (.382 * x * bulge * radial, .350 * y * bulge * radial - .016 * z, .375 * z)
+        # The face-facing half is slightly flatter than the full rear curve,
+        # allowing the inset faceplate to nest into the shell instead of
+        # projecting like goggles.
+        depth = .296 if y < 0 else .350
+        # Keep the lower curve broad at the leg attachments, matching the
+        # reference's low, rounded belly rather than exposing the hips.
+        height = z if z >= 0 else -abs(z)**.80
+        vert.co = (.392 * x * bulge * radial, depth * y * bulge * radial - .007 * z, .375 * height)
         tint = .974 + .026 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
         colors.data[i].color = (tint, tint, tint * .994, 1)
     obj.data.color_attributes.active_color = colors
@@ -106,7 +113,11 @@ def face_panel(name, parent, w, h, corner, rings, material):
                 a = start + k*pi/12
                 x = scale*(cx*(w/2-corner) + corner*cos(a))
                 z = scale*(cz*(h/2-corner) + corner*sin(a))
-                verts.append((x, -depth + .040 + .045*(x/(w/2))**2, .480 + z))
+                # The upper edge follows the shell's receding crown; the
+                # lower edge remains nearly flat. This keeps the profile
+                # closer to the concept's small inset panel.
+                crown_curve = .022 * max(0, z/(h/2))**2
+                verts.append((x, -depth + .091 + .030*(x/(w/2))**2 + crown_curve, .490 + z))
     n = 28
     faces = [(i*n+j, i*n+(j+1)%n, (i+1)*n+(j+1)%n, (i+1)*n+j)
              for i in range(len(rings)-1) for j in range(n)]
@@ -130,7 +141,7 @@ def face_panel(name, parent, w, h, corner, rings, material):
 
 
 def eye(name, parent, xyz, material):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=.044)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=.0415)
     obj = bpy.context.object
     obj.name = name
     obj.data.materials.append(material)
@@ -141,32 +152,32 @@ def eye(name, parent, xyz, material):
     obj.scale.y = .36
 
 
-cream = color("Cream felt shell", "FAE7B4")
-plum = color("Muted purple felt", "55465D")
-rim = color("Purple faceplate rim", "4C3D55")
-glass = color("Deep muted purple faceplate", "352F40")
-amber = color("Pale butter-yellow eyes", "FFF09D", .35)
+cream = color("Cream felt shell", "FBE7B3")
+plum = color("Muted purple felt", "44394F")
+rim = color("Purple faceplate rim", "44334E")
+glass = color("Deep muted purple faceplate", "2C2939")
+amber = color("Pale butter-yellow eyes", "FFF1A1", .35)
 root = group("Nimo")
 root.scale = (.84, .84, .84)
 leg_extension = .14
 hip_inset = .105
 body = group("Shell", (0, 0, .21 + leg_extension), root)
 pebble(body, cream)
-face_panel("Face rim", body, .525, .347, .126,
-           [(.83, .218), (.98, .302), (1, .365), (.96, .398), (.88, .410), (.05, .410)], rim)
-face_panel("Face inset", body, .489, .315, .116,
-           [(.88, .391), (1, .409), (.98, .425), (.91, .432), (.05, .432)], glass)
+face_panel("Face rim", body, .490, .358, .127,
+           [(.83, .235), (.98, .318), (1, .365), (.97, .391), (.91, .404), (.05, .404)], rim)
+face_panel("Face inset", body, .456, .330, .118,
+           [(.88, .397), (1, .409), (.98, .422), (.93, .430), (.05, .430)], glass)
 
 for sign, side in ((-1, "L"), (1, "R")):
-    ex = sign * .108
-    eye("Eye_" + side, body, (ex, -.432 + .040 + .045*(ex/(.489/2))**2-.008, .483), amber)
-    for row, y in (("Front", -.133), ("Hind", .133)):
+    ex = sign * .0975
+    eye("Eye_" + side, body, (ex, -.430 + .091 + .030*(ex/(.456/2))**2-.008, .508), amber)
+    for row, y in (("Front", -.148), ("Hind", .148)):
         # The four independent original pivots still drive the existing gait.
         # Their soles retain the original ground height.
         extension = leg_extension + hip_inset
         foot = group("Leg_" + row + "_" + side, (sign * .110, y, .245 + extension), root)
         rounded("Leg " + row + " " + side, foot, (0, 0, -.083 - extension / 2),
-                (.110, .117, .209 + extension), .045, plum, segments=3)
+                (.114, .119, .209 + extension), .045, plum, segments=3)
         soft_foot("Foot " + row + " " + side, foot, (0, -.035, -.1925 - extension), plum)
 
 def helmet_dome(parent, material):
@@ -255,24 +266,26 @@ if "--render" in sys.argv:
     scene.render.resolution_x = 560
     scene.render.resolution_y = 660
     scene.render.resolution_percentage = 100
-    scene.world.color = (.32, .32, .32)
+    scene.world.color = (.24, .21, .18)
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.exposure = .55
+    scene.view_settings.exposure = .70
+    scene.view_settings.look = "AgX - Medium High Contrast"
     def aim(obj, target):
         obj.rotation_euler = (Vector(target)-obj.location).to_track_quat("-Z", "Y").to_euler()
     def area(pos, power, size):
         light = bpy.data.lights.new("Softbox", "AREA")
         light.energy = power
+        light.color = (1.0, .97, .88)
         light.shape = "DISK"
         light.size = size
         obj = bpy.data.objects.new("Softbox", light)
         scene.collection.objects.link(obj)
         obj.location = pos
         aim(obj, (0, 0, .5))
-    area((-3, -4, 5), 460, 4)
-    area((2, 3, 4), 340, 4)
-    area((3, -3, 2.5), 85, 3)
-    floor = color("Warm ivory studio floor", "EFE4D4")
+    area((-3, -4, 5), 690, 3.5)
+    area((2, 3, 4), 360, 4)
+    area((3, -3, 2.5), 55, 3)
+    floor = color("Warm ivory studio floor", "F7E7D0")
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -.004))
     bpy.context.object.data.materials.append(floor)
     camera = bpy.data.cameras.new("Turnaround")
@@ -281,8 +294,8 @@ if "--render" in sys.argv:
     scene.camera = cam
     camera.type = "ORTHO"
     camera.ortho_scale = 1.28
-    for name, angle in (("pebble-preview", .49), ("pebble-front", 0), ("pebble-side", pi/2)):
-        cam.location = (4*sin(angle), -4*cos(angle), 1.85 if name == "pebble-preview" else .70)
+    for name, angle in (("pebble-preview", .44), ("pebble-front", 0), ("pebble-side", pi/2)):
+        cam.location = (4*sin(angle), -4*cos(angle), 1.77 if name == "pebble-preview" else .70)
         aim(cam, (0, 0, .47))
         scene.render.filepath = str(dst / (name + ".png"))
         bpy.ops.render.render(write_still=True)

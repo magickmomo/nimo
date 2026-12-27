@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import {Box3,Raycaster,Vector3} from "three";
+import {Box3,OrthographicCamera,Raycaster,Vector3} from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 
 test("pebble Nimo is a lightweight, self-contained lower-heavy shell with a plain face",async()=>{
@@ -53,5 +53,52 @@ test("pebble Nimo is a lightweight, self-contained lower-heavy shell with a plai
       const box=new Box3().setFromObject(boot,true);
       assert.ok(Math.abs(box.min.y)<.005,"each foot should be grounded");
     }
+  }
+});
+
+// Measure the authored mesh from the reference-matching three-quarter view.
+// Values are relative to the full crown-to-sole character height, not pixels
+// or world units. This catches silhouette drift without screenshot lighting.
+test("pebble's faceplate and eyes stay close to the concept proportions",async()=>{
+  const bytes=readFileSync(new URL("../public/models/world-005/nimo-pebble.glb",import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,"");
+  const body=scene.getObjectByName("Outer_shell");
+  const rim=scene.getObjectByName("Face_rim");
+  const face=scene.getObjectByName("Face_inset");
+  scene.getObjectByName("MiningHelmet").removeFromParent();
+  scene.updateMatrixWorld(true);
+  const camera=new OrthographicCamera(-1,1,1,-1,.1,100);
+  camera.position.set(4*Math.sin(.44),1.77,4*Math.cos(.44));
+  camera.lookAt(0,.47,0);
+  camera.updateMatrixWorld(true);
+  function projected(nodes){
+    const bounds=new Box3();
+    for(const node of nodes){
+      const positions=node.geometry.getAttribute("position");
+      for(let i=0;i<positions.count;i++){
+        bounds.expandByPoint(new Vector3().fromBufferAttribute(positions,i).applyMatrix4(node.matrixWorld).project(camera));
+      }
+    }
+    return bounds;
+  }
+  const all=[];
+  scene.traverse(o=>{if(o.isMesh)all.push(o)});
+  const full=projected(all),shell=projected([body]),panel=projected([rim,face]);
+  const h=full.max.y-full.min.y;
+  const reference=(actual,expected,label,tolerance=.024)=>{
+    assert.ok(Math.abs(actual-expected)<tolerance,`${label}: ${actual.toFixed(3)} should be near ${expected}`);
+  };
+  // Original study: shell x=1074, apex y=125, soles y=675.
+  // Purple panel spans x=1094..1315 and y=199..381 (approximately).
+  reference((shell.max.x-shell.min.x)/h,.655,"shell width");
+  reference((shell.max.y-shell.min.y)/h,.645,"shell height");
+  reference((panel.min.x-shell.min.x)/h,.036,"panel inset from shell's left edge");
+  reference((shell.max.y-panel.max.y)/h,.135,"crown to faceplate");
+  reference((panel.max.x-panel.min.x)/h,.404,"faceplate width");
+  reference((panel.max.y-panel.min.y)/h,.333,"faceplate height");
+  const eyes=["Eye_L","Eye_R"].map(name=>scene.getObjectByName(name).getWorldPosition(new Vector3()).project(camera)).sort((a,b)=>a.x-b.x);
+  for(const [eye,x,y] of [[eyes[0],.123,.289],[eyes[1],.280,.316]]){
+    reference((eye.x-shell.min.x)/h,x,"eye horizontal placement");
+    reference((shell.max.y-eye.y)/h,y,"eye vertical placement");
   }
 });
