@@ -136,3 +136,5 @@ jobs:
         run: cd web && node --test tests/requests-implemented-tab.test.mjs
       - name: Movement timeline regression tests
         run: cd web && node --test tests/movement-timeline.test.mjs tests/offline-world-journey.test.mjs
+      - name: Verify Nimo character models and visor fitting
+        run: cd web && node --test tests/three-nimo-*.test.mjs
