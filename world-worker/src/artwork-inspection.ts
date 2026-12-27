@@ -1,4 +1,5 @@
 import type {SketchStroke} from "./sketchbook";
+import {ellipseBounds} from "../../shared/world-model/sketch-stroke";
 import {budgetFetch, budgetSnapshot, type BudgetEnv} from "./api-budget";
 
 export const ARTWORK_INSPECTION_COST=10;
@@ -22,7 +23,29 @@ function brush(pixels:Uint8Array,x:number,y:number,width:number,r:number,g:numbe
   }
  }
 }
-/** Rasterize the saved polyline exactly as an image, not as text for the vision model. */
+/** Fill an even-odd polygon using scanline intersections, or an ellipse's
+ * horizontal span. Work is bounded by the canvas and at most 24 vertices. */
+function filledSpans(stroke:SketchStroke,paint:(x:number,y:number)=>void){
+ for(let y=0;y<HEIGHT;y++){
+  const scan=y+.5, crossings:number[]=[];
+  if(stroke.shape==="ellipse"){
+   const {cx,cy,rx,ry}=ellipseBounds(stroke.points);
+   if(!rx||!ry||Math.abs(scan-cy)>=ry)continue;
+   const half=rx*Math.sqrt(1-((scan-cy)/ry)**2);
+   crossings.push(cx-half,cx+half);
+  }else{
+   const points=stroke.points;
+   for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const [ax,ay]=points[j],[bx,by]=points[i];
+    if((ay>scan)!==(by>scan))crossings.push(ax+(scan-ay)*(bx-ax)/(by-ay));
+   }
+   crossings.sort((a,b)=>a-b);
+  }
+  for(let i=0;i+1<crossings.length;i+=2)
+   for(let x=Math.max(0,Math.ceil(crossings[i]-.5));x<Math.min(WIDTH,Math.ceil(crossings[i+1]-.5));x++)paint(x,y);
+ }
+}
+/** Rasterize saved marks, preserving draw order and blending once per mark. */
 export function artworkPixels(strokes:readonly SketchStroke[],paper="#faf5e9"):Uint8Array{
  const pixels=new Uint8Array(WIDTH*HEIGHT*4);
  const colour=/^#[0-9a-f]{6}$/i.test(paper)?parseInt(paper.slice(1),16):0xfaf5e9;
@@ -30,16 +53,35 @@ export function artworkPixels(strokes:readonly SketchStroke[],paper="#faf5e9"):U
  let coverage:Uint8Array|undefined;
  for(const stroke of strokes){
   if(!/^#[0-9a-f]{6}$/i.test(stroke.color))continue;
-  const r=parseInt(stroke.color.slice(1,3),16),g=parseInt(stroke.color.slice(3,5),16),b=parseInt(stroke.color.slice(5,7),16);
+  const ink=stroke.media==="eraser"?colour:parseInt(stroke.color.slice(1),16);
+  const r=ink>>16,g=(ink>>8)&255,b=ink&255;
   const opacity=Number.isFinite(stroke.opacity)?Math.min(1,Math.max(0,stroke.opacity!)):1;
   if(opacity<=0)continue;
   const mask=opacity<1?(coverage??=new Uint8Array(WIDTH*HEIGHT)):undefined;
   mask?.fill(0);
-  const width=Math.min(stroke.media==="brush"?16:8,Math.max(1,stroke.width));
-  for(let i=1;i<stroke.points.length;i++){
+  const width=Math.min(stroke.media==="eraser"?32:stroke.media==="brush"?16:8,Math.max(1,stroke.width));
+  if(stroke.shape&&stroke.points.length>=2)filledSpans(stroke,(x,y)=>{
+   const index=y*WIDTH+x;
+   if(mask)mask[index]=1;
+   else{const at=index*4;pixels[at]=r;pixels[at+1]=g;pixels[at+2]=b;}
+  });
+  else for(let i=1;i<stroke.points.length;i++){
    const [ax,ay]=stroke.points[i-1],[bx,by]=stroke.points[i];
-   const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)*2));
-   for(let t=0;t<=steps;t++)brush(pixels,ax+(bx-ax)*t/steps,ay+(by-ay)*t/steps,width,r,g,b,mask);
+   if(stroke.media==="eraser"){
+    // A wide eraser is a capsule, not thousands of overlapping circular dabs.
+    const radius=width/2+.25,dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
+    for(let y=Math.max(0,Math.floor(Math.min(ay,by)-radius));y<=Math.min(HEIGHT-1,Math.ceil(Math.max(ay,by)+radius));y++)
+     for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-radius));x<=Math.min(WIDTH-1,Math.ceil(Math.max(ax,bx)+radius));x++){
+      const t=len2?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len2)):0;
+      if((x-ax-t*dx)**2+(y-ay-t*dy)**2>radius*radius)continue;
+      const index=y*WIDTH+x;
+      if(mask)mask[index]=1;
+      else{const at=index*4;pixels[at]=r;pixels[at+1]=g;pixels[at+2]=b;}
+     }
+   }else{
+    const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)*2));
+    for(let t=0;t<=steps;t++)brush(pixels,ax+(bx-ax)*t/steps,ay+(by-ay)*t/steps,width,r,g,b,mask);
+   }
   }
   // Blend only once per saved stroke, even where its sampled segments overlap.
   if(mask)for(let i=0;i<mask.length;i++)if(mask[i]){

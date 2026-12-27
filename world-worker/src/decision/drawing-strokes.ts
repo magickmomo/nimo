@@ -18,11 +18,11 @@ function normalizeStroke(raw: unknown) {
   const geometry = record(mark.geometry);
   if (!geometry) throw Error("Invalid stroke");
   const { shape } = geometry;
-  if (shape !== "line" && shape !== "curve") throw Error("Choose line or curve");
+  if (shape !== "line" && shape !== "curve" && shape !== "polygon" && shape !== "ellipse") throw Error("Choose line, curve, polygon or ellipse");
   const points = shape === "curve"
     ? [geometry.start, geometry.control, geometry.end]
     : geometry.points;
-  return { mark: { shape, points, color, width: mark.width, media: mark.media }, corrected };
+  return { mark: { shape, points, color, width: mark.width, media: mark.media, opacity: mark.opacity }, corrected };
 }
 
 /** Repair only equivalent formatting; never invent control points or clamp the artwork.

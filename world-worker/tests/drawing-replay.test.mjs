@@ -5,7 +5,7 @@ import {drawingFixture,capturedAt} from "../scripts/drawing-replay-fixture.mjs";
 const moves=[
  {action:"sketch",operation:"review",target:1},
  {action:"sketch",operation:"undo",target:1},
- {action:"sketch",operation:"draw",target:1,strokes:[{points:[[30,110],[35,55]],color:"#193155",width:6,media:"pencil",shape:"line"}]},
+ {action:"sketch",operation:"draw",target:1,strokes:[{points:[[30,110],[35,55]],color:"#193155",width:6,media:"pencil",shape:"line"},{media:"pencil",color:"#334455",width:1,opacity:.5,geometry:{shape:"ellipse",points:[[40,40],[80,80]]}},{media:"eraser",color:"#000000",width:5,opacity:null,geometry:{shape:"line",points:[[48,55],[58,55]]}}]},
  {action:"sketch",operation:"finish",target:1,status:"finished"},
  {action:"remember",text:"Offline probe"},
 ];

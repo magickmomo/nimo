@@ -86,3 +86,16 @@ works without image support and is the proposed default. Visual is opt-in
 until a representative provider replay and the 6,000-token decision ceiling are checked on the final candidate. A synthetic paid replay on the original branch confirmed Luna accepted ten images (maximum 4,506 provider input tokens); the rebased candidate additionally compacts incidental active-drawing context.
 The independent finished-art inspection still costs ten garden coins, now
 also reserving its API charge against the existing cognition ledger.
+
+### Expressive marks
+
+The existing `sketch/draw` action accepts up to eight marks per turn (160
+per drawing). In addition to lines and quadratic curves, polygon geometry
+takes 3–24 vertices for a filled area, and ellipse geometry takes two
+opposite bounding-box corners. Opacity is optional (null uses the historic
+pencil/brush default), in the range 0–1, saved to hundredth precision. A
+line or curve using the eraser medium paints toward the current paper
+colour, with width 1–32; like other marks it is undoable and does not
+delete existing geometry. A translucent polygon can be used as a wash.
+All mark types use the same compositing order for review and inspection.
+There is no new tool, model call, migration, or change to drawing limits.

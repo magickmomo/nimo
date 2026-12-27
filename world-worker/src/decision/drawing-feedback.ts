@@ -1,7 +1,7 @@
 import type {SketchStroke} from "../sketchbook";
 import {artworkPixels, artworkPng, base64} from "../artwork-inspection";
 
-export const drawingGuidance="Top-left origin; +x right, +y down. Choose composition, colour and detail freely to suit your intention. Review/revise when useful.";
+export const drawingGuidance="Origin top-left; x right, y down. Choose composition, colour and detail freely. Review/revise when useful.";
 export type DrawingFeedbackMode="baseline"|"guidance"|"spatial"|"visual";
 export const drawingMode=(mode?:string):DrawingFeedbackMode=>mode==="guidance"||mode==="spatial"||mode==="visual"?mode:"baseline";
 
@@ -32,7 +32,7 @@ export function spatialSummary(strokes:readonly SketchStroke[],paper:string){
   const area=(right-left)*(bottom-top+1);
   if(area>best){best=area;empty=[left*20,top*20,right*20,(bottom+1)*20];}
  }
- const recent=strokes.slice(-3).map(s=>{
+ const recent=strokes.slice(-2).map(s=>{
   const xs=s.points.map(p=>p[0]),ys=s.points.map(p=>p[1]);
   return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
  });
@@ -48,10 +48,10 @@ export async function canvasImage(strokes:readonly SketchStroke[],paper:string,g
 
 /** Compact actor card, leaving the full deterministic structure available for tests. */
 export function spatialCard(s:ReturnType<typeof spatialSummary>){
- if(!s.centre)return "No visible marks"+(s.recentBounds.length?"; recent boxes "+s.recentBounds.map(b=>b.join(",")).join(";"):"");
+ if(!s.centre)return "No visible marks"+(s.recentBounds.length?"; boxes "+s.recentBounds.map(b=>b.join(",")).join(";"):"");
  return "Ink "+s.coveragePct+"%; TL/TR/BL/BR "+s.quadrantsPct.join("/")+"%; centroid "+s.centre.join(",")+
-  "; colours (% ink) "+s.dominantVisibleColours.map(([c,n])=>c+":"+n).join(" ")+
-  "; recent boxes "+s.recentBounds.map(b=>b.join(",")).join(";")+
-  "; empty box "+(s.largestEmptyRect?.join(",")??"none")+
-  "; 20px grid .empty :sparse +partial #dense /rows "+s.map;
+  "; ink colours% "+s.dominantVisibleColours.map(([c,n])=>c+":"+n).join(" ")+
+  "; boxes "+s.recentBounds.map(b=>b.join(",")).join(";")+
+  "; empty "+(s.largestEmptyRect?.join(",")??"none")+
+  "; 20px grid .empty :sparse +partial #dense / "+s.map;
 }

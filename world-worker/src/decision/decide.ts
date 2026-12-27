@@ -373,7 +373,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,leanContext?4:1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
-    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,fullerGardenEdit?(drawingContext&&m.priorityEvidenceId===undefined&&!/food|eat|fruit|hunger|fullness/i.test(m.subject+" "+m.statement)?60:160):450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,fullerGardenEdit?(drawingContext&&m.priorityEvidenceId===undefined&&!/food|eat|fruit|hunger|fullness/i.test(m.subject+" "+m.statement)?48:160):450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
@@ -388,7 +388,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       directions:perception.directions.map(d=>compactSpatial?{direction:d.direction,canMove:d.canMove,blockedBy:d.blockedBy,objectId:d.objectId,canInspect:menu.inspectDirections.includes(d.direction)}:{...d,canInspect:menu.inspectDirections.includes(d.direction)})},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,drawingContext?70:120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,drawingContext?55:100)??null:next_step}:{})})):projects,
+    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,drawingContext?42:120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,drawingContext?30:100)??null:next_step}:{})})):projects,
     creatorRequests:(leanContext?creatorRequests.filter(r=>r.status!=="implemented"):creatorRequests).slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,leanContext?1:2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
@@ -398,15 +398,15 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       ...(spatialArt?{spatial:spatialCard(spatialArt)}:{recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
       }))}),
-      ...(activeArt&&artMode!=="baseline"?{drawingGuidance,...(artMode==="visual"&&model==="gpt-6-luna"?{review:"Review sketch to see a coordinate-grid overlay on the next decision."}:{})}:{}),
-      tools:drawingContext?"#RRGGBB; pencil 1–8; brush 1–16; x0–240 y0–180.":"#RRGGBB. Pencil width 1–8; brush 1–16. [x 0–240,y 0–180].",
+      ...(activeArt&&artMode!=="baseline"?{drawingGuidance,...(artMode==="visual"&&model==="gpt-6-luna"?{review:"Review for grid overlay."}:{})}:{}),
+      tools:"#RRGGBB; width pencil 1–8 brush 1–16 eraser 1–32 (paper); opacity 0–1/null; filled polygon 3+ vertices, ellipse opposite corners.",
     }:null,...(showRecentArt&&(!drawingContext||sketchbook.drawings.some(d=>d.id!==activeArt?.id))?{recent:(activeArt&&artMode!=="baseline"?sketchbook.drawings.filter(d=>d.id!==activeArt.id).slice(0,2):sketchbook.drawings.slice(0,leanContext?2:5)).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     ...(allowDocuments?{workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision}))}:{}),
     food:{inventory:fullerGardenEdit?food.inventory.map(({fruit})=>({fruit})):food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
     ...(menu.worldEditing?{worldEditing:{...menu.worldEditing,trowel:"store_001: "+itemDefinition("trowel").buyPrice+" coins, 1 slot, reusable. Edit a patch in reach to an empty direction adjacent to you, or clear.",...(!vending.inspected?{coins:vending.coins}:{})}}:{}),
     garden:{inventory:fullerGardenEdit?garden.inventory.map(({kind,water_units})=>({kind,...(kind==="watering_can"?{water_units}:{})})):garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
-    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>drawingContext?[i.id,i.available?i.price:null]:[i.id,i.available?i.price+" coins":"Unavailable",...(!fullerGardenEdit||menu.vendingItemIds.some(id=>id!=="trowel")?[i.description]:[])]):vending.items,...(drawingContext?{itemFields:"id,coins (null unavailable)"}:{})}:{inspected:false})}} : {}),
+    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>drawingContext?[i.id,i.available?i.price:null]:[i.id,i.available?i.price+" coins":"Unavailable",...(!fullerGardenEdit||menu.vendingItemIds.some(id=>id!=="trowel")?[i.description]:[])]):vending.items,...(drawingContext?{itemFields:"id,coins (null=unavailable)"}:{})}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:genericMode?undefined:compact?menu.tools:offeredActions,
     capabilityCatalogue:genericMode?undefined:capabilityCatalogue.filter(c=>

@@ -75,6 +75,7 @@ test("sketch proof matches committed drawing ID to title and rejects abandoned o
  const check=(action,content,contains="Red-Fruited Pause",rows=drawings)=>matchesCompletionEvent({action,contains},{kind:"tool",action,content},{sketchbook:{drawings:rows}});
  assert.equal(check("SKETCH_STARTED","Started sketch: Red-Fruited Pause. Paper #fff. Intention: study a tree"),true);
  assert.equal(check("SKETCH_DRAWN","Added 3 pencil strokes to sketch #42; total 3."),true);
+ assert.equal(check("SKETCH_DRAWN","Added 3 drawing marks to sketch #42; total 3."),true);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #42"),true);
  assert.equal(check("SKETCH_FINISHED","Finished drawing #43"),false);
  assert.equal(check("GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall."),true);
