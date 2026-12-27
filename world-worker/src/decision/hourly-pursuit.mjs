@@ -169,7 +169,7 @@ export function matchesCompletionEvent(requirement,event,raw){
  }
  if(event.action==="SKETCH_STARTED"){
    const title=/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(content)?.[1];
-   return !!title&&(wanted===null||matchesEntityTarget(event.action,wanted,event.entities??[],[title]));
+   return !!title&&(wanted===null||matchesEntityTarget(event.action,wanted,event.entities??[],[title,...(event.sketchTitleAliases??[])]));
  }
  if(["SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG"].includes(event.action)){
    const id=event.action==="SKETCH_DRAWN"
@@ -219,7 +219,7 @@ export function bindSelectedEntities(selected,raw){
 export function pinReceipt(requirements,index,event){
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
  const title=event.action==="SKETCH_STARTED"?/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(event.content)?.[1]:undefined;
- return title&&ref?pinCreatedEntity(requirements,index,title,ref):requirements;
+ return title&&ref?pinCreatedEntity(requirements,index,requirements[index]?.contains??title,ref):requirements;
 }
 export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
  let current=null, status=null, baselineId=0, evidence=new Map();
