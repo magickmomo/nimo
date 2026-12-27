@@ -111,7 +111,7 @@ test('pebble Nimo retains the live four-leg animation modes', {skip:typeof nodeM
 
 });
 
-test("pebble asset changes only the body and offsets the old face, keeping all four legs and gear",()=>{
+test("pebble asset refits the original face proportions while keeping all four legs and gear",()=>{
  const load=name=>{const bytes=readFileSync(new URL('../public/models/world-005/'+name+'.glb',import.meta.url));assert.ok(bytes.length<250000);return JSON.parse(bytes.toString("utf8",20,20+bytes.readUInt32LE(12)));};
  const old=load("nimo"),pebble=load("nimo-pebble");
  const get=(g,name)=>{const node=g.nodes.find(n=>n.name===name);assert.ok(node,name);return node;};
@@ -132,10 +132,16 @@ test("pebble asset changes only the body and offsets the old face, keeping all f
  assert.ok(bounds(pebble,"Outer shell").max[0]>bounds(old,"Outer shell").max[0]);
  assert.ok(bounds(pebble,"Outer shell").max[2]>bounds(old,"Outer shell").max[2]);
  same([bounds(old,"Outer shell").max[1]],[bounds(pebble,"Outer shell").max[1]]);
- for(const name of ["Face rim","Face inset","Eye_L","Eye_R"]){
+ for(const name of ["Face rim","Face inset"]){
+  const a=bounds(old,name),b=bounds(pebble,name);
+  assert.ok(Math.abs((b.max[0]-b.min[0])/(a.max[0]-a.min[0])-.92)<.001);
+  assert.ok(Math.abs((b.max[1]-b.min[1])/(a.max[1]-a.min[1])-.97)<.001);
+  assert.ok(get(pebble,name).translation[2]>get(old,name).translation[2]);
+ }
+ for(const name of ["Eye_L","Eye_R"]){
   same(bounds(old,name).min,bounds(pebble,name).min);
   same(bounds(old,name).max,bounds(pebble,name).max);
-  assert.ok(get(pebble,name).translation[2]>get(old,name).translation[2]);
+  assert.ok(Math.abs(get(pebble,name).translation[0]/get(old,name).translation[0]-.92)<.001);
  }
  assert.ok(!pebble.nodes.some(n=>n.name.includes("strap")));
 });

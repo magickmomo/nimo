@@ -75,7 +75,7 @@ def soft_form(name, parent, xyz, dimensions, power, material, mottled=False):
         coords = tuple(copysign(abs(c) ** power, c) * d / 2 for c, d in zip((x, y, z), dimensions))
         if pebble and name == "Outer shell":
             # Rounder, broad lower cheeks with an understated narrow dome.
-            taper = 1 - .19 * z
+            taper = 1 - .13 * z
             coords = (coords[0] * taper, coords[1] * taper, coords[2])
         vert.co = coords
     if mottled:
@@ -117,14 +117,16 @@ leg_extension = .14
 # Start the hip pivots inside the shell, not at the rounded underside.
 hip_inset = .105
 body = group("Shell", (0, 0, .21 + leg_extension), root)
-soft_form("Outer shell", body, (0, 0, .389), (.72, .61, .75) if pebble else (.66, .55, .75), .98 if pebble else .75, cream, mottled=True)
+soft_form("Outer shell", body, (0, 0, .389), (.76, .65, .75) if pebble else (.66, .55, .75), .98 if pebble else .75, cream, mottled=True)
 # Preserve the old faceplate and move it only enough to clear the curved shell.
-face_offset = .026 if pebble else 0
-face_panel("Face rim", body, (0, -.237-face_offset, .454), .548, .378, .132, .165, plum)
-face_panel("Face inset", body, (0, -.294-face_offset, .459), .497, .325, .063, .155, glass)
+face_offset = .038 if pebble else 0
+face_width = .92 if pebble else 1
+face_height = .97 if pebble else 1
+face_panel("Face rim", body, (0, -.237-face_offset, .454), .548*face_width, .378*face_height, .132, .165, plum)
+face_panel("Face inset", body, (0, -.294-face_offset, .459), .497*face_width, .325*face_height, .063, .155, glass)
 
 for sign, side in ((-1, "L"), (1, "R")):
-    eye("Eye_" + side, body, (sign * .107, -.326-face_offset, .465), amber)
+    eye("Eye_" + side, body, (sign * .107 * face_width, -.326-face_offset, .465), amber)
     for row, y, w in (("Front", -.115, .087), ("Hind", .127, .087)):
         # Preserve the standing height and sole position as we move the hip in.
         extension = leg_extension + hip_inset
@@ -204,3 +206,4 @@ lamp_part(helmet, "Lamp warm lens", -.347, .058, .014, lens)
 
 output = Path(__file__).resolve().parents[1] / ("public/models/world-005/nimo-pebble.glb" if pebble else "public/models/world-005/nimo.glb")
 bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_apply=True, export_vertex_color="ACTIVE")
+
