@@ -27,14 +27,14 @@ test("rounded Nimo wears the actual onion visor, with visible eyes and a snug st
   assert.ok(shell.position.equals(oldPosition));
   assert.equal(shell.getObjectByName("MiningHelmet"),oldHelmet);
   assert.equal(oldEye.visible,false);
-  assert.equal(shell.getObjectByName("Face inset").visible,false);
-  assert.equal(shell.getObjectByName("Face rim").visible,false);
+  assert.equal(shell.getObjectByName("Face_inset").visible,false);
+  assert.equal(shell.getObjectByName("Face_rim").visible,false);
   assert.equal(fitted.eyes.length,2);
   for(const eye of fitted.eyes){
     assert.equal(eye.parent,shell,"sleep/blink uses the original shell-local eye positions");
     assert.equal(eye.material.name,onion.getObjectByName(eye.name).material.name);
   }
-  const lens=fitted.visor.getObjectByName("Recessed smoked glass");
+  const lens=fitted.visor.getObjectByName("Recessed_smoked_glass");
   const donorLens=onion.getObjectByName(lens.name);
   assert.equal(lens.geometry.getAttribute("position").count,donorLens.geometry.getAttribute("position").count);
   assert.notEqual(lens.geometry,donorLens.geometry);
@@ -46,8 +46,8 @@ test("rounded Nimo wears the actual onion visor, with visible eyes and a snug st
     assert.ok(hits.length);
     assert.equal(hits[0].object,eye,"glass must not hide the gold eye");
   }
-  const strap=fitted.visor.getObjectByName("Continuous visor strap");
-  const body=shell.getObjectByName("Outer shell");
+  const strap=fitted.visor.getObjectByName("Continuous_visor_strap");
+  const body=shell.getObjectByName("Outer_shell");
   for(const origin of [new Vector3(1,.465,0),new Vector3(-1,.465,0),new Vector3(0,.465,-1)]){
     const dir=new Vector3(-origin.x,0,-origin.z).normalize();
     const ray=new Raycaster(origin,dir);
@@ -66,5 +66,5 @@ test("missing visor asset leaves the original face untouched",async()=>{
   const shell=round.getObjectByName("Shell");
   assert.equal(fitOnionVisor(shell,new Group()),undefined);
   assert.equal(shell.getObjectByName("Eye_L").visible,true);
-  assert.equal(shell.getObjectByName("Face inset").visible,true);
+  assert.equal(shell.getObjectByName("Face_inset").visible,true);
 });
