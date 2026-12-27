@@ -111,20 +111,26 @@ def pebble(parent, material):
 
 
 def face_panel(name, parent, w, h, corner, rings, material):
-    # Rounded-rectangle cross sections with a gentle horizontal bow. The
-    # back tucks inside the egg; the front stays flat enough for round eyes.
+    # Rounded-rectangle cross sections. The roof stays at almost one
+    # height from the recessed shell attachment to the rounded front edge.
+    # At the bottom the face narrows into the shell, forming a shallow wedge.
     verts = []
-    for scale, depth in rings:
+    for scale, depth, roof_scale in rings:
         for cx, cz, start in ((1, 1, 0), (-1, 1, pi/2), (-1, -1, pi), (1, -1, 3*pi/2)):
             for k in range(11):
                 a = start + k*pi/20
                 x = scale*(cx*(w/2-corner) + corner*cos(a))
-                z = scale*(cz*(h/2-corner) + corner*sin(a))
-                # The upper edge follows the shell's receding crown; the
-                # lower edge remains nearly flat. This keeps the profile
-                # closer to the concept's small inset panel.
-                crown_curve = .013 * max(0, z/(h/2))**2
-                verts.append((x, -depth + .091 + .030*(x/(w/2))**2 + crown_curve, .491 + z))
+                section_z = cz*(h/2-corner) + corner*sin(a)
+                z = scale * section_z
+                # Independent roof height keeps the top straight in profile,
+                # while preserving the rounded front silhouette and corners.
+                if section_z > 0:
+                    z += (roof_scale-scale) * section_z * (section_z/(h/2))**2
+                # The front is nearly vertical. Its lower edge retreats a
+                # little, bringing the wedge into the shell without moving eyes.
+                lower_taper = .019 * max(0, -z/(h/2))**2
+                upper_bevel = .002 * max(0, z/(h/2))**2
+                verts.append((x, -depth + .091 + .030*(x/(w/2))**2 + lower_taper + upper_bevel, .491 + z))
     n = 44
     faces = [(i*n+j, i*n+(j+1)%n, (i+1)*n+(j+1)%n, (i+1)*n+j)
              for i in range(len(rings)-1) for j in range(n)]
@@ -171,9 +177,9 @@ hip_inset = .105
 body = group("Shell", (0, 0, .21 + leg_extension), root)
 pebble(body, cream)
 face_panel("Face rim", body, .484, .350, .146,
-           [(.83, .235), (.98, .315), (1, .365), (.975, .391), (.91, .404), (.05, .404)], rim)
+           [(.06, .140, .06), (.89, .265, 1), (.98, .315, 1), (1, .365, 1), (.975, .391, .994), (.91, .404, .95), (.05, .404, .05)], rim)
 face_panel("Face inset", body, .462, .324, .138,
-           [(.88, .397), (1, .409), (.98, .422), (.93, .430), (.05, .430)], glass)
+           [(.88, .397, .88), (1, .409, 1), (.98, .422, .98), (.93, .430, .93), (.05, .430, .05)], glass)
 
 # Rear legs sit in the shell's shade. Separate materials preserve
 # that depth in the garden, where the character does not self-shadow.

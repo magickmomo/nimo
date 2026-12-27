@@ -102,3 +102,31 @@ test("pebble's faceplate and eyes stay close to the concept proportions",async()
     reference((shell.max.y-eye.y)/h,y,"eye vertical placement");
   }
 });
+
+test("the visor has a flat roof, nearly vertical face and tapered lower edge",async()=>{
+  const bytes=readFileSync(new URL("../public/models/world-005/nimo-pebble.glb",import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,"");
+  scene.updateMatrixWorld(true);
+  const shell=scene.getObjectByName("Shell"),body=scene.getObjectByName("Outer_shell");
+  const rim=scene.getObjectByName("Face_rim"),face=scene.getObjectByName("Face_inset");
+  const p=rim.geometry.getAttribute("position");
+  const roof=[];
+  for(let i=0;i<p.count;i++){
+    const x=Math.abs(p.getX(i)),y=p.getY(i),z=p.getZ(i);
+    if(x>.04&&x<.12&&y>.648&&z>.16&&z<.300)roof.push({y,z});
+  }
+  assert.ok(roof.length>0);
+  const span=key=>Math.max(...roof.map(p=>p[key]))-Math.min(...roof.map(p=>p[key]));
+  assert.ok(span("z")>.10,"roof should extend from front to the shell");
+  assert.ok(span("y")<.006,"roof should remain level across its depth");
+  function profile(y){
+    const ray=new Raycaster(shell.localToWorld(new Vector3(0,y,1)),new Vector3(0,0,-1));
+    const outer=ray.intersectObjects([rim,face],false)[0].point.z;
+    const skin=ray.intersectObject(body,false)[0].point.z;
+    return {outer,gap:outer-skin};
+  }
+  assert.ok(Math.abs(profile(.58).outer-profile(.40).outer)<.012,"face is nearly vertical");
+  assert.ok(profile(.64).gap>.09,"roof projects ahead of the receding crown");
+  assert.ok(profile(.34).gap<.025,"lower edge tucks close to the shell");
+  assert.ok(profile(.34).gap>0,"lower edge stays outside the shell");
+});
