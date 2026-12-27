@@ -8,22 +8,28 @@ import {makeNimoThought} from "./three-nimo-thought";
 import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
+import {fitOnionVisor} from "./three-nimo-visor";
 
 const ASSET="/models/world-005/nimo.glb?v=felt-capsule-preview";
+const VISOR_ASSET="/models/world-005/nimo-onion.glb?v=sprout-refine";
 const FRONT=0;
 
 // No rig, network polling or additional animation loop. The route supplies
 // the gait phase, and the renderer's existing wind frames supply idle time.
 export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requestDraw:()=>void){
-  const {scene}=await new GLTFLoader().loadAsync(ASSET);
-  if(isDisposed()){disposeThreeShop(scene);return;}
+  const loader=new GLTFLoader();
+  const [{scene},donor]=await Promise.all([
+    loader.loadAsync(ASSET),loader.loadAsync(VISOR_ASSET).catch(()=>undefined),
+  ]);
+  if(isDisposed()){disposeThreeShop(scene);if(donor)disposeThreeShop(donor.scene);return;}
   const shell=scene.getObjectByName("Shell");
   const helmet=scene.getObjectByName("MiningHelmet");
-  const leftEye=scene.getObjectByName("Eye_L"),rightEye=scene.getObjectByName("Eye_R");
+  let leftEye=scene.getObjectByName("Eye_L"),rightEye=scene.getObjectByName("Eye_R");
   const frontLeft=scene.getObjectByName("Leg_Front_L"),frontRight=scene.getObjectByName("Leg_Front_R");
   const hindLeft=scene.getObjectByName("Leg_Hind_L"),hindRight=scene.getObjectByName("Leg_Hind_R");
   if(!shell||!helmet||!leftEye||!rightEye||!frontLeft||!frontRight||!hindLeft||!hindRight){
     disposeThreeShop(scene);
+    if(donor)disposeThreeShop(donor.scene);
     throw new Error("Incomplete Nimo model");
   }
   // Diagonal legs alternate so he walks on four little feet.
@@ -36,6 +42,12 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   const {pivot}=groundImportedModel(scene);
   shell.add(helmet);
   helmet.visible=false;
+  // Preserve the original model pivot and helmet position. Only replace its face.
+  if(donor){
+    const fitted=fitOnionVisor(shell,donor.scene);
+    if(fitted)[leftEye,rightEye]=fitted.eyes;
+    disposeThreeShop(donor.scene);
+  }
   const object=new Group();
   object.add(pivot);
   illustrateGardenProp(pivot,ramp);
