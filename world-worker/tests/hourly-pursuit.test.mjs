@@ -130,3 +130,34 @@ test("dry-run review receipt verifies only exact utility ID, never a passed test
  assert.equal(check("plot-check",{...receipt,action:"CREATED_TOOL_OK"}),false);
  assert.equal(check("plot-check",{...receipt,content:"Test passed for plot-check"}),false);
 });
+
+test("hourly drawing plan pins a title to the selected ID even after the catalogue changes",async()=>{
+ const t=Date.parse(raw.at),proof={events:[{action:"GALLERY_ARTWORK_HUNG",contains:"Quiet tree"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null};
+ const ctl=hourlyController({choose:async()=>({...answer,selected:{...answer.selected,completionProof:proof}})});
+ const event=(id,sketch)=>({id,kind:"tool",action:"GALLERY_ARTWORK_HUNG",content:`Hung finished drawing #${sketch} on the gallery wall.`,created_at:new Date(t+id*1000).toISOString()});
+ await ctl({...raw,sketchbook:{drawings:[{id:42,title:"Quiet tree",status:"finished"}]}},new Date(t));
+ const changed={...raw,sketchbook:{drawings:[{id:4,title:"Quiet tree",status:"finished"}]}};
+ assert.ok((await ctl({...changed,history:[event(5,4)]},new Date(t+6000))).pursuit);
+ assert.equal((await ctl({...changed,history:[event(6,42)]},new Date(t+7000))).completed,true);
+});
+test("hourly creation receipt pins later milestones to a new page, not a same-title older one",async()=>{
+ const t=Date.parse(raw.at),title="Quiet tree",proof={events:["SKETCH_STARTED","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG"].map(action=>({action,contains:title})),minimumFullness:null,minimumCoins:null,maximumBagUsed:null};
+ const closed=[],ctl=hourlyController({choose:async()=>({...answer,selected:{...answer.selected,completionProof:proof}}),onClose:e=>closed.push(e)});
+ const context={...raw,sketchbook:{drawings:[{id:4,title,status:"finished"}]}};
+ const event=(id,action,content,entities)=>({id,kind:"tool",action,content,entities,created_at:new Date(t+id*1000).toISOString()});
+ await ctl(context,new Date(t));
+ const start=event(5,"SKETCH_STARTED","Started sketch: Quiet tree. Paper #fff. Intention: study a tree",["sketch:42"]);
+ const wrong=event(6,"SKETCH_FINISHED","Finished drawing #4"),right=event(7,"SKETCH_FINISHED","Finished drawing #42");
+ const wrongHang=event(8,"GALLERY_ARTWORK_HUNG","Hung finished drawing #4 on the gallery wall.");
+ const rightHang=event(9,"GALLERY_ARTWORK_HUNG","Hung finished drawing #42 on the gallery wall.");
+ assert.ok((await ctl({...context,history:[start,wrong,right,wrongHang]},new Date(t+10000))).pursuit);
+ assert.equal((await ctl({...context,history:[rightHang]},new Date(t+11000))).completed,true);
+ assert.deepEqual(closed[0].evidenceIds,[5,7,9]);
+});
+test("typed plot, patch and item identities cannot match a different kind or prefix",()=>{
+ const check=(action,contains,entities,content,extra={})=>matchesCompletionEvent({action,contains},{kind:"tool",action,entities,content},extra);
+ assert.equal(check("WATER_PLOT_OK","plot:plot_01",["plot:plot_010"],"WATER_PLOT OK: Watered plot_010"),false);
+ assert.equal(check("PICK_OK","item:blue",["object:tree_002","item:amber"],"PICK OK: amber from tree_002"),false);
+ assert.equal(check("PICK_OK","object:tree_002",["object:tree_002","item:amber"],"PICK OK: amber from tree_002"),true);
+ assert.equal(check("SELL_ITEM_OK","item:crop",["item:crop"],"SELL_ITEM OK: Sold 1 × Turnip for 3 coin(s); freed 1 bag slot(s)."),true);
+});

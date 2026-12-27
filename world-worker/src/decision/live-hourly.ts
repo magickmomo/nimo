@@ -6,7 +6,9 @@ import type {HourlyIntentionView} from "../../../shared/world-model/hourly-inten
 import type {WorldState} from "../world/read-world";
 import {recallActionOutcomes,type OutcomeRecallContext} from "../memory";
 import {budgetFetch,BudgetBlocked} from "../api-budget";
-import {HOUR_MS,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
+import type {EntityRef} from "./entity-identity";
+import {withReceiptEntities} from "./receipt-identity-store";
+import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
 
 type PursuitMemory={startedAt:number;status:HourlyState["status"];goal:string;type:Selected["type"]};
 export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
@@ -19,7 +21,7 @@ export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntention
    successCriteria:selected?.successCriteria??[],firstStep:selected?.firstStep??null,
    matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
 }
-type Event={id:number;kind:string;action:string|null;content:string;created_at:string};
+type Event={id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[]};
 type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vending">&{
   history:Event[];
   fullness:number;
@@ -51,22 +53,36 @@ async function closure(env:Env,record:HourlyState,now:Date){
    format:"nimo-hourly-closure-v1",at:now.toISOString(),status:record.status,evidenceIds:record.receipts,
  }));}catch{console.warn("Hourly closure archive unavailable");}
 }
-function advanceReceipt(state:HourlyState,raw:Raw){
- const requirements=state.selected?.completionProof?.events??[];
+async function advanceReceipt(db:D1Database,state:HourlyState,raw:Raw){
+ let requirements=state.selected?.completionProof?.events??[];
  const ids=[...state.receipts];
  const ordered=raw.history.filter(e=>(e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action??"")&&
    Number.isSafeInteger(e.id)&&e.id>state.baselineId&&Date.parse(e.created_at)>=Math.floor(state.startedAt/1000)*1000&&Date.parse(e.created_at)<=state.expiresAt)
    .sort((a,b)=>a.id-b.id);
- for(const e of ordered){
+ // Only read new events relevant to the remaining proof, via the existing
+ // episodic_memory event_id primary key. No scan or extra writes.
+ const actions=new Set(requirements.slice(ids.length).map(r=>r.action));
+ let candidates=ordered.filter(e=>e.id>(ids.at(-1)??state.baselineId)&&actions.has(e.action??""));
+ if(candidates.length){
+   try{
+     candidates=await withReceiptEntities(db,candidates);
+   }catch{
+     // Do not certify a new creation against a missing identity. Retry on
+     // the next tick; a diagnostic read must not stop ordinary actions.
+     console.warn("NIMO_HOURLY_RECEIPT_IDENTITY_READ_FAILED");
+     return {ids,complete:false,selected:state.selected};
+   }
+ }
+ for(const e of candidates){
    const next=requirements[ids.length];
    if(!next)break;
-   if(e.id>(ids.at(-1)??state.baselineId)&&matchesCompletionEvent(next,e,raw))ids.push(e.id);
+   if(e.id>(ids.at(-1)??state.baselineId)&&matchesCompletionEvent(next,e,raw)){requirements=pinReceipt(requirements,ids.length,e);ids.push(e.id);}
  }
  const proof=state.selected?.completionProof;
  const enough=(target:number|null,actual:number|null,minimum:boolean)=>target===null||typeof actual==="number"&&Number.isFinite(actual)&&(minimum?actual>=target:actual<=target);
  const complete=!!proof&&ids.length===requirements.length&&enough(proof.minimumFullness,raw.fullness,true)&&
    enough(proof.minimumCoins,raw.garden.coins,true)&&enough(proof.maximumBagUsed,raw.garden.inventoryUsed,false);
- return {ids,complete};
+ return {ids,complete,selected:state.selected&&proof?{...state.selected,completionProof:{...proof,events:requirements}}:state.selected};
 }
 
 export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,now:Date):Promise<HourlyResult>{
@@ -81,11 +97,11 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  let prior=world.hourlyPlanning,rotated=false,completed=false;
  const allowDocuments=documentsEnabled(env);
  if(prior?.status==="active"){
-   const {ids,complete}=advanceReceipt(prior,raw);
+   const {ids,complete,selected}=await advanceReceipt(env.DB,prior,raw);
    const unavailable=(!websiteLifecycleEnabled(env)&&prior.selected?.completionProof?.events.some(e=>/^WEBSITE_(DRAFT_SAVED|REVIEWED|VALIDATED|RELEASE_COMMITTED)$/.test(e.action)))||(env.CREATED_TOOLS_DRY_RUN!=="true"&&prior.selected?.completionProof?.events.some(e=>e.action==="CREATED_TOOL_TEST_REQUESTED"))||!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
    const status=complete?"completed":ms>=prior.expiresAt||unavailable?"expired":"active";
    if(status!=="active"||ids.length!==prior.receipts.length){
-     prior={...prior,receipts:ids,status};
+     prior={...prior,receipts:ids,status,selected};
      rotated=status!=="active";completed=status==="completed";
      if(!await save(env,world,lease,prior,rotated))return {rotated:false,lostLease:true};
      if(rotated)await closure(env,prior,now);
@@ -132,7 +148,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing);
+   const selected=bindSelectedEntities(validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing),raw);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};

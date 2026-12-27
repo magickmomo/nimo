@@ -1,3 +1,4 @@
+import {evidenceForDecision} from "./memory/decision-evidence-trace";
 import type {DecisionFailureCode} from "./decision/decision-failure";
 /** Lossless decision-input audit in the existing private R2 archive bucket.
  * No new D1 reads, writes, rows, or migrations. Never insert this large payload
@@ -9,6 +10,7 @@ export type DecisionInputAudit={
   capturedAt:string;
   // Exact request body sent to the model, excluding Authorization headers.
   request:unknown;
+  evidenceTrace?:ReturnType<typeof evidenceForDecision>;
   outcome:{status:"selected";decision:unknown}|{status:"failed";error:string;reasonCode?:DecisionFailureCode};
 };
 export const decisionAuditKey=(capturedAt:string,traceId:number):string=>{
@@ -19,7 +21,7 @@ export const decisionAuditKey=(capturedAt:string,traceId:number):string=>{
 export async function saveDecisionInputAudit(bucket:R2Bucket|undefined,audit:DecisionInputAudit):Promise<string|null>{
   if(!bucket)return null;
   const key=decisionAuditKey(audit.capturedAt,audit.traceId);
-  await bucket.put(key,JSON.stringify(audit),{
+  await bucket.put(key,JSON.stringify({...audit,...(audit.outcome.status==="selected"?{evidenceTrace:evidenceForDecision(audit.request,audit.outcome.decision)}:{})}),{
     httpMetadata:{contentType:"application/json"},
     customMetadata:{format:audit.format,traceId:String(audit.traceId)}
   });

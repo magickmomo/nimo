@@ -287,6 +287,7 @@ export async function executeAction(env: Env, {
         if(!menu.flowerPlantDirections.includes(call.direction))throw Error("Cannot plant there");
         const planted=await plantFlowerSeed(env.DB,position,call.direction,decisionKey);
         toolOutcome=planted.message;
+        flowerGoalTargets=[planted.id,"flower_seed"];
         await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWER_SEED_PLANTED");
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:planted.id,completed:true});
       } else if (call.name === "discard_wildflower") {
@@ -522,7 +523,7 @@ export async function executeAction(env: Env, {
     }
   }
   return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,
-    walkedSteps,drawMarks,flowerGoalTargets,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
+    walkedSteps,drawMarks,flowerGoalTargets,plantedSeed:toolFailed?undefined:resolvedSeed,startedSketch:toolFailed?undefined:startedSketch,committedEvent:toolFailed?undefined:committedEvent,
     newActionResolution:toolFailed?undefined:newActionResolution,newSaleQuote:toolFailed?undefined:newSaleQuote,pickedFruit:toolFailed?undefined:pickedFruit,effect:toolFailed?undefined:movementEffect??effectFromExperience(verifiedExperience)};
 }
 

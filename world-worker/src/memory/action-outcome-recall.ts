@@ -92,7 +92,12 @@ export async function recallActionOutcomes(db: D1Database, context: OutcomeRecal
     }
   }
   const ordinary=await actionOutcomeFacts(db, query);
-  const meals=await measuredMealFacts(db,menu,foodTrees,needs.length>0);
+  // Gathering decisions happen before an item is carried, even when fullness
+  // is comfortable. Recall prior effects for known sources at that point,
+  // not just after collection. Restrict extra recall to contextual cognition.
+  const sourceIds=new Set([...menu.pickTreeIds,...(menu.travelObjectIds??[])]);
+  const relevantTrees=needs.length?foodTrees:foodTrees.filter(t=>sourceIds.has(t.id));
+  const meals=await measuredMealFacts(db,menu,relevantTrees,needs.length>0||scope==="contextual");
   const targets=new Set(meals.map(m=>m.target));
   const other=ordinary.filter(fact=>{
     const match=/^eat_(?:item|fruit)\(([^)]+)\): fullness /.exec(fact);

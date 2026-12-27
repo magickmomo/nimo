@@ -476,3 +476,35 @@ test("released site browser becomes an actual planner/actor workspace; receipts 
  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE content LIKE '%PRIVATE NOTE FIXTURE%'").get().n,0);
  console.log("Browser workspace request sizes (planner, browse, interact, exit bytes)",payloads.map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
+
+test("live hourly planning persists the newly created sketch ID and closes only on its finish",async t=>{
+ const f=fixture(t);
+ f.sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture'); INSERT INTO nimo_sketches(title,intention,status,stroke_count,strokes_json) VALUES('Quiet tree','Older drawing','finished',1,'[]')");
+ const selected={...answer.selected,goal:"Create and finish a new Quiet tree drawing",completionProof:{events:[{action:"SKETCH_STARTED",contains:"Quiet tree"},{action:"SKETCH_FINISHED",contains:"Quiet tree"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+ let turns=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   if(isPlan(JSON.parse(init.body)))return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}]});
+   if(turns>=3)return actorReply();
+   const choice=++turns===1?{action:"sketch",operation:"start",title:"Quiet tree",intention:"New study",paper:null}:turns===2?{action:"sketch",operation:"draw",target:2,strokes:[{points:[[10,10],[30,30]],color:"#aa88cc",width:2,media:"pencil",shape:"line"}]}:{action:"sketch",operation:"finish",target:2,status:"finished"};
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}]});
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ const start=f.sqlite.prepare("SELECT id FROM events WHERE action='SKETCH_STARTED'").get();
+ assert.ok(start);assert.deepEqual(JSON.parse(f.sqlite.prepare("SELECT outcome_json FROM episodic_memory WHERE event_id=?").get(start.id).outcome_json).entities,["sketch:2"]);
+ // SQLite uses its real clock; align committed journal timestamps with the
+ // fixture's simulated clock, without changing the actual receipt contents.
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE id=?").run(new Date().toISOString(),start.id);
+ f.advance(120000);
+ f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','SKETCH_FINISHED','Finished drawing #1',?)").run(new Date().toISOString());
+ assert.equal((await tick(f.env)).status,"ok");
+ assert.deepEqual(f.state().hourlyPlanning.receipts,[start.id]);
+ assert.equal(f.state().hourlyPlanning.selected.completionProof.events[1].contains,"sketch:2");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ const finish=f.sqlite.prepare("SELECT id FROM events WHERE action='SKETCH_FINISHED' AND content='Finished drawing #2'").get();
+ assert.ok(finish);
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE id=?").run(new Date().toISOString(),finish.id);
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.deepEqual(f.state().hourlyPlanning.receipts,[start.id,finish.id]);
+});

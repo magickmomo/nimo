@@ -329,7 +329,7 @@ test("real tick: start, draw, finish the newly created drawing using its title",
     return {now:physical({action:"sketch",operation:"finish",target:1,status:"finished"},goal,"complete"),next:[],doneWhen:null};
   });
   await run();
-  assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"1","1"]);
+  assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"sketch:1","sketch:1"]);
   await run();assert.equal(state().boundedGoal.evidence.length,2);
   await run();assert.equal(state().currentGoal,null);
   assert.deepEqual(state().lastBoundedGoal.evidence,sqlite.prepare("SELECT id FROM events WHERE action IN ('SKETCH_STARTED','SKETCH_DRAWN','SKETCH_FINISHED') ORDER BY id").all().map(row=>row.id));
@@ -343,7 +343,7 @@ test("a same-title different ID cannot finish the bound drawing's milestones",()
     contract:prior?undefined:contract,prior,tick:id,
     receipt:{event,id,position,targets:[String(sketchId),drawingTitle],sketch:{id:sketchId,title:drawingTitle}}});
   const start=run(null,"SKETCH_STARTED",10,334);
-  assert.deepEqual(start.active.contract.targets,[drawingTitle,"334","334"]);
+  assert.deepEqual(start.active.contract.targets,[drawingTitle,"sketch:334","sketch:334"]);
   const wrong=run(start.active,"SKETCH_FINISHED",11,335);
   assert.deepEqual(wrong.active.evidence,[10]);
   const finished=run(wrong.active,"SKETCH_FINISHED",12,334);
