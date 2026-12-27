@@ -173,7 +173,7 @@ export function matchesCompletionEvent(requirement,event,raw){
  }
  if(["SKETCH_DRAWN","SKETCH_FINISHED","GALLERY_ARTWORK_HUNG"].includes(event.action)){
    const id=event.action==="SKETCH_DRAWN"
-     ?/^Added [1-9]\d* (?:pencil strokes|brush strokes|pencil and brush strokes) to sketch #(\d+); total [1-9]\d*\./i.exec(content)?.[1]
+     ?/^Added [1-9]\d* (?:pencil strokes|brush strokes|pencil and brush strokes|drawing marks) to sketch #(\d+); total [1-9]\d*\./i.exec(content)?.[1]
      :event.action==="GALLERY_ARTWORK_HUNG"?/^Hung finished drawing #(\d+) on the gallery wall\.$/i.exec(content)?.[1]
      :/^Finished drawing #(\d+)$/i.exec(content)?.[1];
    // SKETCH_FINISHED is also emitted for abandoned sketches. Never certify one.

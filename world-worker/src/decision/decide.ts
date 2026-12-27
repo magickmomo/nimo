@@ -16,6 +16,7 @@ import {DecisionFailure,decisionStage} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {integratedQueueTail,integratedQueueTool,type QueueTailSelection,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
+import {drawingMode,drawingGuidance,spatialSummary,spatialCard,canvasImage} from "./drawing-feedback";
 import {sketchDecisionFailure,sketchRejectionContext} from "./sketch-rejection";
 import {mealOutcomeForDecision} from "./meal-outcome-context";
 import {budgetFetch,BudgetBlocked,type BudgetEnv} from "../api-budget";
@@ -75,6 +76,7 @@ type DecisionEnv = BudgetEnv & {
   LEAN_DECISION_CONTEXT?: string;
   COMPACT_SPATIAL_CONTEXT?: string;
   CONDITIONAL_ART_HISTORY?: string;
+  DRAWING_FEEDBACK?: string;
   BOUNDED_GOALS?: string;
   REST_ACTION_ENABLED?: string;
   DOCUMENT_ACTIONS_ENABLED?: string;
@@ -211,6 +213,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="harvest_crop"?{name,plotIds:menu.gardenPlotIds}:
     name==="sell_item"?{name,items:menu.saleItems}:{name});
   const structuredThinking=reasoningModel&&env.STRUCTURED_THINKING==="true";
+  const artMode=drawingMode(env.DRAWING_FEEDBACK);
+  const activeArt=!pendingMessage&&menu.tools.includes("review_sketch")?sketchbook.active:null;
+  const drawingContext=Boolean(activeArt&&artMode!=="baseline"&&compact);
+  const spatialArt=activeArt&&(artMode==="spatial"||artMode==="visual")&&activeArt.strokes?spatialSummary(activeArt.strokes,activeArt.paper_color):null;
   const sketchFeedback=structuredThinking&&!pendingMessage&&sketchbook.active&&menu.tools.includes("draw_strokes")
     ? sketchRejectionContext(history) : null;
   // A rejection is not a world experience. Keep the latest actual outcome
@@ -367,7 +373,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     recentExperiences:(compact&&reasoningModel?recentExperiences.slice(0,leanContext?4:1):recentExperiences).map(e=>e.kind==="tool"&&e.action==="EAT_OK"
       ? {...e,content:mealOutcomeForDecision(e.content)} : e),
     ...(actionHistory.length?{observedActionHistory:actionHistory}:{}),
-    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,fullerGardenEdit?160:450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
+    recentMemories:await Promise.all(recalledMemories.slice(0,3).map(async m=>({id:m.id,category:m.category,kind:m.memory_kind,subject:m.subject,statement:m.statement.slice(0,fullerGardenEdit?(drawingContext&&m.priorityEvidenceId===undefined&&!/food|eat|fruit|hunger|fullness/i.test(m.subject+" "+m.statement)?48:160):450),confidence:m.confidence,status:m.status,evidenceIds:m.priorityEvidenceId===undefined?await recallEvidenceIds(env.DB,m.id):[m.priorityEvidenceId]}))),
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
@@ -382,24 +388,25 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       directions:perception.directions.map(d=>compactSpatial?{direction:d.direction,canMove:d.canMove,blockedBy:d.blockedBy,objectId:d.objectId,canInspect:menu.inspectDirections.includes(d.direction)}:{...d,canInspect:menu.inspectDirections.includes(d.direction)})},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,100)??null:next_step}:{})})):projects,
+    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,drawingContext?42:120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,drawingContext?30:100)??null:next_step}:{})})):projects,
     creatorRequests:(leanContext?creatorRequests.filter(r=>r.status!=="implemented"):creatorRequests).slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,leanContext?1:2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{
       id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,
       marks:sketchbook.active.stroke_count,paper:sketchbook.active.paper_color,
       ...(sketchFeedback?{lastRejectedAction:sketchFeedback}:{}),
-      recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
+      ...(spatialArt?{spatial:spatialCard(spatialArt)}:{recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
-      })),
-      tools:"#RRGGBB. Pencil width 1–8; brush 1–16. [x 0–240,y 0–180].",
-    }:null,...(showRecentArt?{recent:sketchbook.drawings.slice(0,leanContext?2:5).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
+      }))}),
+      ...(activeArt&&artMode!=="baseline"?{drawingGuidance,...(artMode==="visual"&&model==="gpt-6-luna"?{review:"Review for grid overlay."}:{})}:{}),
+      tools:"#RRGGBB; width pencil 1–8 brush 1–16 eraser 1–32 (paper); opacity 0–1/null; filled polygon 3+ vertices, ellipse opposite corners.",
+    }:null,...(showRecentArt&&(!drawingContext||sketchbook.drawings.some(d=>d.id!==activeArt?.id))?{recent:(activeArt&&artMode!=="baseline"?sketchbook.drawings.filter(d=>d.id!==activeArt.id).slice(0,2):sketchbook.drawings.slice(0,leanContext?2:5)).map(d=>({id:d.id,title:d.title,status:d.status}))}:{})},
     ...(menu.galleryChoices?.length?{galleryWall:{finishedArtToHang:menu.galleryChoices.map(({id,title})=>[id,title.slice(0,60)])}}:{}),
     ...(allowDocuments?{workspace:workspace.slice(0,leanContext?6:12).map(d=>({path:d.path,revision:d.revision}))}:{}),
     food:{inventory:fullerGardenEdit?food.inventory.map(({fruit})=>({fruit})):food.inventory,capacity:food.capacity,trees:food.trees.filter(t=>t.last_inspected_at).map(t=>({id:t.id,seen_fruit:t.seen_fruit,last_seen_stock:t.last_seen_stock}))},
     ...(menu.worldEditing?{worldEditing:{...menu.worldEditing,trowel:"store_001: "+itemDefinition("trowel").buyPrice+" coins, 1 slot, reusable. Edit a patch in reach to an empty direction adjacent to you, or clear.",...(!vending.inspected?{coins:vending.coins}:{})}}:{}),
     garden:{inventory:fullerGardenEdit?garden.inventory.map(({kind,water_units})=>({kind,...(kind==="watering_can"?{water_units}:{})})):garden.inventory,inventoryUsed:garden.inventoryUsed,capacity:garden.capacity,bagSlotsFree:Math.max(0,garden.capacity-garden.inventoryUsed),plots:garden.plots.filter(p=>perception.visibleTiles.some(t=>t.x===p.x+1&&t.y===p.y+1)).map(p=>compact?{id:p.id,...(compactSpatial?{}:{x:p.x+1,y:p.y+1}),stage:p.stage,...(p.stage!=="empty"?{crop:p.crop??"turnip"}:{})}:({...p,x:p.x+1,y:p.y+1})),coins:vending.inspected?vending.coins:null},
-    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>[i.id,i.available?i.price+" coins":"Unavailable",...(!fullerGardenEdit||menu.vendingItemIds.some(id=>id!=="trowel")?[i.description]:[])]):vending.items}:{inspected:false})}} : {}),
+    ...(vending.inspected || perception.visibleObjects.some(o=>o.id===vending.machineId) ? {vending:{machineId:vending.machineId,...(vending.inspected?{coins:vending.coins,inspected:true,items:compact?vending.items.map(i=>drawingContext?[i.id,i.available?i.price:null]:[i.id,i.available?i.price+" coins":"Unavailable",...(!fullerGardenEdit||menu.vendingItemIds.some(id=>id!=="trowel")?[i.description]:[])]):vending.items,...(drawingContext?{itemFields:"id,coins (null=unavailable)"}:{})}:{inspected:false})}} : {}),
     fullnessDecayPointsPerSecond:rate,
     availableActions:genericMode?undefined:compact?menu.tools:offeredActions,
     capabilityCatalogue:genericMode?undefined:capabilityCatalogue.filter(c=>
@@ -463,10 +470,24 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       (goalReviewEnabled||boundedGoalEnabled?"":"\nGoal review is not active on this turn: put null in doneWhen and goalAssessment.")},
     {role:"user",content:messages[1].content},
   ]:null;
+  // The existing review action requests a grid on the next actor decision.
+  // Other successful drawing changes show the actual page, not a second paid
+  // critique. No image on unrelated actions, non-Luna models or visitor replies.
+  const latestArtEvent=history.find(e=>e.kind==="tool"||e.kind==="thought");
+  const explicitReview=latestArtEvent?.action==="SKETCH_REVIEWED";
+  const artImage=artMode==="visual"&&model==="gpt-6-luna"&&activeArt?.strokes&&
+    latestArtEvent&&["SKETCH_REVIEWED","SKETCH_DRAWN","SKETCH_UNDONE","SKETCH_PAPER_CHANGED"].includes(latestArtEvent.action??"")&&
+    new RegExp("sketch #"+activeArt.id+"(?![0-9])","i").test(latestArtEvent.content)
+    ? await canvasImage(activeArt.strokes,activeArt.paper_color,explicitReview):null;
+  const visualInput=artImage?[
+    ...(splitInput??[{role:"developer",content:messages[0].content},{role:"user",content:messages[1].content}]).slice(0,-1),
+    {role:"user",content:[{type:"input_text",text:messages[1].content},
+      {type:"input_text",text:explicitReview?"Active canvas with transient dashed grid every 40px horizontally and 30px vertically; grid is not artwork.":"Current active canvas, no overlay."},artImage]},
+  ]:null;
   const payload = reasoningModel
     ? {
         model,
-        input: splitInput??messages.map(m=>m.content).join("\n\n"),
+        input: visualInput??splitInput??messages.map(m=>m.content).join("\n\n"),
         ...(splitInput?{prompt_cache_options:{mode:"explicit"}}:{}),
         reasoning: { effort: "low" },
         max_output_tokens: 2200,

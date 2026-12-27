@@ -3,8 +3,9 @@ import {ActionBlocked,purchaseActionOutcome,type ActionOutcome} from "./turn/act
 /** A genuine, editable vector sketchbook: the model selects its own strokes.
  * No AI image endpoint and no generated SVG/HTML are accepted.
  */
+import type {SketchStroke} from "../../shared/world-model/sketch-stroke";
+export type {SketchStroke} from "../../shared/world-model/sketch-stroke";
 type Point=[number,number];
-export type SketchStroke={points:Point[];color:string;width:number;media?:"brush";opacity?:number};
 export const DEFAULT_SKETCH_PAPER="#faf5e9";
 export function validatePaper(value:unknown){
  if(typeof value!=="string"||!/^#[0-9a-f]{6}$/i.test(value))throw Error("Paper colour must be #RRGGBB");
@@ -24,10 +25,12 @@ export function validateStrokes(value:unknown):SketchStroke[]{
  return value.map((raw:unknown)=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid stroke");
   const s=raw as Record<string,unknown>;
-  if(s.media!=null&&s.media!=="pencil"&&s.media!=="brush")throw Error("Choose pencil or brush");
-  if(s.shape!=null&&s.shape!=="line"&&s.shape!=="curve")throw Error("Choose line or curve");
+  if(s.media!=null&&s.media!=="pencil"&&s.media!=="brush"&&s.media!=="eraser")throw Error("Choose pencil, brush or eraser");
+  if(s.shape!=null&&s.shape!=="line"&&s.shape!=="curve"&&s.shape!=="polygon"&&s.shape!=="ellipse")throw Error("Choose line, curve, polygon or ellipse");
   if(s.shape==="curve"&&(!Array.isArray(s.points)||s.points.length!==3))throw Error("A curve needs [start, control, end]");
   if(!Array.isArray(s.points)||s.points.length<2||s.points.length>24)throw Error("Each stroke needs 2–24 points");
+  if(s.shape==="polygon"&&s.points.length<3)throw Error("A polygon needs 3–24 vertices");
+  if(s.shape==="ellipse"&&s.points.length!==2)throw Error("An ellipse needs two bounding corners");
   const points=s.points.map((p:unknown)=>{
    if(!Array.isArray(p)||p.length!==2||!p.every(n=>typeof n==="number"&&Number.isInteger(n)&&n>=0&&n<=240))
     throw Error("Invalid stroke coordinates");
@@ -35,11 +38,18 @@ export function validateStrokes(value:unknown):SketchStroke[]{
    return [p[0],p[1]] as [number,number];
   });
   if(typeof s.color!=="string"||!/^#[0-9a-fA-F]{6}$/.test(s.color))throw Error("Colour must be #RRGGBB");
-  const brush=s.media==="brush",maxWidth=brush?16:8;
+  const brush=s.media==="brush",eraser=s.media==="eraser",filled=s.shape==="polygon"||s.shape==="ellipse";
+  if(eraser&&filled)throw Error("Use line or curve for erasing");
+  if(s.shape==="ellipse"&&(points[0][0]===points[1][0]||points[0][1]===points[1][1]))throw Error("Ellipse corners must span both axes");
+  if(s.opacity!=null&&(typeof s.opacity!=="number"||!Number.isFinite(s.opacity)||s.opacity<0||s.opacity>1))throw Error("Opacity must be 0–1");
+  const opacity=typeof s.opacity==="number"?Math.round(s.opacity*100)/100:brush ? .58 : undefined;
+  const maxWidth=eraser?32:brush?16:8;
   if(typeof s.width!=="number"||!Number.isInteger(s.width)||s.width<1||s.width>maxWidth)
-   throw Error(brush?"Brush width must be 1–16":"Pencil width must be 1–8");
+   throw Error(eraser?"Eraser width must be 1–32":brush?"Brush width must be 1–16":"Pencil width must be 1–8");
   return {points:s.shape==="curve"?quadratic(points):points,color:s.color.toLowerCase(),width:s.width,
-   ...(brush?{media:"brush" as const,opacity:.58}:{})};
+   ...(filled?{shape:s.shape as "polygon"|"ellipse"}:{}),
+   ...(brush?{media:"brush" as const}:eraser?{media:"eraser" as const}:{}),
+   ...(opacity!==undefined?{opacity}:{})};
  });
 }
 export async function sketchbookSnapshot(db:D1Database,includeDrawings=false,allDrawings=false){
@@ -137,7 +147,7 @@ export async function drawStrokes(db:D1Database,sketchId:number,input:unknown){
  if(!saved || saved.stroke_count!==combined.length || saved.strokes_json!==serialized)
   throw Error("Sketch changed; retry with current version");
  const brushes=strokes.filter(stroke=>stroke.media==="brush").length;
- const media=brushes===0?"pencil strokes":brushes===strokes.length?"brush strokes":"pencil and brush strokes";
+ const media=strokes.some(s=>s.shape||s.media==="eraser")?"drawing marks":brushes===0?"pencil strokes":brushes===strokes.length?"brush strokes":"pencil and brush strokes";
  return "Added "+strokes.length+" "+media+" to sketch #"+sketchId+"; total "+combined.length+".";
 }
 async function activeSketch(db:D1Database,id:number){
@@ -173,7 +183,8 @@ export async function reviewSketch(db:D1Database,id:number){
  const strokes=JSON.parse(page.strokes_json) as SketchStroke[];
  const intro="Sketch #"+id+" on "+page.paper_color+": ";
  if(!strokes.length)return intro+"blank.";
- const counts=strokes.filter(stroke=>stroke.media==="brush").length;
+ const counts=strokes.filter(stroke=>stroke.media==="brush"&&!stroke.shape).length;
+ const shapes=strokes.filter(stroke=>stroke.shape).length,erasers=strokes.filter(stroke=>stroke.media==="eraser").length;
  const colours=[...new Set(strokes.map(stroke=>stroke.color))].slice(0,4);
  const bounds=[CANVAS_WIDTH,CANVAS_HEIGHT,0,0];
  for(const stroke of strokes)for(const [x,y] of stroke.points){
@@ -181,9 +192,9 @@ export async function reviewSketch(db:D1Database,id:number){
   bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y);
  }
  const last=strokes[strokes.length-1];
- return intro+((strokes.length-counts)+" pencil, "+counts+" brush; colours "+colours.join(", ")+
+ return intro+((strokes.length-counts-shapes-erasers)+" pencil, "+counts+" brush"+(shapes?", "+shapes+" filled shapes":"")+(erasers?", "+erasers+" eraser":"")+"; colours "+colours.join(", ")+
   "; stroke points span ("+bounds[0]+","+bounds[1]+")–("+bounds[2]+","+bounds[3]+"). Last: "+
-  (last.media??"pencil")+" "+last.color+" from ("+last.points[0].join(",")+") to ("+last.points[last.points.length-1].join(",")+").");
+  (last.shape??last.media??"pencil")+" "+last.color+" from ("+last.points[0].join(",")+") to ("+last.points[last.points.length-1].join(",")+").");
 }
 export async function closeSketch(db:D1Database,id:number,status:"finished"|"abandoned"){
  if(!Number.isSafeInteger(id)||id<1)throw Error("Invalid sketch ID");

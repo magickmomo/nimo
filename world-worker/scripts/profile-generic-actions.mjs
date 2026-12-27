@@ -25,12 +25,16 @@ const fuller=`UPDATE world SET state=json_set(state,'$.currentGoal','Draw a map 
     ('place:flower','The flowers are living things that regrow over time. The patch has a persistent location and identity.','place','established',0.9),
     ('project:map','My drawing studies use observations of the trees and paths; finish the map after comparing the canopy.','experience','established',0.9);`;
 const encCount=v=>enc.encode(JSON.stringify(v)).length;
-for(const scenario of ["shop","fuller","fuller-measured","fuller-hungry-measured"]){
+for(const scenario of ["shop","fuller","fuller-measured","fuller-hungry-measured","fuller-drawing-measured"]){
   {
     const {DB,sqlite}=isolatedWorld();
     sqlite.exec("UPDATE world_position SET x=10,y=4; UPDATE world_settings SET hunger_rate=0; UPDATE vending_state SET coins=20; UPDATE world SET state=json_set(state,'$.emotions.hunger',0.2)");
     for(let i=0;i<7;i++)sqlite.exec("INSERT INTO wildflower_patches(id,x,y,blooms,planted_at) VALUES('wildflowers_fixture_"+i+"',"+i+",0,3,0)");
     if(scenario!=="shop")sqlite.exec(fuller);
+    if(scenario.includes("drawing")){
+      const marks=[{points:[[0,116],[70,105],[140,112],[240,105]],color:"#66799a",width:3},{points:[[0,132],[80,133],[160,128],[240,130]],color:"#546986",width:4}];
+      sqlite.prepare("UPDATE nimo_sketches SET strokes_json=?,stroke_count=? WHERE status='drawing'").run(JSON.stringify(marks),marks.length);
+    }
     if(scenario.endsWith("measured")){
       if(scenario.includes("hungry"))sqlite.exec("UPDATE world SET state=json_set(state,'$.emotions.hunger',0.7)");
       for(const [i,[target,delta]] of [["amber",35],["blue",0],["red",-18]].entries()){

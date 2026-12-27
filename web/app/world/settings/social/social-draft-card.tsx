@@ -3,6 +3,7 @@
 import {useState} from "react";
 
 import {SketchCanvas,sketchInk,sketchOpacity,sketchPaper,sketchWidth,type CanvasStroke} from "../../../artworks/sketch-canvas";
+import {ellipseBounds} from "../../../../../shared/world-model/sketch-stroke";
 type Artwork={id:number;title:string;strokes:CanvasStroke[];paper_color?:string};
 export type SocialDraft={day:string;createdAt:string;text:string;artwork:Artwork|null};
 
@@ -21,12 +22,15 @@ export function SocialDraftCard({draft}:{draft:SocialDraft}){
     if(!ctx){setNotice("Could not prepare the artwork.");return;}
     ctx.scale(4,4);ctx.fillStyle=sketchPaper(artwork.paper_color);ctx.fillRect(0,0,240,180);
     ctx.lineCap="round";ctx.lineJoin="round";
-    for(const {points,color,width,opacity} of artwork.strokes){
+    for(const {points,color,width,opacity,media,shape} of artwork.strokes){
       if(!points.length)continue;
-      ctx.beginPath();ctx.strokeStyle=sketchInk(color);ctx.lineWidth=sketchWidth(width,opacity);ctx.globalAlpha=sketchOpacity(opacity);
+      ctx.beginPath();ctx.strokeStyle=ctx.fillStyle=media==="eraser"?sketchPaper(artwork.paper_color):sketchInk(color);ctx.lineWidth=sketchWidth(width,opacity,media);ctx.globalAlpha=sketchOpacity(opacity);
+      if(shape==="ellipse"&&points.length===2){
+        const {cx,cy,rx,ry}=ellipseBounds(points);ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.fill();continue;
+      }
       ctx.moveTo(...points[0]);
       for(const point of points.slice(1))ctx.lineTo(...point);
-      ctx.stroke();
+      if(shape==="polygon"){ctx.closePath();ctx.fill("evenodd");}else ctx.stroke();
     }
     canvas.toBlob(blob=>{
       if(!blob){setNotice("Could not prepare the PNG.");return;}

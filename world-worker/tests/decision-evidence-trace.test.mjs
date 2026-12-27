@@ -23,3 +23,8 @@ test("missing source identity is unresolved, not a claim that evidence was absen
  assert.equal(evidenceForDecision(req,chose("harvest_crop",{plotId:"plot_001"})).status,"delivered");
  assert.equal(evidenceForDecision(req,chose("confirm_sale",{quantity:1})).status,"delivered");
 });
+
+test("visual actor requests preserve evidence delivery tracking",()=>{
+ const payload={input:[{role:"user",content:[{type:"input_text",text:JSON.stringify(ctx)},{type:"input_text",text:"Canvas grid"},{type:"input_image",image_url:"data:image/png;base64,synthetic"}]}]};
+ assert.equal(evidenceForDecision(payload,chose("eat_item",{item:"blue"})).status,"delivered");
+});

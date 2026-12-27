@@ -61,12 +61,13 @@ export function allowance(pence){
   };
 }
 
+const drawingArms=["drawing-baseline","drawing-guidance","drawing-spatial","drawing-visual"];
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>50||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor"].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor",...drawingArms].includes(arm))throw Error("Invalid replay parameters");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -75,6 +76,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
+  const drawingReplay=drawingArms.includes(arm);
+  if(drawingReplay)vars.DRAWING_FEEDBACK=arm.slice("drawing-".length);
   const editingReplay=arm==="world-editing"||arm==="world-editing-control";
   if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
   const actorOnly=arm==="generic-actor";
@@ -91,6 +94,10 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const inventorySql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='garden_inventory'").get().sql;
     if(!inventorySql.includes("'trowel'"))db.exec(readFileSync(new URL("../migrations/103_garden_trowel.sql",import.meta.url),"utf8"));
   }
+  const initialArtIds=drawingReplay?new Set(db.prepare("SELECT id FROM nimo_sketches").all().map(r=>r.id)):null;
+  const drawingActions=[];
+  const initialDrawing=drawingReplay?db.prepare("SELECT id,stroke_count FROM nimo_sketches WHERE status='drawing'").get():null;
+  if(drawingReplay&&!initialDrawing){db.close();throw Error("Drawing comparison requires one active saved sketch");}
   const initialPatchCount=editingReplay?db.prepare("SELECT count(*) n FROM wildflower_patches").get().n:null;
   const editReceipts=[],visits=new Map(),latestEdits=new Map();
   function observeEdits(before,step){
@@ -182,12 +189,16 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(paid&&!budget.reserve(reservation.reserve)){
         stop="cap";throw Error("Insufficient allowance");
       }
-      const context=JSON.parse(Array.isArray(payload.input)
-        ? payload.input.findLast(message=>message.role==="user").content
-        : payload.input.slice(payload.input.indexOf("\n\n{")+2));
+      const userContent=Array.isArray(payload.input)?payload.input.findLast(message=>message.role==="user").content:null;
+      const context=JSON.parse(userContent===null?payload.input.slice(payload.input.indexOf("\n\n{")+2):
+        Array.isArray(userContent)?userContent.find(c=>c.type==="input_text").text:userContent);
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
         hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
+      if(drawingReplay){
+        request.imageCount=Array.isArray(userContent)?userContent.filter(c=>c.type==="input_image").length:0;
+        request.textBytes=Buffer.byteLength(JSON.stringify(payload,(_k,v)=>v?.type==="input_image"?{type:v.type,detail:v.detail}:v));
+      }
       if(genericReplay){
         if(!Array.isArray(payload.input)||!payload.prompt_cache_options)
           throw Error("Expected the cached actor prompt");
@@ -238,7 +249,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           stop="unsettled";break;
         }
         budget.settle(charge.chargedMicropounds);
-        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...(genericReplay?{output:charge.output}:{})});
+        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...((genericReplay||drawingReplay)?{output:charge.output}:{})});
       }
       if(request)request.status=result.status;
       if(stop)break;
@@ -252,6 +263,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
           change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
+      if(drawingReplay&&step?.accepted&&outcome?.arguments?.sketchId&&["draw_strokes","review_sketch","undo_sketch_stroke","set_sketch_paper","finish_sketch"].includes(step.action))
+        drawingActions.push({id:outcome.arguments.sketchId,action:step.action});
       observeEdits(before,step);
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
@@ -272,12 +285,29 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         maxInput:Math.max(...measured.map(r=>r.input)),over6000:measured.filter(r=>r.input>6000).length,
         costMicropounds:sum("microGBP")}:null,
     }:{};
+    const finalDrawing=initialDrawing?db.prepare("SELECT id,status,stroke_count,strokes_json,paper_color,intention FROM nimo_sketches WHERE id=?").get(initialDrawing.id):null;
+    const createdDrawings=drawingReplay?db.prepare("SELECT id,status,stroke_count,strokes_json,paper_color,intention FROM nimo_sketches ORDER BY id").all().filter(d=>!initialArtIds.has(d.id)):[];
+    const perPage=d=>({status:d.status,strokes:d.stroke_count,
+      draws:drawingActions.filter(a=>a.id===d.id&&a.action==="draw_strokes").length,
+      reviews:drawingActions.filter(a=>a.id===d.id&&a.action==="review_sketch").length,
+      undos:drawingActions.filter(a=>a.id===d.id&&a.action==="undo_sketch_stroke").length,
+      paperChanges:drawingActions.filter(a=>a.id===d.id&&a.action==="set_sketch_paper").length});
+    if(finalDrawing&&artworkSink)await artworkSink(arm,finalDrawing,true);
+    if(artworkSink)for(const d of createdDrawings)await artworkSink(arm,d,false);
+    const drawing=drawingReplay?{initialStrokes:initialDrawing.stroke_count,finalStrokes:finalDrawing?.stroke_count??null,
+      finalStatus:finalDrawing?.status??null,initialPage:finalDrawing?perPage(finalDrawing):null,additionalPages:createdDrawings.map(perPage),actionFailures:steps.filter(s=>!s.accepted).length,draws:steps.filter(s=>s.accepted&&s.action==="draw_strokes").length,
+      reviews:steps.filter(s=>s.accepted&&s.action==="review_sketch").length,
+      undos:steps.filter(s=>s.accepted&&s.action==="undo_sketch_stroke").length,
+      paperChanges:steps.filter(s=>s.accepted&&s.action==="set_sketch_paper").length,
+      images:requests.reduce((n,r)=>n+r.imageCount,0),
+      maxInput:paid&&requests.some(r=>Number.isSafeInteger(r.input))?Math.max(...requests.filter(r=>Number.isSafeInteger(r.input)).map(r=>r.input)):null,
+      over6000:paid?requests.filter(r=>r.input>6000).length:null}:null;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,...editSummary(),...actionCache,plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,...editSummary(),...actionCache,...(drawing?{drawing}:{}),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);
@@ -288,6 +318,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 // Pick one observable symptom before running the control. A failed match
 // stops the comparison before spending anything on a candidate.
 export async function compare(options,gate){
+  if(gate==="drawing-feedback"){
+    const cap=options.paidCapPence;
+    if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<4||cap>100||cap%4!==0))throw Error("Drawing comparison needs a multiple of four pence, at most £1 total");
+    const arms=[];
+    for(const arm of drawingArms)arms.push(await replay({...options,arm,paidCapPence:cap===undefined?undefined:cap/4}));
+    return {gate,capPence:cap??null,arms,comparable:arms.every(a=>a.mode==="model"&&a.stop==="complete"&&a.decisions===arms[0].decisions&&a.snapshot===arms[0].snapshot),
+      microGBP:cap===undefined?null:arms.reduce((n,a)=>n+a.microGBP,0)};
+  }
   if(gate==="generic-actions"||gate==="generic-actor"){
     throw Error("Legacy action comparison retired: replay equivalent snapshots on separate revisions");
   }
@@ -345,7 +383,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     else if(values["generic-actor"]||values["generic-actions"])report=await replay({...opts,hourlyCadence:true,arm:values["generic-actor"]?"generic-actor":"generic-actions"});
     else report=values.compare?await compare(opts,values.compare):await replay(opts);
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
-    if([report.control??report,report.candidate].some(r=>r&&r.stop!=="complete"))process.exitCode=2;
+    if((report.arms??[report.control??report,report.candidate]).some(r=>r&&r.stop!=="complete"))process.exitCode=2;
   }catch{
     // SQL errors and model responses can contain private snapshot text.
     console.error("Replay failed. Check trusted SQL snapshot, UTC capture time, decision limit and mode.");

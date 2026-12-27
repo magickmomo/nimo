@@ -38,3 +38,35 @@ This replays decisions from an initial state, not the whole production scheduler
 Select `world-editing` in the production replay workflow (or use `--compare world-editing` with a trusted private capture). It fails closed before model calls if the snapshot does not contain exactly 12 wildflower patches. Both arms import the same SQL at the same time, apply the trowel inventory migration to their copies if needed, and run the existing hourly planner and actor with identical settings apart from `WORLD_EDITING_ENABLED`. A paid run requires an explicitly approved **even** total whole-pence cap, divided equally with no transfer of funds between arms. Zero-cost probes are scripted and never establish voluntary behaviour. Use 34–50 decisions per arm to observe more than one hourly plan; keep the current model and output limits.
 
 The redacted report includes purchased/owned trowel status, moves, clears, repeated edits of one patch, immediate reversals, changed areas revisited after leaving reach, distinct edits and the final committed patch count. It also reports whether the last change to each edited patch is still present in the copy. Routine meals, plot care and trading remain in the ordinary action counts. A revisit is evidence of physical return, not evidence of intention; judge meaningful purpose from the relevant private planner and action receipts, and do not claim success just because a purchase or a move occurred. No raw planner text, private prompts, patch targets or coordinates are exported. The harness retains its existing snapshot-only/isolated service limitations.
+
+## Matched drawing feedback comparison
+
+Use `--compare drawing-feedback` with a trusted snapshot containing one active
+sketch; all four arms start from the same saved page, clock, actor, schemas and
+allowance. Only `DRAWING_FEEDBACK` differs: baseline, guidance, spatial, visual.
+The common inspection-budget bug fix is present in all arms. The visual arm
+uses one inline low-detail 240×180 image after a confirmed drawing change or
+review; review adds a transient grid. It does not buy a separate critique.
+The isolated actor harness preserves a captured pursuit but does not schedule
+new hourly plans. Unsupported side-service requests stop the run before
+transport, including a separate finished-art inspection. A completed sketch
+can be left behind by Nimo; the test never forces him to continue.
+
+For a reproducible synthetic page with no private state, run:
+
+    node scripts/drawing-replay.mjs --out /private/drawing-result --decisions 20 --paid-cap-pence 100
+
+Omit the paid option to exercise scripted transport without paid calls. The
+total cap must be divisible by four and no greater than 100p; each arm has an
+independent identical cap (no transfer). The real model requires an
+`OPENAI_API_KEY`. The local directory contains anonymised final PNGs for the initial and any subsequently created pages,
+a separate blind key and redacted report. The fixture intention is a tree
+beside a quiet pond at dusk, with a reflection. Judge composition,
+readability, colour, originality and intention before opening the key;
+unfinished and abandoned outcomes must remain distinct from finished work.
+Scripted strokes and reviews do not establish voluntary behaviour. A single
+matched page is only a screen, not a general quality result. Usage in
+scripted mode is zero; text bytes exclude image base64 and are not tokens.
+Provider input/output usage, settled spend, reviews, undo, paper changes and
+drawing status are reported for paid arms, both across the run and per page. Model validation rejections and action failures are separate. An unsuccessful visual request is
+not proof that Luna sees the canvas; leave visual mode disabled until verified.

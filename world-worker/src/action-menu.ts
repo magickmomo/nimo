@@ -144,16 +144,16 @@ const obj=(properties:Record<string,unknown>)=>({
 
 const integer = { type: "integer" };
 const point = { type: "array", minItems: 2, maxItems: 2, items: integer };
-const shape = (name: "line" | "curve") => ({ type: "string", enum: [name] });
+const shape = (...names: string[]) => ({ type: "string", enum: names });
 
 const drawingStrokesSchema = {
   type: "array", minItems: 1, maxItems: 8,
   items: obj({
-    media: { type: "string", enum: ["pencil", "brush"] },
+    media: { type: "string", enum: ["pencil", "brush", "eraser"] },
     color: { type: "string" },
-    width: integer,
+    width: integer, opacity: {type:["number","null"]},
     geometry: { anyOf: [
-      obj({ shape: shape("line"), points: { type: "array", minItems: 2, maxItems: 24, items: point } }),
+      obj({ shape: shape("line","polygon","ellipse"), points: { type: "array", minItems: 2, maxItems: 24, items: point } }),
       obj({ shape: shape("curve"), start: point, control: point, end: point }),
     ] },
   }),

@@ -1,5 +1,5 @@
 import {memo,useMemo} from "react";
-import {sketchInk,sketchOpacity,sketchPaper,sketchWidth} from "../artworks/sketch-canvas";
+import {SketchMark,sketchPaper} from "../artworks/sketch-canvas";
 import {unpackGalleryInk,type GalleryArtwork} from "../../../shared/world-model/gallery-wall";
 
 // Project a 45° anticlockwise ground-plane turn into the map view.
@@ -19,9 +19,7 @@ export const GalleryWallSprite=memo(function GalleryWallSprite({art}:{art?:Galle
       <rect x="-19" y="-43" width="38" height="27" rx="1" fill="#62573d" stroke="#745235"/>
       {art?<svg x="-16" y="-41" width="32" height="24" viewBox="0 0 240 180" overflow="hidden">
         <rect width="240" height="180" fill={sketchPaper(art.paper_color)}/>
-        {strokes.map((stroke,index)=><polyline key={index} points={stroke.points.map(p=>p.join(",")).join(" ")}
-          fill="none" stroke={sketchInk(stroke.color)} strokeWidth={Math.max(2,sketchWidth(stroke.width,stroke.opacity))} strokeOpacity={sketchOpacity(stroke.opacity)}
-          strokeLinecap="round" strokeLinejoin="round"/>)}
+        {strokes.map((stroke,index)=><SketchMark key={index} mark={stroke} paper={art.paper_color} minWidth={2}/>)}
       </svg>:<path d="M-9-34h18v9H-9z M-6-27l4-4 3 3 2-2 3 3" fill="none" stroke="#c2ad85" strokeWidth="1.25" opacity=".8"/>}
       <path d="M-24-49H24" stroke="#705239" strokeWidth="3.5" strokeLinecap="round"/>
       <path d="M-21-50H21" stroke="#d7aa7e" strokeWidth="1.4" strokeLinecap="round"/>
