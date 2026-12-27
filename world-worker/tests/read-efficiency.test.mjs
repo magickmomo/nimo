@@ -40,7 +40,7 @@ test("ordered sketchbook query uses the new index and keeps the same public orde
  const {sqlite,DB}=isolatedWorld();
  const {sketchbookSnapshot}=await load("../src/sketchbook.ts");
  sqlite.exec("INSERT INTO nimo_sketchbook(id,purchase_key,owned_at) VALUES(1,'test','2026-12-05')");
- for(let i=0;i<100;i++)sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,updated_at) VALUES('Sketch','Intent','finished',?)").run("y"+String(i%20).padStart(2,"0"));
+ for(let i=0;i<100;i++)sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,updated_at) VALUES(?,'Intent','finished',?)").run(i===0?"Sketch":"Sketch ("+(i+1)+")","y"+String(i%20).padStart(2,"0"));
  assert.match(sqlite.prepare("EXPLAIN QUERY PLAN SELECT id,title FROM nimo_sketches ORDER BY updated_at DESC,id ASC LIMIT 60").all().map(r=>r.detail).join(" "),/nimo_sketches_updated/);
  const result=await sketchbookSnapshot(DB,true);
  assert.deepEqual(result.drawings.map(x=>x.id),sqlite.prepare("SELECT id FROM nimo_sketches ORDER BY updated_at DESC,id LIMIT 60").all().map(x=>x.id));
