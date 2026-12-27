@@ -4,7 +4,7 @@ From web/: blender -b --factory-startup --python scripts/build-nimo-pebble.py
 Optional: -- --render /absolute/output/directory for a preview and editable blend.
 """
 from pathlib import Path
-from math import cos, sin, pi, sqrt, copysign
+from math import cos, sin, pi, sqrt, copysign, exp
 import sys
 from mathutils import Vector
 import bpy
@@ -64,7 +64,7 @@ def soft_foot(name, parent, xyz, material):
     obj = bpy.context.object
     obj.name = name
     for vert in obj.data.vertices:
-        vert.co = tuple(copysign(abs(v)**.87, v)*d/2 for v,d in zip(vert.co, (.148,.177,.105)))
+        vert.co = tuple(copysign(abs(v)**.87, v)*d/2 for v,d in zip(vert.co, (.145,.184,.100)))
     for polygon in obj.data.polygons:
         polygon.use_smooth = True
     obj.data.materials.append(material)
@@ -76,7 +76,7 @@ def soft_foot(name, parent, xyz, material):
 def pebble(parent, material):
     # A smooth egg, not a sphere or a rounded cube. Its broadest section is
     # below the middle and the crown rolls a little toward the face.
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=1)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=30, radius=1)
     obj = bpy.context.object
     obj.name = "Outer shell"
     colors = obj.data.color_attributes.new(name="Felt tint", type="FLOAT_COLOR", domain="POINT")
@@ -90,9 +90,16 @@ def pebble(parent, material):
         depth = .296 if y < 0 else .350
         # Keep the lower curve broad at the leg attachments, matching the
         # reference's low, rounded belly rather than exposing the hips.
-        height = z if z >= 0 else -abs(z)**.80
-        vert.co = (.392 * x * bulge * radial, depth * y * bulge * radial - .007 * z, .375 * height)
-        tint = .974 + .026 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
+        height = z if z >= 0 else z * (1 + .10 * (1 - z*z))
+        vert.co = (.388 * x * bulge * radial, depth * y * bulge * radial - .007 * z, .375 * height)
+        tint = .984 + .016 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
+        # Bake soft contact shading directly into the shell around the
+        # rounded panel. This stays attached when Nimo turns or breathes.
+        px, py, pz = vert.co
+        distance = sqrt(max(abs(px)-.099, 0)**2 + max(abs(pz-.102)-.029, 0)**2)
+        if py < 0:
+            strength = .58 if pz < .095 else .27
+            tint *= 1 - strength * exp(-(max(0, distance-.130)/.033)**2)
         colors.data[i].color = (tint, tint, tint * .994, 1)
     obj.data.color_attributes.active_color = colors
     for polygon in obj.data.polygons:
@@ -109,16 +116,16 @@ def face_panel(name, parent, w, h, corner, rings, material):
     verts = []
     for scale, depth in rings:
         for cx, cz, start in ((1, 1, 0), (-1, 1, pi/2), (-1, -1, pi), (1, -1, 3*pi/2)):
-            for k in range(7):
-                a = start + k*pi/12
+            for k in range(11):
+                a = start + k*pi/20
                 x = scale*(cx*(w/2-corner) + corner*cos(a))
                 z = scale*(cz*(h/2-corner) + corner*sin(a))
                 # The upper edge follows the shell's receding crown; the
                 # lower edge remains nearly flat. This keeps the profile
                 # closer to the concept's small inset panel.
-                crown_curve = .022 * max(0, z/(h/2))**2
-                verts.append((x, -depth + .091 + .030*(x/(w/2))**2 + crown_curve, .490 + z))
-    n = 28
+                crown_curve = .013 * max(0, z/(h/2))**2
+                verts.append((x, -depth + .091 + .030*(x/(w/2))**2 + crown_curve, .491 + z))
+    n = 44
     faces = [(i*n+j, i*n+(j+1)%n, (i+1)*n+(j+1)%n, (i+1)*n+j)
              for i in range(len(rings)-1) for j in range(n)]
     faces += [tuple(reversed(range(n))), tuple(range((len(rings)-1)*n, len(rings)*n))]
@@ -141,7 +148,7 @@ def face_panel(name, parent, w, h, corner, rings, material):
 
 
 def eye(name, parent, xyz, material):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=.0415)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=.0425)
     obj = bpy.context.object
     obj.name = name
     obj.data.materials.append(material)
@@ -152,33 +159,37 @@ def eye(name, parent, xyz, material):
     obj.scale.y = .36
 
 
-cream = color("Cream felt shell", "FBE7B3")
-plum = color("Muted purple felt", "44394F")
-rim = color("Purple faceplate rim", "44334E")
-glass = color("Deep muted purple faceplate", "2C2939")
-amber = color("Pale butter-yellow eyes", "FFF1A1", .35)
+cream = color("Cream felt shell", "FFF1D7", .51)
+plum = color("Muted purple felt", "645777", .24)
+rim = color("Purple faceplate rim", "67547B", .25)
+glass = color("Deep muted purple faceplate", "4F4C68", .22)
+amber = color("Pale butter-yellow eyes", "FFEAA0", .62)
 root = group("Nimo")
 root.scale = (.84, .84, .84)
 leg_extension = .14
 hip_inset = .105
 body = group("Shell", (0, 0, .21 + leg_extension), root)
 pebble(body, cream)
-face_panel("Face rim", body, .490, .358, .127,
-           [(.83, .235), (.98, .318), (1, .365), (.97, .391), (.91, .404), (.05, .404)], rim)
-face_panel("Face inset", body, .456, .330, .118,
+face_panel("Face rim", body, .484, .350, .146,
+           [(.83, .235), (.98, .315), (1, .365), (.975, .391), (.91, .404), (.05, .404)], rim)
+face_panel("Face inset", body, .462, .324, .138,
            [(.88, .397), (1, .409), (.98, .422), (.93, .430), (.05, .430)], glass)
 
+# Rear legs sit in the shell's shade. Separate materials preserve
+# that depth in the garden, where the character does not self-shadow.
+hind_plum = color("Shaded purple felt", "504461", .20)
 for sign, side in ((-1, "L"), (1, "R")):
-    ex = sign * .0975
-    eye("Eye_" + side, body, (ex, -.430 + .091 + .030*(ex/(.456/2))**2-.008, .508), amber)
-    for row, y in (("Front", -.148), ("Hind", .148)):
+    ex = sign * .101
+    eye("Eye_" + side, body, (ex, -.430 + .091 + .030*(ex/(.462/2))**2-.006, .512), amber)
+    for row, y in (("Front", -.144), ("Hind", .144)):
         # The four independent original pivots still drive the existing gait.
         # Their soles retain the original ground height.
+        leg_material = plum if row == "Front" else hind_plum
         extension = leg_extension + hip_inset
-        foot = group("Leg_" + row + "_" + side, (sign * .110, y, .245 + extension), root)
+        foot = group("Leg_" + row + "_" + side, (sign * .108, y, .245 + extension), root)
         rounded("Leg " + row + " " + side, foot, (0, 0, -.083 - extension / 2),
-                (.114, .119, .209 + extension), .045, plum, segments=3)
-        soft_foot("Foot " + row + " " + side, foot, (0, -.035, -.1925 - extension), plum)
+                (.113, .115, .209 + extension), .052, leg_material, segments=4)
+        soft_foot("Foot " + row + " " + side, foot, (0, -.039, -.195 - extension), leg_material)
 
 def helmet_dome(parent, material):
     sides, bands = 24, 6

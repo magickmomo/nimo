@@ -1,3 +1,4 @@
+import {addPebbleFelt} from "./three-pebble-felt";
 import {nimoPoseHeading} from "./three-nimo-facing";
 import {CircleGeometry, Group, Mesh, MeshBasicMaterial, type DataTexture} from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
@@ -9,7 +10,7 @@ import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
-const ASSET="/models/world-005/nimo-pebble.glb?v=pebble-v2";
+const ASSET="/models/world-005/nimo-pebble.glb?v=pebble-v3";
 const FRONT=0;
 
 // No rig, network polling or additional animation loop. The route supplies
@@ -38,8 +39,7 @@ export async function loadThreeNimo(ramp:DataTexture,isDisposed:()=>boolean,requ
   helmet.visible=false;
   const object=new Group();
   object.add(pivot);
-  // The pebble concept uses soft, continuous felt shading, not a thick
-  // ink outline or a strapped visor. Leave its authored materials intact.
+  addPebbleFelt(shell);
   const shadow=new Mesh(new CircleGeometry(.28,28),new MeshBasicMaterial({
     color:0x283b32,transparent:true,opacity:.25,depthWrite:false,
   }));
