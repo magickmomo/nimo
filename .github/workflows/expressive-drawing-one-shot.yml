@@ -1,0 +1,46 @@
+name: Expressive drawing matched replay
+on:
+  push:
+    branches: [experiment/expressive-drawing-20261227]
+    paths: ['.github/workflows/expressive-drawing-one-shot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: expressive-drawing-20261227
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event_name == 'push' && github.ref == 'refs/heads/experiment/expressive-drawing-20261227'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c35fc630887e2b8aff70580d859c8522efa7dbb2
+          path: control
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm install --prefix control/world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: node --test world-worker/tests/drawing-primitives.test.mjs world-worker/tests/drawing-replay.test.mjs
+      - name: Verify the identical fixture and new primitives, no provider calls
+        run: node world-worker/scripts/expressive-replay.mjs --control control --out "$RUNNER_TEMP/preflight"
+      - name: Four matched arms (10p each, 40p total cap)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node world-worker/scripts/expressive-replay.mjs --control control --out "$RUNNER_TEMP/expressive-result" --paid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expressive-drawing-results
+          path: ${{ runner.temp }}/expressive-result/
+          retention-days: 7
