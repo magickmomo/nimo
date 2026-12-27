@@ -491,7 +491,9 @@ test("live hourly planning persists the newly created sketch ID and closes only 
  assert.equal((await tick(f.env)).status,"hourly_planned");
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  const start=f.sqlite.prepare("SELECT id FROM events WHERE action='SKETCH_STARTED'").get();
- assert.ok(start);assert.deepEqual(JSON.parse(f.sqlite.prepare("SELECT outcome_json FROM episodic_memory WHERE event_id=?").get(start.id).outcome_json).entities,["sketch:2"]);
+ assert.ok(start);const identity=JSON.parse(f.sqlite.prepare("SELECT outcome_json FROM episodic_memory WHERE event_id=?").get(start.id).outcome_json);
+ assert.deepEqual(identity.entities,["sketch:2"]);assert.deepEqual(identity.sketchTitleAliases,["Quiet tree"]);
+ assert.equal(f.sqlite.prepare("SELECT title FROM nimo_sketches WHERE id=2").get().title,"Quiet tree (2)");
  // SQLite uses its real clock; align committed journal timestamps with the
  // fixture's simulated clock, without changing the actual receipt contents.
  f.sqlite.prepare("UPDATE events SET created_at=? WHERE id=?").run(new Date().toISOString(),start.id);
