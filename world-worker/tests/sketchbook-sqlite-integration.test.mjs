@@ -54,3 +54,33 @@ test("migration 017 supports a complete purchase and drawing lifecycle",()=>{
  assert.equal(result.status,0,result.stderr||result.stdout);
  assert.match(result.stdout,/lifecycle|purchase -> create -> draw -> finish -> retrieve/);
 });
+
+const titlesMigration=fileURLToPath(new URL("../migrations/105_numbered_artwork_titles.sql",import.meta.url));
+test("numbered artwork backfill keeps IDs, content, dates and gallery links; reruns are safe",()=>{
+ const script=`
+import sqlite3,sys
+db=sqlite3.connect(":memory:")
+db.executescript(open(sys.argv[1]).read())
+db.execute("CREATE TABLE gallery (sketch_id INTEGER REFERENCES nimo_sketches(id))")
+names=["Sunset","Sunset","SUNSET","Sunset (2)","A unique title","Small bloom","Small bloom"]
+for id,title in enumerate(names,1):
+ db.execute("INSERT INTO nimo_sketches(id,title,intention,status,strokes_json,stroke_count,created_at,updated_at,finished_at) VALUES(?,?,?,'finished',?,1,'2026-12-24','2026-12-25','2026-12-25')",(id,title,"study "+str(id),"["+str(id)+"]"))
+db.execute("INSERT INTO gallery VALUES(3)")
+before=db.execute("SELECT id,intention,status,strokes_json,stroke_count,created_at,updated_at,finished_at FROM nimo_sketches ORDER BY id").fetchall()
+migration=open(sys.argv[2]).read()
+db.executescript(migration)
+assert db.execute("SELECT title FROM nimo_sketches ORDER BY id").fetchall()==[(x,) for x in ["Sunset","Sunset (3)","Sunset (4)","Sunset (2)","A unique title","Small bloom","Small bloom (2)"]]
+assert db.execute("SELECT id,intention,status,strokes_json,stroke_count,created_at,updated_at,finished_at FROM nimo_sketches ORDER BY id").fetchall()==before
+assert db.execute("SELECT sketch_id FROM gallery").fetchall()==[(3,)]
+assert db.execute("SELECT sketch_id,original_title,numbered_title FROM nimo_sketch_title_backfill ORDER BY sketch_id").fetchall()==[(2,"Sunset","Sunset (3)"),(3,"SUNSET","Sunset (4)"),(7,"Small bloom","Small bloom (2)")]
+db.executescript(migration)
+assert db.execute("SELECT COUNT(*) FROM nimo_sketch_title_backfill").fetchone()==(3,)
+try:
+ db.execute("INSERT INTO nimo_sketches(title,intention,status) VALUES('sunset','duplicate','abandoned')")
+ raise AssertionError("duplicate accepted")
+except sqlite3.IntegrityError:
+ pass
+`;
+ const r=spawnSync("python3",["-c",script,migration,titlesMigration],{encoding:"utf8"});
+ assert.equal(r.status,0,r.stderr||r.stdout);
+});

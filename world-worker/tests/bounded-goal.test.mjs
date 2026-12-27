@@ -290,18 +290,19 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
 const drawingMarks=[{points:[[10,10],[30,30]],color:"#aa88cc",width:2,media:"pencil",shape:"line"}];
 const drawingTitle="Three Petals in the Pause";
 for(const scenario of [
-  {target:drawingTitle,status:"finished",matches:true},
+  {target:drawingTitle+" (2)",status:"finished",matches:true},
+  {target:drawingTitle,status:"finished",matches:false},
   {target:"2",status:"finished",matches:true},
   {target:"1",status:"finished",matches:false},
   {target:"Different title",status:"finished",matches:false},
-  {target:drawingTitle,status:"abandoned",matches:false},
-  {target:drawingTitle,status:"finished",blank:true,matches:false},
+  {target:drawingTitle+" (2)",status:"abandoned",matches:false},
+  {target:drawingTitle+" (2)",status:"finished",blank:true,matches:false},
 ])test("real tick: finish sketch goal verifies "+JSON.stringify(scenario),async t=>{
   const {sqlite,state,mock,run}=fixture(t);
   sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture')");
   const add=sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,strokes_json,stroke_count) VALUES(?,?,?,?,?)");
   add.run(drawingTitle,"Older study","finished",JSON.stringify(drawingMarks),1);
-  add.run(drawingTitle,"New study","drawing",JSON.stringify(scenario.blank?[]:drawingMarks),scenario.blank?0:1);
+  add.run(drawingTitle+" (2)","New study","drawing",JSON.stringify(scenario.blank?[]:drawingMarks),scenario.blank?0:1);
   const goal="Complete the new flower drawing";
   let calls=0;
   mock(()=>++calls===1?set(goal,{outcomes:["finish_sketch"],targets:[scenario.target],stopAfter:4,at:null}):
@@ -317,19 +318,20 @@ for(const scenario of [
   }else assert.deepEqual(state().boundedGoal.evidence,[]);
 });
 
-test("real tick: start, draw, finish the newly created drawing using its title",async t=>{
+test("real tick: start, draw, finish the newly numbered drawing using its requested title",async t=>{
   const {sqlite,state,mock,run}=fixture(t);
   sqlite.exec("INSERT INTO nimo_sketchbook VALUES(1,'2026-12-12','fixture')");
+  sqlite.prepare("INSERT INTO nimo_sketches(title,intention,status,stroke_count,strokes_json) VALUES(?,'Old study','finished',1,'[]')").run(drawingTitle);
   const goal="Create a new flower study";
   const doneWhen={outcomes:["start_sketch","draw","finish_sketch"],targets:[drawingTitle,drawingTitle,drawingTitle],stopAfter:5,at:null};
   let calls=0;
   mock(()=>{
     if(++calls===1)return {now:physical({action:"sketch",operation:"start",title:drawingTitle,intention:"Study petals",paper:null},goal),next:[],doneWhen};
-    if(calls===2)return {now:physical({action:"sketch",operation:"draw",target:1,strokes:drawingMarks},goal),next:[],doneWhen:null};
-    return {now:physical({action:"sketch",operation:"finish",target:1,status:"finished"},goal,"complete"),next:[],doneWhen:null};
+    if(calls===2)return {now:physical({action:"sketch",operation:"draw",target:2,strokes:drawingMarks},goal),next:[],doneWhen:null};
+    return {now:physical({action:"sketch",operation:"finish",target:2,status:"finished"},goal,"complete"),next:[],doneWhen:null};
   });
   await run();
-  assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"sketch:1","sketch:1"]);
+  assert.deepEqual(state().boundedGoal.contract.targets,[drawingTitle,"sketch:2","sketch:2"]);
   await run();assert.equal(state().boundedGoal.evidence.length,2);
   await run();assert.equal(state().currentGoal,null);
   assert.deepEqual(state().lastBoundedGoal.evidence,sqlite.prepare("SELECT id FROM events WHERE action IN ('SKETCH_STARTED','SKETCH_DRAWN','SKETCH_FINISHED') ORDER BY id").all().map(row=>row.id));

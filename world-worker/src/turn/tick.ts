@@ -623,12 +623,15 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
       ? {id:sketchbook.active.id,title:sketchbook.active.title}
       : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
+  // A newly numbered display title still fulfills the original create request.
+  // Only the start receipt carries this alias; later actions match the pinned ID.
+  const sketchTitleAliases=startedSketch&&called?.name==="start_sketch"&&called.title.trim()!==startedSketch.title?[called.title.trim()]:[];
   const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
     (called?.name==="pick_flowers"||called?.name==="plant_wildflower_seed")?(flowerGoalTargets??[]):
     called&&"plotId" in called?[called.plotId,...(actionOutcome?.result==="applied"?[actionOutcome.target]:[]),...(called.name==="plant_seed"&&plantedSeed?[plantedSeed]:[])]:
-    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
+    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[]),...sketchTitleAliases]:
     called&&"sketchId" in called?[String(called.sketchId)]:
     called?.name===TERMINAL_ACTION?[called.slug]:
     called?.name==="eat_item"?[called.item]:
@@ -654,7 +657,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
-      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify({...outcome,...(actionOutcome?{actionOutcome}:{}),...(committedRefs.length?{entities:committedRefs}:{})})).run();
+      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify({...outcome,...(actionOutcome?{actionOutcome}:{}),...(committedRefs.length?{entities:committedRefs}:{}),...(sketchTitleAliases.length?{sketchTitleAliases}:{})})).run();
     if((env.ACTION_OUTCOME_RECORDING??env.ACTION_OUTCOME_MEMORY)==="true"&&actionOutcome){
       try{await rememberActionOutcome(env.DB,outcomeEventId,actionOutcome);}
       catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}

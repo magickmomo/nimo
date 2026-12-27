@@ -112,6 +112,46 @@ export async function buySketchbookResult(db:D1Database,sourceKey:string){
 export async function buySketchbook(db:D1Database,sourceKey:string){
  return (await buySketchbookResult(db,sourceKey)).message;
 }
+// Titles are display names, never artwork identity. Count all saved sketches
+// (including unfinished/abandoned ones), with stable numbering across sessions.
+const artworkNameKey=(name:string)=>name.replace(/[A-Z]/g,c=>c.toLowerCase());
+function numberedArtworkTitle(name:string){
+ const m=name.match(/^(.+) \(([1-9][0-9]*)\)$/);
+ if(!m)return;
+ const iteration=Number(m[2]);
+ if(iteration>=2&&Number.isSafeInteger(iteration))return {base:m[1],iteration};
+}
+async function artworkTitleFamily(db:D1Database,base:string){
+ const pattern=base.replace(/[\\%_]/g,c=>"\\"+c)+" (%)";
+ const rows=await db.prepare("SELECT title FROM nimo_sketches WHERE title=? COLLATE NOCASE OR title LIKE ? ESCAPE char(92) ORDER BY id ASC")
+  .bind(base,pattern).all<{title:string}>();
+ return rows.results.map(row=>row.title).filter(title=>artworkNameKey(title)===artworkNameKey(base)||
+  artworkNameKey(numberedArtworkTitle(title)?.base??"")===artworkNameKey(base));
+}
+export async function nextArtworkTitle(db:D1Database,requested:string){
+ let base=requested.trim();
+ const explicit=numberedArtworkTitle(base);
+ let family:string[]|undefined;
+ if(explicit){
+  const existing=await artworkTitleFamily(db,explicit.base);
+  if(existing.some(title=>artworkNameKey(title)===artworkNameKey(explicit.base))){base=explicit.base;family=existing;}
+ }
+ family??=await artworkTitleFamily(db,base);
+ if(!family.length)return base;
+ const first=family.find(title=>artworkNameKey(title)===artworkNameKey(base));
+ // Retain the first artwork's spelling. Use the highest iteration, not a
+ // count, so gaps/imports cannot recycle a previously allocated suffix.
+ if(!first)return base;
+ base=first;
+ let last=1;
+ for(const title of family){
+  const numbered=numberedArtworkTitle(title);
+  if(numbered&&artworkNameKey(numbered.base)===artworkNameKey(base))last=Math.max(last,numbered.iteration);
+ }
+ if(!Number.isSafeInteger(last+1))throw Error("Artwork title iteration limit");
+ return base+" ("+(last+1)+")";
+}
+
 export async function beginSketchResult(db:D1Database,title:string,intention:string,paper?:unknown){
  const paperColor=paper==null?DEFAULT_SKETCH_PAPER:validatePaper(paper);
  if(!title.trim()||!intention.trim()||title.length>100||intention.length>300)throw Error("Sketch title and intention required");
@@ -119,13 +159,14 @@ export async function beginSketchResult(db:D1Database,title:string,intention:str
  if(await db.prepare("SELECT id FROM nimo_sketches WHERE status='drawing'").first())throw Error("Finish or abandon the current sketch first");
  // Verify the saved row directly: D1's mutation result and RETURNING can be
  // misleading when audit triggers also write revision history.
+ const assignedTitle=await nextArtworkTitle(db,title);
  const previous=await db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM nimo_sketches").first<{id:number}>();
  await db.prepare("INSERT INTO nimo_sketches(title,intention,paper_color) VALUES(?,?,?)")
-  .bind(title.trim(),intention.trim(),paperColor).run();
+  .bind(assignedTitle,intention.trim(),paperColor).run();
  const inserted=await db.prepare("SELECT id FROM nimo_sketches WHERE id>? AND title=? AND intention=? AND status='drawing' ORDER BY id DESC LIMIT 1")
-  .bind(previous?.id??0,title.trim(),intention.trim()).first<{id:number}>();
+  .bind(previous?.id??0,assignedTitle,intention.trim()).first<{id:number}>();
  if(!inserted)throw Error("Could not create sketch");
- return {id:inserted.id,title:title.trim(),message:"Started sketch: "+title.trim()+". Paper "+paperColor+". Intention: "+intention.trim()};
+ return {id:inserted.id,title:assignedTitle,message:"Started sketch: "+assignedTitle+". Paper "+paperColor+". Intention: "+intention.trim()};
 }
 export async function beginSketch(db:D1Database,title:string,intention:string,paper?:unknown){
  return (await beginSketchResult(db,title,intention,paper)).message;

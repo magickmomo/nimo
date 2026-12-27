@@ -58,7 +58,7 @@ test("finished artwork inspection uses the ledger, settles, refunds coins if blo
  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
  const now=new Date("2026-12-15T12:00:00Z");t.mock.method(globalThis,"Date",class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return +now;}});
  sqlite.exec("UPDATE vending_state SET coins=30; INSERT INTO nimo_sketchbook(id,owned_at,purchase_key) VALUES(1,CURRENT_TIMESTAMP,'test')");
- for(let id=1;id<=2;id++)sqlite.prepare("INSERT INTO nimo_sketches(id,title,intention,status,stroke_count,strokes_json,paper_color) VALUES(?, 'Test','Line','finished',1,?,?)").run(id,JSON.stringify(strokes),paper);
+ for(let id=1;id<=2;id++)sqlite.prepare("INSERT INTO nimo_sketches(id,title,intention,status,stroke_count,strokes_json,paper_color) VALUES(?, ?,'Line','finished',1,?,?)").run(id,id===1?"Test":"Test (2)",JSON.stringify(strokes),paper);
  const env={DB,API_BUDGET_ENABLED:"true",OPENAI_API_KEY:"offline"};
  let calls=0;
  t.mock.method(globalThis,"fetch",async(_url,req)=>{
