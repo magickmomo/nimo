@@ -10,7 +10,7 @@ import {loadMiningHelmet} from "./three-mining-helmet";
 import {BENCH_ROTATION} from "./three-garden-placement";
 import {NIMO_SEATED_LEGS} from "./three-nimo-seat-pose";
 
-const ASSET="/models/world-005/nimo-pebble.glb?v=pebble-v4";
+const ASSET="/models/world-005/nimo-pebble.glb?v=pebble-v5";
 const FRONT=0;
 
 // No rig, network polling or additional animation loop. The route supplies

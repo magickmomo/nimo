@@ -88,10 +88,14 @@ def pebble(parent, material):
         # allowing the inset faceplate to nest into the shell instead of
         # projecting like goggles.
         depth = .296 if y < 0 else .350
+        # Give the rear hemisphere more volume without shifting the face,
+        # crown, lateral silhouette or leg pivots. The quadratic offset
+        # eases smoothly to zero at the side seam and both vertical poles.
+        rear_rounding = .105 * max(y, 0)**2
         # Keep the lower curve broad at the leg attachments, matching the
         # reference's low, rounded belly rather than exposing the hips.
         height = z if z >= 0 else z * (1 + .10 * (1 - z*z))
-        vert.co = (.388 * x * bulge * radial, depth * y * bulge * radial - .007 * z, .375 * height)
+        vert.co = (.388 * x * bulge * radial, (depth * y + rear_rounding) * bulge * radial - .007 * z, .375 * height)
         tint = .984 + .016 * sin(x * 131 + y * 99 + z * 61) * cos(y * 77 - z * 39)
         # Bake soft contact shading directly into the shell around the
         # rounded panel. This stays attached when Nimo turns or breathes.
