@@ -225,3 +225,15 @@ test("unified meal recall uses legacy fruit evidence and prefers a single curren
  assert.deepEqual(await recallActionOutcomes(DB,known),["eat_item(amber): fullness +35 (n=2)","eat_item(blue): fullness unchanged (n=1)"]);
  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM action_outcomes").get().n,4);
 });
+
+test("known fruit measurements reach both cognition paths before picking at comfortable fullness",async()=>{
+ const {DB,sqlite}=isolatedWorld();
+ try{
+  await rememberActionOutcome(DB,1,meal("blue",80,80));
+  await rememberActionOutcome(DB,2,meal("amber",35,70));
+  const context={menu:{tools:["pick_fruit"],heldFruit:[],edibleItems:[],heldFlowerKinds:[],pickTreeIds:["tree_002"],travelObjectIds:["tree_004"],saleItems:[],vendingItemIds:[]},
+   garden:{plots:[],inventory:[],inventoryUsed:0,capacity:9},fullness:0.8,scope:"contextual",
+   foodTrees:[{id:"tree_002",seen_fruit:"blue",last_seen_stock:2},{id:"tree_004",seen_fruit:"amber",last_seen_stock:2}]};
+  assert.deepEqual(await recallActionOutcomes(DB,context),["eat_item(amber): fullness +35 (n=1)","eat_item(blue): fullness unchanged (n=1)"]);
+ }finally{sqlite.close();}
+});

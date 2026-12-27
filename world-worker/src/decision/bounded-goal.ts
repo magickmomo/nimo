@@ -1,3 +1,4 @@
+import {matchesEntityTarget,receiptRefs,pinCreatedEntity,type EntityRef} from "./entity-identity";
 // A small goal contract. Only committed game outcomes advance it; a model
 // completion assertion, project-note edit or queued action is not evidence.
 export const milestones={
@@ -11,12 +12,12 @@ type Tile={x:number;y:number};
 export type GoalContract={outcomes:Milestone[];stopAfter:number;at:Tile|null;targets?:(string|null)[]};
 export type BoundedGoal={goal:string;contract:GoalContract;evidence:number[];withoutProgress:number};
 export type GoalResolution={goal:string;status:"completed"|"stalled";evidence:number[];tick:number};
-export type GoalReceipt={id:number;event:string;position:Tile;targets?:readonly string[];sketch?:{id:number;title?:string};journalText?:string};
+export type GoalReceipt={id:number;event:string;position:Tile;targets?:readonly string[];entities?:readonly EntityRef[];sketch?:{id:number;title?:string};journalText?:string};
 
 const obj=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
 export const boundedGoalSchema=(allowRest=true)=>({anyOf:[{type:"null"},obj({
   outcomes:{type:"array",items:{type:"string",enum:Object.keys(milestones).filter(k=>allowRest||k!=="rest")},minItems:1,maxItems:3},
-  targets:{type:"array",items:{anyOf:[{type:"null"},{type:"string"}]},minItems:1,maxItems:3,description:"One per outcome: exact fruit kind, object/item/sketch ID, draft slug, sketch title, or phrase in a new journal entry; null only if any target is acceptable."},
+  targets:{type:"array",items:{anyOf:[{type:"null"},{type:"string"}]},minItems:1,maxItems:3,description:"One per outcome: exact entity ID (item:amber, sketch:42), draft slug, new sketch title or journal phrase; null if any target fits."},
   stopAfter:{type:"integer",minimum:3,maximum:10},
   at:{anyOf:[{type:"null"},obj({x:{type:"integer"},y:{type:"integer"}})]},
 })]});
@@ -50,7 +51,7 @@ export function matchingGoalReceipt(contract:GoalContract,evidence:readonly numb
     !evidence.includes(receipt.id)&&(receipt.event===milestones[wanted]||wanted==="code_draft"&&receipt.event==="WEBSITE_DRAFT_SAVED")&&
     (wanted==="journal_entry"
       ? typeof receipt.journalText==="string"&&Boolean(receipt.journalText.trim())&&(target==null||receipt.journalText.toLowerCase().includes(target.toLowerCase()))
-      : target==null||receipt.targets?.includes(target))&&
+      : target==null||matchesEntityTarget(receipt.event,target,receipt.entities??receiptRefs(receipt.event,receipt.targets??[],receipt.sketch),receipt.targets??[]))&&
     (!at||receipt.position.x===at.x&&receipt.position.y===at.y))return receipt.id;
 }
 
@@ -81,18 +82,11 @@ export function applyBoundedGoal(input:{
   if(!active)return {goal,active};
   const matched=matchingGoalReceipt(active.contract,active.evidence,receipt);
   if(matched!==undefined){
-    // Once a named drawing milestone commits, pin later milestones for that
-    // same title to its actual ID, even if another page shares the title.
     const sketch=receipt?.sketch;
-    const i=active.evidence.length;
-    const isSketch=(m:Milestone)=>m==="start_sketch"||m==="draw"||m==="finish_sketch"||m==="hang_art";
     const {targets,outcomes}=active.contract;
-    const nextStart=outcomes.indexOf("start_sketch",i+1);
-    const contract=sketch?.title&&targets&&isSketch(outcomes[i])&&
-      (targets[i]===sketch.title||targets[i]===String(sketch.id))
-      ? {...active.contract,targets:targets.map((target,j)=>j>i&&(nextStart<0||j<nextStart)&&
-          isSketch(outcomes[j])&&target===sketch.title?String(sketch.id):target)}
-      : active.contract;
+    const contract=sketch?.title&&targets
+      ?{...active.contract,targets:pinCreatedEntity(outcomes.map((m,j)=>({action:milestones[m],contains:targets[j]})),active.evidence.length,sketch.title,`sketch:${sketch.id}`).map(e=>e.contains)}
+      :active.contract;
     active={...active,contract,evidence:[...active.evidence,matched],withoutProgress:0};
   }else if(input.pauseStallClock){
     return {goal,active};

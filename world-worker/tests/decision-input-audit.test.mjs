@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import ts from "typescript";
-const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const src=readFileSync(new URL("../src/decision-input-audit.ts",import.meta.url),"utf8");
-const mod=await import("data:text/javascript;base64,"+Buffer.from(compile(src)).toString("base64"));
+const {importTypeScript}=await import("./import-typescript.mjs");
+const mod=await importTypeScript(new URL("../src/decision-input-audit.ts",import.meta.url));
 const {decisionAuditKey,saveDecisionInputAudit,decisionAuditExport}=mod;
 const trace=readFileSync(new URL("../src/action-trace.ts",import.meta.url),"utf8");
 const worker=readFileSync(new URL("../src/turn/tick.ts",import.meta.url),"utf8");
@@ -56,7 +55,7 @@ test("exact memory statements, preceding context, choices and final decision sur
  const page=await decisionAuditExport(bucket,"2026-11-22");
  assert.equal(bucket.counts.gets,1);
  assert.equal(page.records.length,1);
- assert.deepEqual(page.records[0],audit);
+ assert.deepEqual(page.records[0],{...audit,evidenceTrace:{status:"context_unreadable"}});
  assert.match(JSON.stringify(page.records[0]),/general store buys wildflowers/);
  assert.match(JSON.stringify(page.records[0]),/Fund artwork inspection/);
  assert.equal(page.nextCursor,null);

@@ -3,7 +3,9 @@ import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocum
 import {listDryRunDrafts,listUtilities,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
-import {applyBoundedGoal} from "../decision/bounded-goal";
+import {withReceiptEntities} from "../decision/receipt-identity-store";
+import {receiptRefs,bindRequirements} from "../decision/entity-identity";
+import {applyBoundedGoal,milestones} from "../decision/bounded-goal";
 import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from "../decision/goal-review";
 import { persistReflection } from "../reflection-commitment";
 import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
@@ -409,7 +411,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
-    sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
+    sketchbook:{owned:sketchbook.owned,displayedId:sketchbook.displayedId,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
       drawings:sketchbook.drawings.slice(0,15).map(d=>({id:d.id,title:d.title,status:d.status}))},
     oracle:oracleHistory.map(q=>({id:q.id,question:q.question,status:q.status})),
     memories:selectRelevantMemories(longTermMemories,{
@@ -421,7 +423,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now)},now)
+    ? hourly?await hourly({...hourlyContext(),history:await withReceiptEntities(env.DB,history),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now)},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};
@@ -604,7 +606,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
-  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,startedSketch,committedEvent,walkedSteps,drawMarks}=
+  const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,plantedSeed,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
@@ -613,6 +615,30 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
     await log(env.DB,"tool",`Travelled to ${insertedDestination} to ${purpose}.`,"TRAVEL_FOR_ACTION");
   }
+  const called=d.toolCall;
+  // The active page is unique. A gallery title is only an alias when it
+  // identifies one known finished work, not another identically named page.
+  const gallerySketch=called?.name==="hang_artwork"?menu.galleryChoices?.find(work=>work.id===called.sketchId):undefined;
+  const sketchReceipt=startedSketch??(
+    (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
+      ? {id:sketchbook.active.id,title:sketchbook.active.title}
+      : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
+  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
+    called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
+    called?.name==="sell_item"?[called.item]:
+    (called?.name==="pick_flowers"||called?.name==="plant_wildflower_seed")?(flowerGoalTargets??[]):
+    called&&"plotId" in called?[called.plotId,...(actionOutcome?.result==="applied"?[actionOutcome.target]:[]),...(called.name==="plant_seed"&&plantedSeed?[plantedSeed]:[])]:
+    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
+    called&&"sketchId" in called?[String(called.sketchId)]:
+    called?.name===TERMINAL_ACTION?[called.slug]:
+    called?.name==="eat_item"?[called.item]:
+    called?.name==="eat_fruit"?[called.fruit]:
+    called?.name==="buy_item"?[called.itemId]:
+    called&&"patchId" in called?[called.patchId]:
+    called&&"objectId" in called?[called.objectId]:
+    verifiedExperience?.type==="inspection"?[verifiedExperience.subject]:[];
+  const committedRefs=!toolFailed&&committedEvent&&!(called?.name==="finish_sketch"&&called.status!=="finished")
+    ?receiptRefs(committedEvent,goalTargets,sketchReceipt):[];
   if(outcomeEventId!==null){
     const call=d.toolCall!;
     const subject=verifiedExperience && verifiedExperience.type!=="failure" ? verifiedExperience.subject
@@ -628,7 +654,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       : {observation:toolOutcome,failed:toolFailed,...(effect?{effect}:{})};
     await env.DB.prepare(`INSERT OR IGNORE INTO episodic_memory
       (event_id,decision_key,subject,context_json,outcome_json) VALUES(?,?,?,?,?)`)
-      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify(actionOutcome?{...outcome,actionOutcome}:outcome)).run();
+      .bind(outcomeEventId,decisionKey,subject,JSON.stringify({position:displayPoint(position),intention:state.currentGoal,action:call.name}),JSON.stringify({...outcome,...(actionOutcome?{actionOutcome}:{}),...(committedRefs.length?{entities:committedRefs}:{})})).run();
     if((env.ACTION_OUTCOME_RECORDING??env.ACTION_OUTCOME_MEMORY)==="true"&&actionOutcome){
       try{await rememberActionOutcome(env.DB,outcomeEventId,actionOutcome);}
       catch{console.warn("NIMO_ACTION_OUTCOME_WRITE_FAILED");}
@@ -698,22 +724,6 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     const cost=workCost({action:d.toolCall?.name??d.action,event:committedEvent,failed:toolFailed,walkedSteps,drawMarks});
     next.emotions={...next.emotions,energy:Math.max(0,next.emotions.energy-cost)};
   }
-  const called=d.toolCall;
-  // The active page is unique. A gallery title is only an alias when it
-  // identifies one known finished work, not another identically named page.
-  const gallerySketch=called?.name==="hang_artwork"?menu.galleryChoices?.find(work=>work.id===called.sketchId):undefined;
-  const sketchReceipt=startedSketch??(
-    (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
-      ? {id:sketchbook.active.id,title:sketchbook.active.title}
-      : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
-  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
-    called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
-    called?.name==="sell_item"?[called.item]:
-    called?.name==="pick_flowers"?(flowerGoalTargets??[]):
-    called&&"plotId" in called?[called.plotId]:
-    sketchReceipt?[String(sketchReceipt.id),...(sketchReceipt.title&&!/^\d+$/.test(sketchReceipt.title)?[sketchReceipt.title]:[])]:
-    called&&"sketchId" in called?[String(called.sketchId)]:
-    called?.name===TERMINAL_ACTION?[called.slug]:[];
   // A journal entry is its own committed writing receipt, not a verified
   // external outcome. Write once before evaluating goal evidence (like tools).
   const journalEventId=!pendingMessage&&d.action==="WRITE_JOURNAL"
@@ -729,13 +739,15 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   if(!pendingMessage&&!experimentalGoalReview&&(!urgentNeed||creditExistingGoal)&&
     ((d.boundedGoalEnabled&&(d.goalContract||hasBoundedGoal))||
       (env.BOUNDED_GOALS==="true"&&queued&&hasBoundedGoal))){
+    const originalContract=urgentNeed?undefined:d.goalContract;
+    const boundContract=originalContract?.targets?{...originalContract,targets:bindRequirements(originalContract.outcomes.map((outcome,i)=>({action:milestones[outcome],contains:originalContract.targets![i]})),{sketchbook}).map(e=>e.contains)}:originalContract;
     const resolved=applyBoundedGoal({before:state.currentGoal,proposed:next.currentGoal,
-      abandon:abandoningGoal,prior:state.boundedGoal,contract:urgentNeed?undefined:d.goalContract,
+      abandon:abandoningGoal,prior:state.boundedGoal,contract:boundContract,
       pauseStallClock:Boolean(urgentNeed),tick:next.tickCount,
       receipt:journalEventId!==null?{id:journalEventId,event:"WRITE_JOURNAL",position:displayPoint(position),journalText:d.monologue}:
          !toolFailed&&toolEventId!==null&&committedEvent&&
         !(d.toolCall?.name==="finish_sketch"&&d.toolCall.status!=="finished")
-        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,sketch:sketchReceipt}:undefined});
+        ?{id:toolEventId,event:committedEvent,position:displayPoint(position),targets:goalTargets,entities:committedRefs,sketch:sketchReceipt}:undefined});
     next.currentGoal=resolved.goal;
     next.boundedGoal=resolved.active;
     boundedUpdate=d.intentionUpdate?.goal===next.currentGoal&&state.currentGoal!==next.currentGoal

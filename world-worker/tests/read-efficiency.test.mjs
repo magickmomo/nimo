@@ -62,3 +62,12 @@ test("public snapshot reuses recent terrain but still fetches live world state",
  r=await read();v=await r.json();assert.equal(v.offline,false);
  assert.ok(queries.some(sql=>/FROM world_visited ORDER BY/.test(sql)));
 });
+
+test("hourly receipt identity lookup uses existing event primary keys, never an episode scan",()=>{
+ const {sqlite}=isolatedWorld();
+ try{
+  const plan=sqlite.prepare("EXPLAIN QUERY PLAN SELECT event_id,json_extract(outcome_json,'$.entities') AS entities FROM episodic_memory WHERE event_id IN (SELECT value FROM json_each(?))").all("[1,2,3]").map(r=>r.detail).join(" ");
+  assert.match(plan,/SEARCH episodic_memory USING INTEGER PRIMARY KEY/);
+  assert.doesNotMatch(plan,/SCAN episodic_memory/);
+ }finally{sqlite.close();}
+});
