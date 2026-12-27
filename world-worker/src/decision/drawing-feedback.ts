@@ -1,7 +1,7 @@
 import type {SketchStroke} from "../sketchbook";
 import {artworkPixels, artworkPng, base64} from "../artwork-inspection";
 
-export const drawingGuidance="Top-left origin; +x right, +y down. Consider broad shapes, focal point, palette, empty space, varied widths. Explore freely; review/revise when useful.";
+export const drawingGuidance="Top-left origin; +x right, +y down. Choose composition, colour and detail freely to suit your intention. Review/revise when useful.";
 export type DrawingFeedbackMode="baseline"|"guidance"|"spatial"|"visual";
 export const drawingMode=(mode?:string):DrawingFeedbackMode=>mode==="guidance"||mode==="spatial"||mode==="visual"?mode:"baseline";
 
