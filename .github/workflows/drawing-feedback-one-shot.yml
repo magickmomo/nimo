@@ -1,0 +1,38 @@
+name: Drawing feedback one-shot matched replay
+on:
+  push:
+    branches: [experiment/drawing-feedback-20261227]
+    paths: ['.github/workflows/drawing-feedback-one-shot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: drawing-feedback-20261227
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.run_attempt == 1 && github.event_name == 'push' && github.ref == 'refs/heads/experiment/drawing-feedback-20261227'
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - run: npm run typecheck --prefix world-worker
+      - run: node --test world-worker/tests/drawing-feedback.test.mjs world-worker/tests/drawing-replay.test.mjs
+      - name: Four isolated synthetic artwork replays, at most 25p per arm
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node world-worker/scripts/drawing-replay.mjs --out "$RUNNER_TEMP/drawing-result" --decisions 16 --paid-cap-pence 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-drawing-results
+          path: ${{ runner.temp }}/drawing-result/
+          retention-days: 3
