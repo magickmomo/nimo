@@ -219,7 +219,9 @@ export function bindSelectedEntities(selected,raw){
 export function pinReceipt(requirements,index,event){
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
  const title=event.action==="SKETCH_STARTED"?/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(event.content)?.[1]:undefined;
- return title&&ref?pinCreatedEntity(requirements,index,requirements[index]?.contains??title,ref):requirements;
+ const target=requirements[index]?.contains;
+ return title&&ref&&target!==null&&target!==undefined&&matchesEntityTarget(event.action,target,event.entities??[],[title,...(event.sketchTitleAliases??[])])
+   ?pinCreatedEntity(requirements,index,target,ref):requirements;
 }
 export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
  let current=null, status=null, baselineId=0, evidence=new Map();
