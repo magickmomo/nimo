@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {importTypeScript} from "./import-typescript.mjs";
-const {validateStrokes,beginSketch,drawStrokes,closeSketch}=await importTypeScript(new URL("../src/sketchbook.ts",import.meta.url));
+const {validateStrokes,beginSketch,beginSketchResult,nextArtworkTitle,drawStrokes,closeSketch}=await importTypeScript(new URL("../src/sketchbook.ts",import.meta.url));
 const valid={points:[[0,0],[120,90],[240,180]],color:"#aBcDeF",width:3};
 test("accepts bounded hand-specified vectors and canonicalises colours",()=>{
  assert.deepEqual(validateStrokes([valid]),[{...valid,color:"#abcdef"}]);
@@ -50,6 +50,10 @@ function sketchDb({stale=false}={}){
     }else throw Error("Unexpected mutation: "+sql);
     return {meta:{changes:2},results:[]};
    },
+   async all(){
+    if(sql.startsWith("SELECT title FROM nimo_sketches"))return {results:[...rows.values()].map(r=>({title:r.title}))};
+    throw Error("Unexpected all query: "+sql);
+   },
    async first(){
     if(sql.includes("FROM nimo_sketchbook"))return {id:1};
     if(sql.includes("SELECT id FROM nimo_sketches WHERE status='drawing'"))return active?.status==="drawing"?active:null;
@@ -77,4 +81,22 @@ test("a genuine stale sketch update still fails verification",async()=>{
  const db=sketchDb({stale:true});
  await beginSketch(db,"Morning tree","Study a nearby tree");
  await assert.rejects(()=>drawStrokes(db,15,[valid]),/Sketch changed/);
+});
+
+test("repeated artwork names gain chronological suffixes and receipts show the saved title",async()=>{
+ const db=sketchDb();
+ for(const [request,expected] of [["Morning tree","Morning tree"],["Morning tree","Morning tree (2)"],["morning tree","Morning tree (3)"],["Morning tree (2)","Morning tree (4)"],["New tree","New tree"]]){
+  const saved=await beginSketchResult(db,request,"Study a nearby tree");
+  assert.equal(saved.title,expected);
+  assert.ok(saved.message.startsWith("Started sketch: "+expected+"."));
+  await closeSketch(db,saved.id,"abandoned");
+ }
+});
+test("title allocation continues beyond gaps and keeps distinct titles and punctuation",async()=>{
+ const titles=["A_% tree","A_% tree (4)","A_X tree","Other (2026)"];
+ const db={prepare(){return {bind(){return this;},async all(){return {results:titles.map(title=>({title}))};}};}};
+ assert.equal(await nextArtworkTitle(db,"A_% tree"),"A_% tree (5)");
+ assert.equal(await nextArtworkTitle(db,"A_% tree (2)"),"A_% tree (5)");
+ assert.equal(await nextArtworkTitle(db,"New tree"),"New tree");
+ assert.equal(await nextArtworkTitle(db,"Other (2026)"),"Other (2026) (2)");
 });
