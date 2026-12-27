@@ -134,14 +134,15 @@ export async function nextArtworkTitle(db:D1Database,requested:string){
  let family:string[]|undefined;
  if(explicit){
   const existing=await artworkTitleFamily(db,explicit.base);
-  if(existing.length){base=explicit.base;family=existing;}
+  if(existing.some(title=>artworkNameKey(title)===artworkNameKey(explicit.base))){base=explicit.base;family=existing;}
  }
  family??=await artworkTitleFamily(db,base);
  if(!family.length)return base;
  const first=family.find(title=>artworkNameKey(title)===artworkNameKey(base));
  // Retain the first artwork's spelling. Use the highest iteration, not a
  // count, so gaps/imports cannot recycle a previously allocated suffix.
- base=first??numberedArtworkTitle(family[0])?.base??base;
+ if(!first)return base;
+ base=first;
  let last=1;
  for(const title of family){
   const numbered=numberedArtworkTitle(title);
