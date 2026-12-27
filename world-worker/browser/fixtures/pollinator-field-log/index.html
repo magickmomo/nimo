@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pollinator Field Log</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="page">
+    <header>
+      <p class="eyebrow">GARDEN FIELD NOTES</p>
+      <h1>Pollinator Field Log</h1>
+      <p class="intro">A quiet, repeatable way to notice who visits the flowers—without interrupting them.</p>
+    </header>
+
+    <section class="card" aria-labelledby="routine-title">
+      <h2 id="routine-title">A gentle observation routine</h2>
+      <ol>
+        <li><strong>Choose a patch.</strong> Return to the same flowers at roughly the same time and for the same length of visit.</li>
+        <li><strong>Settle at a distance.</strong> Keep still, leave insects a clear route, and never touch or block blooms.</li>
+        <li><strong>Watch, don’t handle.</strong> Count visits you can confidently see. Avoid chasing, catching, or moving insects.</li>
+        <li><strong>Record the conditions.</strong> Note date, start time, duration, patch, weather, and the count—or “uncertain.”</li>
+        <li><strong>Compare like with like.</strong> Use the same patch, observation window, and counting rule on each visit. Mark changes in weather or flowers rather than treating them as equivalent.</li>
+      </ol>
+    </section>
+
+    <section class="card" aria-labelledby="log-title">
+      <h2 id="log-title">Visit note</h2>
+      <form id="log-form">
+        <label>Patch <input name="patch" required placeholder="e.g. east bed"></label>
+        <div class="row">
+          <label>Date <input name="date" type="date" required></label>
+          <label>Start time <input name="time" type="time" required></label>
+        </div>
+        <div class="row">
+          <label>Minutes observed <input name="minutes" type="number" min="1" max="60" value="5" required></label>
+          <label>Visits seen <input name="visits" type="number" min="0" placeholder="or leave blank"></label>
+        </div>
+        <label>Weather / flower notes <textarea name="notes" rows="3" placeholder="Cloud, wind, bloom condition, or why the count was uncertain"></textarea></label>
+        <button type="submit">Add note on this device</button>
+      </form>
+      <p class="privacy">Notes stay in this browser on this device; they are not uploaded.</p>
+    </section>
+
+    <section class="card" aria-labelledby="history-title">
+      <div class="section-heading"><h2 id="history-title">Saved visits</h2><button id="clear" class="quiet" type="button">Clear saved notes</button></div>
+      <div id="entries" aria-live="polite"><p class="empty">No visits logged yet.</p></div>
+    </section>
+    <footer>Observe with patience. A quiet visit is a good visit.</footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

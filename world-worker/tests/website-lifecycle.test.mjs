@@ -11,7 +11,7 @@ const project={slug:"fixture-monitor",indexHtml:"<h1>PRIVATE SOURCE</h1>",readme
 // Local deterministic Workshop transport. No provider, GitHub or Pages calls.
 function fixture(t){
  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
- const archive=new Map();let generation=0,published=false,revision=null,releaseRevision=null;
+ const archive=new Map();let generation=0,published=false,revision=null,releaseRevision=null,blockPublication=false;
  const calls=[];
  const env={DB,TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",
    CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false",ARCHIVES:{
@@ -28,13 +28,15 @@ function fixture(t){
     if(a.operation==="review")return Response.json({status:"reviewed",slug:a.slug,revision,hasIndex:true,issues:[],check:"static_entrypoint_only"});
     if(a.operation==="validate")return Response.json({status:"validated",slug:a.slug,revision,check:"selected_files_readable_nonempty_entrypoint"});
     if(a.operation==="publish"){
+     if(a.files?.includes("app.js")===false&&a.files?.includes("index.html")&&blockPublication)
+       return Response.json({status:"release_check_failed",slug:a.slug,revision,issues:["Missing local asset: app.js"],check:"static_entrypoint_only"});
      published=true;releaseRevision=rev(++generation);
      return Response.json({status:"release_committed",slug:a.slug,revision:releaseRevision,draftRevision:revision,deploymentVerified:false});
     }
     if(a.operation==="inspect")return Response.json({status:"ok",slug:a.slug,revision,hasIndex:true,files:[{name:"index.html",bytes:24}]});
     throw Error("Unexpected "+a.operation);
    }}};
- return {env,sqlite,calls,archive,get published(){return published;}};
+ return {env,sqlite,calls,archive,get published(){return published;},set blockPublication(value){blockPublication=value;}};
 }
 const action=(operation,revision,extra={})=>({name:"manage_website",operation,slug:project.slug,revision,file:null,content:null,offset:null,date:null,files:null,...extra});
 const menu=async env=>({tools:["write_code_draft","manage_website"],websiteCard:await websitePlannerCard(env)});
@@ -91,4 +93,26 @@ test("hourly request offers distinct lifecycle receipts, never generic website s
  assert.equal(validatePlan(plan,true,true,true),selected);
  assert.throws(()=>validatePlan(plan,true,true,false),/Invalid/);
  assert.throws(()=>validatePlan({...plan,selected:{...selected,completionProof:{...selected.completionProof,events:[{action:"WEBSITE_REVIEWED",contains:null}]}}},true,true,true),/Invalid/);
+});
+
+
+test("failed release preflight preserves revision and exposes repair feedback without a receipt",async t=>{
+ const f=fixture(t),{env}=f;
+ const {websiteInteraction,websiteStepTool}=await importTypeScript(new URL("../src/website-interaction.ts",import.meta.url));
+ await saveManagedWebsite(env,near,await menu(env),{...project,script:"console.log('test')"},at);
+ f.blockPublication=true;
+ const session=await websiteInteraction(env);
+ const receipts=[];
+ const result=await executeWebsite(env,near,{...await menu(env),websiteInteraction:session},
+   websiteStepTool(session,{choice:"publish",files:["index.html"]}),new Date(at.getTime()+1000),r=>receipts.push(r));
+ assert.match(result,/Release not committed/);
+ assert.deepEqual(receipts,[]);assert.equal(f.published,false);
+ const next=await websiteInteraction(env);
+ assert.equal(next.revision,session.revision);assert.equal(next.stage,"draft_saved");assert.equal(next.needsRefresh,false);
+ assert.deepEqual(next.result.issues,["Missing local asset: app.js"]);
+ assert.ok(next.choices.includes("edit"));assert.ok(next.choices.includes("publish"));assert.ok(next.choices.includes("exit"));
+ await executeWebsite(env,near,{...await menu(env),websiteInteraction:next},
+   websiteStepTool(next,{choice:"publish",files:["index.html","app.js"]}),new Date(at.getTime()+2000),r=>receipts.push(r));
+ assert.equal(receipts.length,1);assert.equal(receipts[0].event,"WEBSITE_RELEASE_COMMITTED");
+ assert.equal(f.published,true);assert.equal(await websiteInteraction(env),undefined);
 });

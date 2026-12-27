@@ -57,7 +57,7 @@ test("measured recall combines old and new meals, including neutral and harmful 
   const menu={heldFruit:["amber","blue","red"],edibleItems:["carrot"],pickTreeIds:[]};
   const facts=await measuredMealFacts(DB,menu,[],false);
   assert.deepEqual(facts.map(f=>f.fact),[
-    "eat_item(amber): fullness +35 (n=2)","eat_item(blue): fullness 0 (n=1)",
+    "eat_item(amber): fullness +35 (n=2)","eat_item(blue): fullness unchanged (n=1)",
     "eat_item(carrot): fullness +25 (n=1)","eat_item(red): fullness -18 (n=1)"
   ]);
  }finally{sqlite.close();}

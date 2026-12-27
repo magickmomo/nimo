@@ -28,9 +28,9 @@ export async function websiteUseProof(slug:string,release:string){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(slug+"@"+release));
  return Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
 }
-type Control={target:number;tag:string;type:string;label:string};
+type Control={target:number;tag:string;type:string;label:string;required?:boolean;hasValue?:boolean};
 function controls(v:unknown):v is Control[]{
- return Array.isArray(v)&&v.length<=12&&v.every(c=>c&&Number.isSafeInteger(c.target)&&c.target>=0&&c.target<=127&&typeof c.tag==="string"&&typeof c.type==="string"&&typeof c.label==="string"&&c.label.length<=100);
+ return Array.isArray(v)&&v.length<=12&&v.every(c=>c&&Number.isSafeInteger(c.target)&&c.target>=0&&c.target<=127&&typeof c.tag==="string"&&typeof c.type==="string"&&typeof c.label==="string"&&c.label.length<=100&&(c.required===undefined||typeof c.required==="boolean")&&(c.hasValue===undefined||typeof c.hasValue==="boolean"));
 }
 function storage(v:unknown):v is Record<string,string>{
  return !!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length<=32&&Object.entries(v).every(([k,x])=>k.length<=128&&typeof x==="string"&&x.length<=4096)&&bytes(v)<=16000;
@@ -67,10 +67,13 @@ export async function executeWebsiteBrowser(env:Env,call:WebsiteAction,previous:
  const completed=Number(result.completed);
  const preview:Record<string,unknown>={status:completed<steps.length?"interaction_incomplete":"observed",releaseProof:proof,
   text:result.text,controls:result.controls,errors:result.errors,completed,storageKeys:Object.keys(result.storage).length,storageChanged:JSON.stringify(result.storage)!==JSON.stringify(stored),
-  notice:"Observed exact committed release in isolated browser; not proof of live Pages deployment or functionality."};
+  notice:"Fresh page each call; only localStorage persists. Fill and submit together; reopen to verify saved data. Not proof of live deployment."};
  // Preserve enough controls/errors to choose a next action inside the existing archive limit.
  while(bytes(preview)>2300){
-  if((preview.text as string).length>250)preview.text=(preview.text as string).slice(0,-100);
+  if((preview.text as string).length>250){
+   const text=preview.text as string,center=Math.floor(text.length/2);
+   preview.text=text.slice(0,center-52)+" … "+text.slice(center+51);
+  }
   else if((preview.controls as Control[]).length>0)(preview.controls as Control[]).pop();
   else if((preview.errors as string[]).length>0)(preview.errors as string[]).pop();
   else throw Error("Browser preview too large");

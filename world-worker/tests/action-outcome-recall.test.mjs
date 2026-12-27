@@ -210,7 +210,7 @@ test("unified meal recall uses legacy fruit evidence and prefers a single curren
    fullness:0.3,scope:"meals",
  };
  assert.deepEqual(await recallActionOutcomes(DB,query),[
-   "eat_item(amber): fullness +35 (n=1)","eat_item(blue): fullness 0 (n=1)","eat_item(carrot): fullness +25 (n=1)",
+   "eat_item(amber): fullness +35 (n=1)","eat_item(blue): fullness unchanged (n=1)","eat_item(carrot): fullness +25 (n=1)",
  ]);
  const remote={...query,scope:"contextual",
    menu:{...query.menu,heldFruit:[],edibleItems:[]},
@@ -218,5 +218,10 @@ test("unified meal recall uses legacy fruit evidence and prefers a single curren
  assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=1)"]);
  await rememberActionOutcome(DB,4,mealActionOutcome("amber",30,65,false,"eat_item"));
  assert.deepEqual(await recallActionOutcomes(DB,remote),["eat_item(amber): fullness +35 (n=2)"]);
+ // Previously observed neutral food stays recognizable before picking, even
+ // when its tree is currently empty/out of reach.
+ const known={...remote,fullness:0.3,menu:{...remote.menu,travelObjectIds:[]},
+   foodTrees:[{id:"tree_004",seen_fruit:"amber",last_seen_stock:0},{id:"tree_005",seen_fruit:"blue",last_seen_stock:0},{id:"tree_006",seen_fruit:null,last_seen_stock:null}]};
+ assert.deepEqual(await recallActionOutcomes(DB,known),["eat_item(amber): fullness +35 (n=2)","eat_item(blue): fullness unchanged (n=1)"]);
  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM action_outcomes").get().n,4);
 });
