@@ -15,7 +15,7 @@ const {outputFiles}=await build({entryPoints:[new URL("../src/artwork-inspection
 const {artworkPng}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 const send=cap?providerTransport({openaiKey:process.env.OPENAI_API_KEY,cloudflareKey:process.env.CLOUDFLARE_AI_API_TOKEN||process.env.CLOUDFLARE_API_TOKEN,accountId:process.env.CLOUDFLARE_ACCOUNT_ID}):null;
 const hash=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
-const report={mode:cap?"paid":"offline",capPence:cap,perArmPence:cap/4,decisions,feedback:"spatial",outputLimit:2200,pairs:[],arms:[]};
+const report={mode:cap?"paid":"offline",capPence:cap,perArmPence:cap/4,decisions,feedback:"spatial",toolChoice:"auto",outputLimit:2200,pairs:[],arms:[]};
 const outputs=[];
 const save=()=>{writeFileSync(join(values.out,"report.json"),JSON.stringify(report,null,2));writeFileSync(join(values.out,"actual-outputs.json"),JSON.stringify(outputs,null,2));};
 save();
@@ -33,6 +33,8 @@ for(const subject of ["pond","botanical"]){
      initialPromptHash??=hash(original);
      if(!cap){return {status:"completed",output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"sketch",operation:"finish",target:1,status:"finished"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:0,output_tokens:0}};}
      const payload=structuredClone(original);payload.model=model;payload.reasoning={effort:model===ember?"high":"low"};
+     // Ember only supports auto tool choice. Both arms use the same option.
+     payload.tool_choice="auto";
      if(model===ember){
        // OpenAI cache directives are transport metadata, not drawing instructions.
        delete payload.prompt_cache_options;
