@@ -62,6 +62,9 @@ DISCOVERY_MARKER_ENABLED = "true"
 WORLD_EDITING_ENABLED = "true"
 # Review pending evidence on the independent cron; the cursor prevents replays.
 MEMORY_CONSOLIDATION_ENABLED = "true"
+# 48-slot memory trial; only the independent consolidation model changes.
+MEMORY_MODEL = "gpt-6.1-terra"
+MEMORY_REASONING_EFFORT = "low"
 # With the budget gate enabled, reviews fail closed unless both limits are set.
 # Units are integer micro-pounds. 20p daily; £6.20 is the 31-day equivalent.
 MEMORY_DAILY_LIMIT_MICROPOUNDS = "200000"

@@ -7,9 +7,9 @@ export type MemoryRow = {
   reinforcement_hours:number;
   need_evidence_json?:string|null;
 };
-export const MAX_ACTIVE_MEMORIES=24;
+export const MAX_ACTIVE_MEMORIES=48;
 
-/** Only lived memories count towards the 24 active slots. Archived research
+/** Only lived memories count towards the 48 active slots. Archived research
  * remains accessible through Oracle history, and retired records remain in D1. */
 export async function consolidatedMemories(db:D1Database):Promise<MemoryRow[]> {
   const result=await db.prepare(`SELECT m.id,m.subject,m.statement,m.category,m.confidence,m.status,m.memory_kind,
@@ -74,7 +74,7 @@ export async function memoryEvidence(db:D1Database,id:number) {
   return r.results;
 }
 
-/** Retain the strongest 24 active personal memories.
+/** Retain the strongest 48 active personal memories.
  * The number of distinct UTC hours with linked evidence represents independent
  * opportunities for reinforcement. Ten events from one burst count as one
  * hour; observations across multiple hours provide stronger retention.
