@@ -63,11 +63,15 @@ export function allowance(pence){
 
 const drawingArms=["drawing-baseline","drawing-guidance","drawing-spatial","drawing-visual"];
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
-    !Number.isInteger(decisions)||decisions<1||decisions>50||
+    !Number.isInteger(decisions)||decisions<1||decisions>(cognitiveTrial?72:50)||
     !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor",...drawingArms].includes(arm))throw Error("Invalid replay parameters");
+  if(cognitiveTrial&&(
+    arm!=="hourly-pursuit"||!hourlyCadence||typeof cognitiveTrial.auxiliary!=="function"||
+    !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.plannerModel)||
+    !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.memoryModel)))throw Error("Invalid cognitive trial");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -86,7 +90,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     if(vars.WORLD_PROMPT_CACHE_PILOT!=="true"||vars.LEAN_WORLD_PROMPT!=="true")
       throw Error("Generic replay requires the fixed lean actor prompt");
   }
-  const {tick,resumeJourney}=await loadWorldWorker();
+  const {tick,resumeJourney,consolidatePersonalExperiences}=await loadWorldWorker();
   if(busy)throw Error("Run replays serially");
   const db=importSnapshot(sql);
   if(editingReplay){
@@ -137,7 +141,35 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const output={log:console.log,warn:console.warn,error:console.error};
   let ms=start,stop=null,request,step,outcome,reservation,charge;
   const requests=[],steps=[],plans=[],plannerCalls=[],pursuitClosures=[];
+  const memoryCalls=[],learnedIds=new Set(),recalledIds=new Set();
+  let reviewingMemory=false,memoryBatches=0,memoryProposals=0,memoryRejected=0,memoryScanned=0,recallTurns=0,recallAccepted=0;
+  const startEvent=cognitiveTrial?db.prepare("SELECT coalesce(max(id),0) n FROM events").get().n:0;
+  const finishedArtifacts=()=>({sketches:db.prepare("SELECT count(*) n FROM nimo_sketches WHERE status='finished'").get().n,projects:db.prepare("SELECT count(*) n FROM nimo_projects WHERE status='completed'").get().n});
+  const initialFinished=cognitiveTrial?finishedArtifacts():null;
+  const initialMemoryCount=cognitiveTrial?db.prepare("SELECT count(*) n FROM consolidated_memories_v2 WHERE category!='knowledge' AND status IN ('tentative','established')").get().n:0;
+  async function auxiliary(payload,kind,model,records){
+    const call={seconds:(ms-start)/1000,model,kind};
+    records.push(call);
+    try{
+      const result=await cognitiveTrial.auxiliary(payload,kind,model,budget);
+      Object.assign(call,result.metrics,{status:"completed"});
+      return result.data;
+    }catch(error){
+      call.status=error?.code==="cap"?"cap":"provider_or_usage_error";
+      if(Number.isInteger(error?.httpStatus))call.httpStatus=error.httpStatus;
+      stop=call.status==="cap"?"cap":kind+"_provider_error";
+      throw error;
+    }
+  }
   const hourly=arm==="hourly-pursuit"||editingReplay||genericReplay&&!actorOnly?hourlyController({onPlan:p=>plans.push(p),onClose:p=>pursuitClosures.push(p),choose:async payload=>{
+    if(cognitiveTrial){
+      const data=await auxiliary(payload,"planning",cognitiveTrial.plannerModel,plannerCalls);
+      const message=data.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).find(c=>c.type==="output_text");
+      if(!message||data.status!=="completed"){stop="planner_incomplete";throw Error("Incomplete hourly choice");}
+      const parsed=JSON.parse(message.text);
+      plannerCalls.at(-1).hasProof=!!parsed.selected?.completionProof;
+      return parsed;
+    }
     if(!paid)return planRespond?planRespond(payload,plans.length+1):{candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
     const body=JSON.stringify(payload);
     const call={seconds:(ms-start)/1000,bytes:Buffer.byteLength(body),reasoning:payload.reasoning.effort,maxOutput:payload.max_output_tokens};plannerCalls.push(call);
@@ -177,6 +209,14 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(tag==="NIMO_PILOT_CHARGE")charge=JSON.parse(raw);
     };
     globalThis.fetch=async(url,init)=>{
+      if(reviewingMemory){
+        const payload=JSON.parse(init.body);
+        if(String(url)!=="https://api.openai.com/v1/chat/completions"||payload.model!=="gpt-6-luna"||
+           payload.reasoning_effort!=="high"||payload.response_format?.json_schema?.name!=="nimo_personal_memory_review")throw Error("Unexpected memory request");
+        const data=await auxiliary(payload,"memory",cognitiveTrial.memoryModel,memoryCalls);
+        if(data.choices?.[0]?.finish_reason!=="stop"){stop="memory_output_incomplete";throw Error("Incomplete memory review");}
+        return Response.json(data);
+      }
       if(requests.length>=decisions){
         stop="queue_interrupted";throw Error("Decision limit reached");
       }
@@ -205,6 +245,11 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         // Hash, not export, the tools and developer prefix. Cache usage below
         // comes from the provider, not from our hash comparison.
         request.prefixHash=sha256(JSON.stringify({tools:payload.tools,input:payload.input[0]}));
+      }
+      if(cognitiveTrial){
+        const recalled=(context.recentMemories??[]).map(m=>m.id).filter(id=>learnedIds.has(id));
+        request.trialMemoriesRecalled=new Set(recalled).size;
+        if(recalled.length){recallTurns++;for(const id of recalled)recalledIds.add(id);}
       }
       requests.push(request);
       if(paid){
@@ -252,6 +297,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...((genericReplay||drawingReplay)?{output:charge.output}:{})});
       }
       if(request)request.status=result.status;
+      if(cognitiveTrial&&request?.trialMemoriesRecalled&&step?.accepted)recallAccepted++;
       if(stop)break;
       if(result.status==="sleeping"){stop="sleeping";break;}
       if(result.status==="budget_wait")waits++;
@@ -266,6 +312,22 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       if(drawingReplay&&step?.accepted&&outcome?.arguments?.sketchId&&["draw_strokes","review_sketch","undo_sketch_stroke","set_sketch_paper","finish_sketch"].includes(step.action))
         drawingActions.push({id:outcome.arguments.sketchId,action:step.action});
       observeEdits(before,step);
+      if(cognitiveTrial&&step){
+        // The production eligibility rule and commit transaction run against
+        // this private copy. The bounded experiment transport replaces the
+        // provider call only; it owns the additional output reservation.
+        reviewingMemory=true;
+        try{
+          const review=await consolidatePersonalExperiences({...env,API_BUDGET_ENABLED:"false",MEMORY_MODEL:"gpt-6-luna",MEMORY_REASONING_EFFORT:"high"},new Date(ms));
+          if(review){
+            memoryBatches++;memoryProposals+=review.stored;memoryRejected+=review.excludedProposalCount??0;memoryScanned+=review.scanned;
+            for(const p of review.proposals??[]){
+              const row=db.prepare("SELECT id FROM consolidated_memories_v2 WHERE subject=?").get(p.subject);
+              if(row)learnedIds.add(row.id);
+            }
+          }
+        }catch{stop=stop??"memory_validation_error";}finally{reviewingMemory=false;}
+      }
       // Never sleep. The copied scheduler advances in virtual time only.
       const due=Date.parse(db.prepare("SELECT next_tick FROM world WHERE id=1").get().next_tick);
       ms=Math.max(ms+(hourlyCadence&&request?120000:result.status==="action_in_progress"?2000:1000),
@@ -302,12 +364,21 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       images:requests.reduce((n,r)=>n+r.imageCount,0),
       maxInput:paid&&requests.some(r=>Number.isSafeInteger(r.input))?Math.max(...requests.filter(r=>Number.isSafeInteger(r.input)).map(r=>r.input)):null,
       over6000:paid?requests.filter(r=>r.input>6000).length:null}:null;
+    const trialSummary=cognitiveTrial?{
+      plannerModel:cognitiveTrial.plannerModel,memoryModel:cognitiveTrial.memoryModel,
+      memoryBatches,memoryProposals,memoryRejected,memoryScanned,
+      learnedOrRevised:learnedIds.size,recalledLearnedOrRevised:recalledIds.size,recallTurns,recallAccepted,
+      initialMemoryCount,finalMemoryCount:db.prepare("SELECT count(*) n FROM consolidated_memories_v2 WHERE category!='knowledge' AND status IN ('tentative','established')").get().n,
+      finishedArtifacts:Object.fromEntries(Object.entries(finishedArtifacts()).map(([k,v])=>[k,v-initialFinished[k]])),
+      memoryCalls,proofPlans:plannerCalls.filter(c=>c.hasProof).length,
+      receiptCounts:Object.fromEntries(db.prepare("SELECT action,count(*) n FROM events WHERE id>? AND action IN ('SKETCH_FINISHED','HARVEST_CROP_OK','WEBSITE_RELEASE_COMMITTED','WRITE_JOURNAL','CREATED_TOOL_TEST_REQUESTED','GALLERY_ARTWORK_HUNG','WILDFLOWER_PATCH_MOVED','PLANT_SEED_OK','PROJECT_UPDATED') GROUP BY action").all(startEvent).map(x=>[x.action,x.n])),
+    }:null;
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
-      ...stats,...editSummary(),...actionCache,...(drawing?{drawing}:{}),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
+      ...stats,...editSummary(),...actionCache,...(trialSummary?{cognitiveTrial:trialSummary}:{}),...(drawing?{drawing}:{}),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
   }finally{
     globalThis.Date=RealDate;globalThis.fetch=send;Object.assign(console,output);

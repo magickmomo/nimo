@@ -289,3 +289,84 @@ test("actor-only generic replay retains captured live pursuit and makes no fresh
     assert.equal(arm.capturedActivePursuit,true);
   }
 });
+
+test("cognitive behavioural arms use identical snapshots and exercise the isolated memory commit path",async()=>{
+ const {compareCognition}=await import("../scripts/cognitive-behavior-replay.mjs");
+ const extended=sql+"\n"+Array.from({length:7},(_,i)=>"INSERT INTO events(kind,action,content,created_at) VALUES('thought','THINK','private sentinel '+ "+i+",'2026-12-15T11:55:00.000Z');").join("\n");
+ const report=await compareCognition({sql:extended,capturedAt,testConfig,decisions:12});
+ assert.equal(report.arms.length,3);
+ assert.equal(report.mode,"scripted");
+ assert.ok(report.comparable,JSON.stringify(report));
+ assert.ok(report.arms.every(a=>a.memoryBatches>0&&a.memoryCalls.length>0),JSON.stringify(report));
+ assert.ok(report.arms.every(a=>a.memoryCalls.every(c=>c.maxOutput===4000&&c.offline)));
+ assert.ok(report.arms.every(a=>a.plannerCalls.length>0));
+ assert.equal(report.arms[1].plannerModel,"meta/muse-ember-1.1");
+ assert.equal(report.arms[2].memoryModel,"meta/muse-ember-1.1");
+ assert.ok(!JSON.stringify(report).includes("private sentinel"));
+ await assert.rejects(compareCognition({sql,capturedAt,capPence:22}),/Invalid trial cap/);
+});
+
+test("cognitive auxiliary request reserves before a paid call and settles actual usage",async()=>{
+ const {auxiliaryTransport}=await import("../scripts/cognitive-behavior-replay.mjs");
+ const payload={model:"gpt-6-luna",reasoning_effort:"high",max_completion_tokens:1800,response_format:{json_schema:{name:"nimo_personal_memory_review"}},messages:[]};
+ let calls=0;const send=auxiliaryTransport(async(payload,kind)=>{
+  calls++;assert.equal(payload.model,"meta/muse-ember-1.1");
+  assert.equal(payload.max_completion_tokens,4000);assert.equal(kind,"memory");
+  return {choices:[{finish_reason:"stop",message:{content:"{}"}}],usage:{prompt_tokens:100,completion_tokens:100}};
+ });
+ await assert.rejects(send(payload,"memory","meta/muse-ember-1.1",{reserve:()=>false}),/Insufficient allowance/);
+ assert.equal(calls,0);
+ const b=allowance(1);
+ const result=await send(payload,"memory","meta/muse-ember-1.1",b);
+ assert.equal(calls,1);
+ assert.equal(b.total,result.metrics.chargedMicroGBP);
+});
+
+test("a verified memory is persisted on the copy and is visible to later actor decisions",async()=>{
+ const extended=sql+"\n"+Array.from({length:7},()=> "INSERT INTO events(kind,action,content,created_at) VALUES('thought','THINK','The garden rewards careful observation','2026-12-15T11:55:00.000Z');").join("\n");
+ let returned=false;
+ const r=await replay({sql:extended,capturedAt,testConfig,decisions:12,arm:"hourly-pursuit",hourlyCadence:true,resumeCopy:true,cognitiveTrial:{
+  plannerModel:"gpt-6-luna",memoryModel:"meta/muse-ember-1.1",
+  auxiliary:async(payload,kind)=>{
+   if(kind==="planning")return {data:{status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}})}]}]},metrics:{}};
+   const ctx=JSON.parse(payload.messages[1].content);
+   const thought=ctx.experiences.find(e=>e.kind==="thought");
+   const memories=(!returned&&thought)?[{operation:"create",subject:"reflection:careful-observation",statement:"Careful observation of the garden helps identify a useful next step.",category:"experience",confidence:0.75,evidenceIds:[thought.id],kind:"reflective",contradicts:[]}]:[];
+   if(memories.length)returned=true;
+   return {data:{choices:[{finish_reason:"stop",message:{content:JSON.stringify({reviewSummary:"Reflection",memories})}}]},metrics:{}};
+  }
+ }});
+ assert.equal(r.stop,"complete");
+ assert.equal(r.cognitiveTrial.learnedOrRevised,1);
+ assert.equal(r.cognitiveTrial.memoryProposals,1);
+ assert.ok(r.cognitiveTrial.recallTurns>0,JSON.stringify(r.cognitiveTrial));
+ assert.equal(r.cognitiveTrial.recalledLearnedOrRevised,1);
+ assert.ok(!JSON.stringify(r).includes("Careful observation"));
+});
+
+test("funded behavioural replay uses the same Luna Low actor and independently routes auxiliary calls with one shared arm cap",async t=>{
+ const {compareCognition}=await import("../scripts/cognitive-behavior-replay.mjs");
+ const previous=process.env.OPENAI_API_KEY;process.env.OPENAI_API_KEY="mock";
+ t.after(()=>{if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;});
+ const sent=[];
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+   assert.equal(String(url),"https://api.openai.com/v1/responses");
+   const payload=JSON.parse(init.body);
+   assert.equal(payload.model,"gpt-6-luna");
+   assert.equal(payload.reasoning.effort,"low");
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"remember",text:"Offline probe",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null})}],usage:{input_tokens:300,output_tokens:30,input_tokens_details:{cached_tokens:0}}});
+ });
+ const send=async(payload,kind)=>{
+  sent.push({model:payload.model,kind,max:payload.max_completion_tokens??payload.max_output_tokens});
+  const usage=kind==="planning"?{input_tokens:300,output_tokens:50}:{prompt_tokens:300,completion_tokens:50};
+  return kind==="planning"?{status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}})}]}],usage}:
+    {choices:[{finish_reason:"stop",message:{content:JSON.stringify({reviewSummary:"No enduring lessons",memories:[]})}}],usage};
+ };
+ const extended=sql+"\n"+Array.from({length:7},()=> "INSERT INTO events(kind,action,content,created_at) VALUES('thought','THINK','private sentinel','2026-12-15T11:55:00.000Z');").join("\n");
+ const r=await compareCognition({sql:extended,capturedAt,testConfig,decisions:8,capPence:21,send});
+ assert.ok(r.comparable,JSON.stringify(r));
+ assert.ok(r.arms.every(a=>a.actorCalls===8&&a.memoryCalls.length>0&&a.microGBP<=70000));
+ assert.ok(sent.some(s=>s.kind==="planning"&&s.model==="meta/muse-ember-1.1"&&s.max===6000));
+ assert.ok(sent.some(s=>s.kind==="memory"&&s.model==="meta/muse-ember-1.1"&&s.max===4000));
+ assert.equal(r.totalMicroGBP,r.arms.reduce((n,a)=>n+a.microGBP,0));
+});

@@ -10,7 +10,7 @@ on:
       comparison:
         description: Control, matched experiment, or single canonical generic replay
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000, cognitive-behavior]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && inputs.comparison != 'cognitive-behavior' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -76,10 +76,10 @@ jobs:
           retention-days: 7
 
   cognitive-models:
-    if: (inputs.comparison == 'cognitive-models' || inputs.comparison == 'cognitive-memory-4000') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/ember-planner-memory') && github.run_attempt == 1
+    if: (inputs.comparison == 'cognitive-models' || inputs.comparison == 'cognitive-memory-4000' || inputs.comparison == 'cognitive-behavior') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/ember-planner-memory') && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,9 +107,18 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           umask 077
-          args=()
-          if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); fi
-          node world-worker/scripts/cognitive-model-replay.mjs "${args[@]}" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+          if [[ "$COMPARISON" == cognitive-behavior ]]; then
+            args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 60)
+            node world-worker/scripts/cognitive-behavior-replay.mjs "${args[@]}" --cap 0 > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+            node -e 'const r=require(process.argv[1]);if(!r.comparable||!r.arms.every(a=>a.memoryCalls.length>0&&a.plannerCalls.length>0))process.exit(1)' "$RUNNER_TEMP/cognitive-summary.json"
+            if [[ "$CAP" != 0 ]]; then
+              node world-worker/scripts/cognitive-behavior-replay.mjs "${args[@]}" --cap "$CAP" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+            fi
+          else
+            args=()
+            if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); fi
+            node world-worker/scripts/cognitive-model-replay.mjs "${args[@]}" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+          fi
       - name: Remove private snapshot and logs
         if: always()
         run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/cognitive-errors.log"

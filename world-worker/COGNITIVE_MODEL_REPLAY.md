@@ -108,3 +108,26 @@ The 90-second timeout applies equally to both arms. The extra output allowance
 is reserved only in the isolated harness, not the production budget gate.
 Use a cap within the remaining owner-approved spend. Public reports expose
 only aggregate validation/usage and allowlisted finish reasons.
+
+### Closed-loop cognitive pilot
+
+Select `comparison=cognitive-behavior` on the experiment branch. The job
+first runs a zero-inference scripted preflight against the private snapshot.
+Only if the preflight completes with memory and planner calls does the paid
+trial proceed. It starts three copies of that same snapshot with 60 Luna Low
+actor decisions per arm (roughly two virtual hours at the existing cadence):
+Luna High planner and memory (control), Ember High planner only, Ember High
+memory only. The two memory configurations use the same 4000-token limit
+and actual evidence validation, eligibility, commit and recall mechanisms.
+An owner-approved integer cap divisible by three, no more than 21p, is
+divided into independent equal budgets. No borrowing, remote writes, live
+deployment, or automatic retries of unknown charges.
+
+Report receipt-backed pursuit closures, actual completed sketches/projects,
+action failures/repetition, memory commits, and later turns whose actor prompt
+recalls a newly created or revised memory. Recall is exposure, not proof of
+causal use. Some simulated external services are unavailable or stubbed; a
+draft or simulated receipt is not a public website release. One run per arm
+is exploratory, not a statistically reliable or blinded subjective judgement.
+Individual model outputs and private memories never leave the runner in
+reports. Model routing is tested independently; no combined Ember arm yet.

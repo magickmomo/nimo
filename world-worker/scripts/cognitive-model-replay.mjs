@@ -18,7 +18,7 @@ const plannerStub={candidates:[{type:"interest",pursuit:"Explore",evidence:"Gard
 const memoryStub={choices:[{message:{content:JSON.stringify({reviewSummary:"Offline capture",memories:[]})}}]};
 const config=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
 const docEnabled=!/^DOCUMENT_ACTIONS_ENABLED\s*=\s*"false"/m.test(config);
-const usageNumbers=data=>{
+export const usageNumbers=data=>{
  const u=data?.usage, input=u?.input_tokens??u?.prompt_tokens,output=u?.output_tokens??u?.completion_tokens;
  if(![input,output].every(v=>Number.isSafeInteger(v)&&v>=0))throw Error("missing_usage");
  const details=u.input_tokens_details??u.prompt_tokens_details;
@@ -33,7 +33,7 @@ export function prepare(payload,kind,model,memoryOutputLimit=1800){
  if(kind==="memory"&&(payload.max_completion_tokens!==1800||payload.max_output_tokens!==undefined||payload.max_tokens!==undefined))throw Error("Unexpected memory request token limit");
  return {...payload,model,...(kind==="memory"?{max_completion_tokens:memoryOutputLimit}:{})};
 }
-function reservation(payload,kind){
+export function reservation(payload,kind){
  const body=JSON.stringify(payload);
  // Validate the original bounded request through the production gate. Only the
  // isolated 4000-token screening path may add a separately reserved output allowance.
@@ -42,6 +42,9 @@ function reservation(payload,kind){
  // Luna may write a cache prefix. Reserve the highest documented write rate.
  return payload.model===EMBER_MODEL?q.reserve+(extended?emberCharge(0,2200):0):Math.ceil(((Buffer.byteLength(body)+4096)*0.25+
   (payload.max_output_tokens??payload.max_completion_tokens)*0.5)*1.25);
+}
+export function usageCharge(model,input,output,details){
+ return model===EMBER_MODEL?emberCharge(input,output,details):cacheCharge(input,output,details,[0.1,0.5],0.01);
 }
 function planValidation(payload,data){
  if(data.status!=="completed")throw Error("incomplete_response");
@@ -121,7 +124,7 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
        const data=await send(x.payload,c.kind);
        const elapsed=Math.round(performance.now()-start);
        const {input,output,cached,reasoning,details}=usageNumbers(data);
-       const charge=x.model===EMBER_MODEL?emberCharge(input,output,details):cacheCharge(input,output,details,[0.1,0.5],0.01);
+       const charge=usageCharge(x.model,input,output,details);
        const finish=data.choices?.[0]?.finish_reason;
        result={...result,input,output,cached,reasoning,chargedMicroGBP:charge,elapsedMs:elapsed,...(["stop","length","content_filter","tool_calls"].includes(finish)?{finishReason:finish}:{})};
        if(charge>x.reserve){totals[x.model]+=charge-x.reserve;result.status="overrun";row.results.push(result);stop="overrun";break;}
