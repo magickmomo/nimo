@@ -1,8 +1,8 @@
 # Ember High versus Luna High
 
-This is an opt-in experiment, not a production model change. The ordinary actor,
+This describes the opt-in experiment and the later owner-approved live pilot below. The ordinary actor,
 Oracle, coding and website publishing remain on their existing routes.
-Hourly planning and personal memory review default to Luna High. The branch
+Hourly planning and personal memory review originally defaulted to Luna High. The branch
 includes the proposed 48-slot change from the Terra trial; **both** comparison
 arms use that same capacity. Compare to a separate Luna/24-slot control if
 measuring the effect of increased capacity.
@@ -154,3 +154,17 @@ node world-worker/scripts/cognitive-private-report.mjs \
 Keep decrypted reports private. Do not upload them to the public repository.
 The earlier aggregate-only runs cannot be retroactively recovered from their
 artifacts.
+
+### Owner-approved live pilot (28 December 2026)
+
+Following the retained matched outputs, enable Ember High for hourly planning
+and memory consolidation while retaining Luna Low for ordinary turns. The
+active memory limit is 48 and the validator allows up to six planner success
+criteria; completion proof limits remain unchanged. Ember's live memory
+request now uses the tested 4,000 completion-token limit and a 90-second
+timeout. Only this named memory-review schema receives the larger output
+reservation. All existing daily/monthly caps and evidence validation remain in
+force. Review actual receipts, memory retention and recall, errors, latency and
+settled costs over the first 24 hours, not just produced text. To restore Luna
+High while retaining capacity and evidence, set MEMORY_MODEL and
+HOURLY_PLANNER_MODEL back to gpt-6-luna in wrangler.toml and redeploy.

@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {build} from "esbuild";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
 const {outputFiles}=await build({entryPoints:[new URL("../src/api-budget.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
-const {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,quote,DAILY_LIMIT,MONTHLY_LIMIT,pacedLimit,budgetRetry}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+const {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,quote,emberCharge,DAILY_LIMIT,MONTHLY_LIMIT,pacedLimit,budgetRetry}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 const request={method:"POST",body:JSON.stringify({model:"gpt-6-luna",input:"hello",max_output_tokens:2200})};
 const when=new Date("2026-12-03T10:00:00Z");
 const url="https://api.openai.com/v1/responses";
@@ -224,4 +224,17 @@ test("Ember cannot use actor budget, bypass caps, or call the provider without a
  await assert.rejects(budgetFetch({DB,API_BUDGET_ENABLED:"true",...memoryCaps},"memory",url,request,when),/AI binding/);
  await assert.rejects(budgetFetch({DB,AI,API_BUDGET_ENABLED:"true",MEMORY_DAILY_LIMIT_MICROPOUNDS:"1",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"1"},"memory",url,request,when),/cap/);
  assert.equal(calls,0);
+});
+
+test("Ember memory review alone can reserve the validated 4000-token limit",async()=>{
+ const payload={model:"meta/muse-ember-1.1",max_completion_tokens:4000,response_format:{type:"json_schema",json_schema:{name:"nimo_personal_memory_review"}}};
+ const body=JSON.stringify(payload);
+ assert.equal(quote(body,"memory").reserve,emberCharge(new TextEncoder().encode(body).length+4096,4000));
+ for(const altered of [
+   {...payload,max_completion_tokens:4001},
+   {...payload,response_format:{type:"json_schema",json_schema:{name:"other"}}},
+   {...payload,model:"gpt-6-luna"},
+   {...payload,tools:[{type:"function"}]},
+ ])assert.throws(()=>quote(JSON.stringify(altered),"memory"),/Unsupported/);
+ assert.throws(()=>quote(body,"cognition"),/Unsupported/);
 });

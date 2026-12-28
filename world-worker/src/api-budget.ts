@@ -102,7 +102,9 @@ export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
  const bytes=new TextEncoder().encode(textBody).length;
  const hourly=hourlyPlanner&&purpose==="cognition"&&["gpt-6-luna",EMBER_MODEL].includes(payload.model)&&
    (payload as {text?:{format?:{name?:string}}}).text?.format?.name==="hourly_pursuit"&&!payload.tools?.length;
- if(!price||(payload.model===EMBER_MODEL&&((purpose!=="memory"&&!hourly)||!!payload.tools?.length))||(payload.model==="gpt-6.1-terra"&&purpose!=="memory")||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
+ const extendedEmberMemory=purpose==="memory"&&payload.model===EMBER_MODEL&&
+   (payload as {response_format?:{json_schema?:{name?:string}}}).response_format?.json_schema?.name==="nimo_personal_memory_review"&&!payload.tools?.length;
+ if(!price||(payload.model===EMBER_MODEL&&((purpose!=="memory"&&!hourly)||!!payload.tools?.length))||(payload.model==="gpt-6.1-terra"&&purpose!=="memory")||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:extendedEmberMemory?4000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
   throw new BudgetBlocked("Unsupported model, tool or request size");
  // Text-only requests: UTF-8 byte count plus generous provider framing allowance.
  const luna=purpose==="cognition"&&payload.model==="gpt-6-luna";

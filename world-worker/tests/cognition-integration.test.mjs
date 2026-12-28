@@ -294,7 +294,7 @@ test("Ember High memory uses the same schema and budget with no OpenAI credentia
   MEMORY_DAILY_LIMIT_MICROPOUNDS:"200000",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"6200000",
   AI:{run:async(model,input,options)=>{
    assert.equal(model,"meta/muse-ember-1.1");assert.equal(input.model,undefined);
-   assert.equal(input.reasoning_effort,"high");assert.equal(input.max_completion_tokens,1800);
+   assert.equal(input.reasoning_effort,"high");assert.equal(input.max_completion_tokens,4000);
    assert.equal(input.response_format.json_schema.name,"nimo_personal_memory_review");
    assert.equal(options.gateway.collectLog,false);
    const eventId=JSON.parse(input.messages[1].content).experiences[0].id;
