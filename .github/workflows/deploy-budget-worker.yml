@@ -89,6 +89,10 @@ jobs:
             npx wrangler d1 execute nimo-world --remote --file=migrations/101_website_interaction.sql
             npx wrangler d1 execute nimo-world --remote --command="SELECT slug,revision,stage FROM website_lifecycle LIMIT 0; SELECT slug,revision,files_json,needs_refresh FROM website_interaction LIMIT 0"
           fi
+          if grep -Fqx 'WEBSITE_STABLE_GOALS_ENABLED = "true"' wrangler.toml || grep -Fqx 'WEBSITE_ARTIFACT_MEMORY_ENABLED = "true"' wrangler.toml; then
+            npx wrangler d1 execute nimo-world --remote --file=migrations/107_website_artifact_memory.sql
+            npx wrangler d1 execute nimo-world --remote --command="SELECT slug,purpose,related_project_id FROM website_artifact_profiles LIMIT 0; SELECT term,slug FROM website_artifact_terms LIMIT 0; SELECT event_id,slug,revision FROM website_receipt_identity LIMIT 0; SELECT slug FROM website_draft_seen LIMIT 0"
+          fi
           if grep -Fqx 'WEBSITE_BROWSER_ENABLED = "true"' wrangler.toml; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/102_website_browser.sql
             npx wrangler d1 execute nimo-world --remote --command="SELECT slug,release_revision,opens,interactions,last_issue FROM website_browser_state LIMIT 0; SELECT utc_day,attempts FROM website_browser_budget LIMIT 0"

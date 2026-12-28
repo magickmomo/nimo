@@ -101,6 +101,7 @@ type DecisionEnv = BudgetEnv & {
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 export type DecisionContext = {
+  artifactRecall?:readonly import("../memory/website-artifacts").WebsiteRecall[];
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
   hourlyPursuit?: {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number;utilityDraftReview?:string};
@@ -130,7 +131,7 @@ export type DecisionContext = {
 export type ModelDecision = Decision & QueueTailSelection & {actionResolutionConfirmed?:true;structuredThought?:StructuredThought;reflectionCommitment?:ReflectionCommitment;intentionUpdate?:IntentionUpdate;goalReview?:GoalReviewReply; boundedGoalEnabled?:true; goalContract?:GoalContract};
 
 export async function decide(env: DecisionEnv, {
-  travel,experimentalGoalReview,hourlyPursuit,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
+  artifactRecall,travel,experimentalGoalReview,hourlyPursuit,state,history,workspace,perception,memory,objects,pendingMessage,priority,menu:fullMenu,food,rate,vending,garden,
   knownObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation,
 }: DecisionContext, {
   onUsage,onRequest,
@@ -340,7 +341,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:{...state.lastDecisionRejection,guidance:"Previous decision was rejected; no action ran. Correct the constraint using the live schema or choose a different offered action. Leave next empty for this recovery turn."}}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
-    ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>entry)}}:{}),
+    ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>artifactRecall?.length?{id:entry.id,stage:entry.stage,hasPriorRelease:entry.hasPriorRelease,...(entry.purpose?{purpose:entry.purpose}:{}),...(entry.relatedProjectId!==undefined?{relatedProjectId:entry.relatedProjectId}:{})}:entry)}}:
+      artifactRecall?.length?{recalledWebsites:artifactRecall.slice(0,2).map(({id,stage,hasPriorRelease,purpose,relatedProjectId})=>({id,stage,hasPriorRelease,...(purpose?{purpose:purpose.slice(0,72)}:{}),...(relatedProjectId!==undefined?{relatedProjectId}:{})}))}:{}),
     ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,...(menu.utilityDryRun?{revision:t.revision,stage:t.reviewRequested?"awaiting_execution":"draft_saved"}:{registered:!!t.registered,tested:!!t.tested})})),
       ...(menu.tools.includes("manage_tool")?{utilityApi:WORLD_API_GUIDE}:{}),
       utilityActions:menu.tools.filter(t=>t==="manage_tool"||t==="run_tool")}:{}),
@@ -457,10 +459,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    // During an active drawing, use the existing exact live-menu schema in both arms.
-    // This trades some schema cache reuse for room for the recipe and canvas,
+    // During active drawing or Terminal work, use the exact live-menu schema in both arms.
+    // This trades some schema cache reuse for room for the recipe, canvas or catalogue,
     // without removing any currently legal action or adding a model call.
-    const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions)||Boolean(activeArt);
+    const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions)||Boolean(activeArt)||Boolean(menu.websiteCard);
     tools=[genericQueueTool(pilot?pilot.options:menu,stableMode&&!state.retryOfferedActions?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
 
   }

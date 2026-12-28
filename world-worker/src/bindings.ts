@@ -14,6 +14,8 @@ export type Env = BudgetEnv & {
   UTILITY_LOADER?: import("./created-tools").UtilityLoader;
   TERMINAL_ENABLED?: string;
   WEBSITE_PROJECTS_ENABLED?: string;
+  WEBSITE_STABLE_GOALS_ENABLED?: string;
+  WEBSITE_ARTIFACT_MEMORY_ENABLED?: string;
   WEBSITE_LIFECYCLE_ENABLED?: string;
   WEBSITE_PUBLISH_ENABLED?: string;
   WEBSITE_BROWSER_ENABLED?: string;
