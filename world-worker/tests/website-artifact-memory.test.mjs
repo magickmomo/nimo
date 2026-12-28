@@ -21,7 +21,7 @@ const at=new Date();
 const flags={TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true"};
 function fixture(t,seed=false){
  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
- const env={...config,...flags,DB,WORKSHOP_WRITER:{},ARCHIVES:{put:async()=>{},get:async()=>null},OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",WEBSITE_BROWSER_ENABLED:"false"};
+ const env={...config,...flags,WEBSITE_ARTIFACT_MEMORY_ENABLED:"false",WEBSITE_STABLE_GOALS_ENABLED:"false",DB,WORKSHOP_WRITER:{},ARCHIVES:{put:async()=>{},get:async()=>null},OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",WEBSITE_BROWSER_ENABLED:"false"};
  if(seed){
   for(const [i,slug] of slugs.entries())sqlite.prepare("INSERT INTO website_lifecycle VALUES(?,?,'release_committed',?,?,?)").run(slug,rev(i+1),rev(i+50),rev(i+1),new Date(at.getTime()-100000+i*1000).toISOString());
   sqlite.exec(migration);sqlite.exec(migration);

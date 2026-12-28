@@ -39,9 +39,9 @@ TERMINAL_ENABLED = "true"
 WEBSITE_PROJECTS_ENABLED = "true"
 # Workshop lifecycle writer deployed; deployment verifies migrations 100 and 101.
 WEBSITE_LIFECYCLE_ENABLED = "true"
-# Independent replay gates; leave live cognition unchanged until tested.
-WEBSITE_STABLE_GOALS_ENABLED = "false"
-WEBSITE_ARTIFACT_MEMORY_ENABLED = "false"
+# Owner-approved live observation; independently reversible gates.
+WEBSITE_STABLE_GOALS_ENABLED = "true"
+WEBSITE_ARTIFACT_MEMORY_ENABLED = "true"
 WEBSITE_PUBLISH_ENABLED = "true"
 # Migration 102 is verified by the deployment workflow; isolated service verified in staging.
 WEBSITE_BROWSER_ENABLED = "true"
