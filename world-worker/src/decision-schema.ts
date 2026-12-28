@@ -1,3 +1,4 @@
+import {DecisionValidationError} from "./decision/decision-failure";
 import {validateCreatedTool,type ManageTool,type RunTool} from "./created-tools";
 import {isConsumable,type EdibleItem} from "./food";
 import {markerNote} from "./world/discovery-marker";
@@ -77,7 +78,8 @@ const string = (v: unknown, maximum: number): v is string =>
   typeof v === "string" && v.length <= maximum;
 
 export function validateDecision(input: unknown, hasPendingVisitor: boolean): Decision {
-  function fail(reason: string): never { throw new Error(reason); }
+  // These messages are fixed validator constraints, never model-supplied text.
+  function fail(reason: string): never { throw new DecisionValidationError(reason); }
   if (!object(input)) fail("expected JSON object");
   const d = input as Record<string, unknown>;
 
@@ -212,10 +214,10 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
         !string(tool.nextStep,300)||!tool.nextStep.trim())fail("Invalid new project");
       toolCall={name:"create_project",title:tool.title,objective:tool.objective,nextStep:tool.nextStep};
     } else if (tool.name === "update_project") {
-      if(!Number.isSafeInteger(tool.projectId)||(tool.projectId as number)<1||
-         !string(tool.nextStep,300)||!string(tool.progressNote,500)||
-         !["active","paused","completed","abandoned"].includes(String(tool.status)))
-        fail("Invalid project update");
+      if(!Number.isSafeInteger(tool.projectId)||(tool.projectId as number)<1)fail("Project update requires a positive integer project ID.");
+      if(!string(tool.nextStep,300))fail("Project nextStep must be a string of at most 300 characters.");
+      if(!string(tool.progressNote,500))fail("Project progressNote must be a string of at most 500 characters.");
+      if(!["active","paused","completed","abandoned"].includes(String(tool.status)))fail("Project status must be active, paused, completed or abandoned.");
       toolCall={name:"update_project",projectId:tool.projectId as number,nextStep:tool.nextStep,progressNote:tool.progressNote,status:tool.status as "active"|"paused"|"completed"|"abandoned"};
     } else if (tool.name === "buy_item") {
       const item=typeof tool.itemId==="string"?vendingItem(tool.itemId):undefined;
