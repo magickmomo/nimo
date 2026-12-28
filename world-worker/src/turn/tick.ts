@@ -623,7 +623,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,plantedSeed,startedSketch,committedEvent,walkedSteps,drawMarks}=
-    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,projects,hourlyGoal:hourlySelection?.pursuit?.goal,
+    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,projects,projectEvidenceHistory:history,hourlyGoal:hourlySelection?.pursuit?.goal,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
           visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});

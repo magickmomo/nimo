@@ -95,6 +95,7 @@ AGGREGATE_GOAL_PROGRESS = "true"
 BOUNDED_GOALS = "true"
 # Hourly high-reasoning planner shares the existing cognition allowance. Enabled for monitored live trial.
 HOURLY_PURSUIT_ENABLED = "true"
+PROJECT_COMPLETION_REVIEW_ENABLED = "false"
 # Retire autonomous rest and work energy for now; keep legacy code for future experiments.
 REST_ACTION_ENABLED = "false"
 # Keep archived notes owner-readable; Nimo writes new journal entries instead.

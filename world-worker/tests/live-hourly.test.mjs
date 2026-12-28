@@ -529,3 +529,44 @@ test("Ember High is opt-in for hourly planning, uses AI binding and keeps Luna f
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  assert.equal(requests.length,1);assert.equal(requests[0].model,"gpt-6-luna");
 });
+
+for(const enabled of [false,true])test("matched project completion claim "+(enabled?"with review gate":"legacy control"),async t=>{
+ const f=fixture(t),requests=[];
+ f.env.PROJECT_COMPLETION_REVIEW_ENABLED=enabled?"true":"false";
+ f.sqlite.exec("INSERT INTO nimo_projects(id,title,objective,next_step,progress_note,status) VALUES(1,'Observation tool','Build a working observation tool','Test the observation tool','Draft exists','active')");
+ const eventId=Number(f.sqlite.prepare("INSERT INTO events(kind,action,content,created_at) VALUES('tool','WEBSITE_RELEASE_COMMITTED','Release committed',?)").run(new Date().toISOString()).lastInsertRowid);
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  if(isPlan(p)){
+   const review=context(p).projectReview;
+   if(!review)return planReply();
+   assert.equal(enabled,true);assert.equal(review.projectId,1);
+   assert.equal(review.objective,"Build a working observation tool");
+   assert.ok(review.events.some(e=>e.ref==="event:"+eventId));
+   assert.ok(p.text.format.schema.required.includes("projectVerdict"));
+   return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,projectVerdict:{
+    submissionId:review.id,status:"needs_evidence",refs:["event:"+eventId],reason:"A release commit does not show functional behaviour."
+   }})}]}],usage:{input_tokens:6000,output_tokens:1200}});
+  }
+  return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({
+   now:{choice:{action:"project",operation:"update",target:1,nextStep:"",progressNote:"Finished event:"+eventId,status:"completed"},goal:null,intentDisposition:"keep"},next:[],doneWhen:null
+  })}],usage:{input_tokens:5000,output_tokens:100}});
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);
+ assert.equal((await tick(f.env)).status,"ok");
+ const project=()=>f.sqlite.prepare("SELECT status,progress_note,completed_at FROM nimo_projects WHERE id=1").get();
+ assert.equal(project().status,enabled?"active":"completed");
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM project_completion_reviews").get().n,enabled?1:0);
+ assert.equal(requests.length,2);
+ f.advance(3600000);
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(requests.filter(isPlan).length,2);
+ assert.equal(project().status,enabled?"active":"completed");
+ if(enabled){
+  assert.equal(f.sqlite.prepare("SELECT status FROM project_completion_reviews").get().status,"needs_evidence");
+  assert.equal(project().completed_at,null);
+  assert.ok(requests.at(-1).text.format.schema.required.includes("projectVerdict"));
+ }else assert.ok(!requests.at(-1).text.format.schema.required.includes("projectVerdict"));
+ console.log("Matched project control/gate request bytes",enabled,requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});

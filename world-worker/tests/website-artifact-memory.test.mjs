@@ -136,6 +136,8 @@ test("matched ordinary actor contexts recall relevant sites away from Terminal w
 });
 
 test("matched fuller contexts preserve the existing tool menu, recall before the hourly choice and at Terminal, and fit the text ceiling",async t=>{
+ // Exercise the actual live planner while awake, irrespective of when CI runs.
+ t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-28T12:00:00Z")});
  const pairs={actor:[],terminal:[],planner:[]};
  for(const mode of Object.keys(pairs))for(const enabled of [false,true]){
   const {env,sqlite}=fixture(t,true);

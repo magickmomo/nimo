@@ -27,6 +27,7 @@ import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, bu
 import { pickFlowers, plantFlowerSeed, discardWildflower, editWildflowerPatch } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject,type Project } from "../projects";
+import {submitProjectCompletion} from "../project-completion";
 import {authoredProfile} from "../memory/website-artifacts";
 import { buySketchbookResult, beginSketchResult, drawProgram, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
@@ -72,10 +73,11 @@ type ActionInputs = {
   utilitySnapshot?:WorldApiSnapshot;
   projects?:readonly Project[];
   hourlyGoal?:string;
+  projectEvidenceHistory?:readonly {id:number;kind:string;action:string|null;content:string;created_at:string}[];
 };
 
 export async function executeAction(env: Env, {
-  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,projects=[],hourlyGoal,
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,projects=[],hourlyGoal,projectEvidenceHistory=[],
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
@@ -458,7 +460,10 @@ export async function executeAction(env: Env, {
         noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
       } else if (call.name === "update_project") {
         if(!menu.projectIds.includes(call.projectId))throw Error("Project not editable");
-        const update=await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status);
+        const reviewEnabled=env.PROJECT_COMPLETION_REVIEW_ENABLED==="true";
+         const update=reviewEnabled&&call.status==="completed"
+          ?await submitProjectCompletion(env.DB,call.projectId,call.progressNote,projectEvidenceHistory)
+          :await updateProject(env.DB,call.projectId,call.nextStep,call.progressNote,call.status,reviewEnabled);
         toolOutcome=update.text;
         await recordToolEvent(env.DB,"tool",toolOutcome,update.action);
         if(update.action==="PROJECT_UPDATED")noveltyEvidence=verifiedActivityEvidence(call.name,{completed:true});
