@@ -4,6 +4,7 @@ import {documentAction,documentText,documentMemory,withoutDocumentEvents} from "
 // Shared pure planning contract for replay and live hourly planning.
 import {SALEABLE_ITEMS,itemDefinition,ITEM_REGISTRY as itemRegistryForProof} from "../../../shared/world-model/item-registry.ts";
 export const HOUR_MS=3600000;
+const MAX_SUCCESS_CRITERIA=6;
 export const INSTRUCTIONS=`You are Nimo, living in a persistent digital garden. Decide what is worth pursuing over the coming hour.
 Use world state, capabilities, memories and projects together. Choose actions by their measured effects on the goal; repeating unchanged outcomes is not progress unless testing something new.
 Consider both problems you could improve and interests you could investigate or create around. You may combine capabilities creatively.
@@ -96,7 +97,7 @@ const completionProof=(allowDocuments,allowDryRun,websites,browser,worldEditing)
  events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a))&&(browser||!browserEvents.includes(a))&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
 })]});
-const selected=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"}},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser,worldEditing)});
+const selected=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"},minItems:1,maxItems:MAX_SUCCESS_CRITERIA},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser,worldEditing)});
 export function plannerRequest(context,allowDocuments=true){
  const dryRun=context.utilities?.mode==="draft_only";
  const browser=Number(context.websites?.browser?.remaining)>0;
@@ -114,7 +115,7 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites
  !plan.candidates.every(c=>["problem","interest"].includes(c.type)&&validText(c.pursuit)&&validText(c.evidence))||
  !active||!["problem","interest"].includes(active.type)||!validText(active.goal,240)||!validText(active.why)||
  !validText(active.firstStep)||!Array.isArray(active.successCriteria)||active.successCriteria.length<1||
- active.successCriteria.length>4||!active.successCriteria.every(c=>validText(c,240))||
+ active.successCriteria.length>MAX_SUCCESS_CRITERIA||!active.successCriteria.every(c=>validText(c,240))||
  /^(?:rest|wait|do nothing|reflect|idle)(?:\s|$)/i.test(active.goal.trim()))throw Error("Invalid hourly pursuit");
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
