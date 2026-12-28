@@ -85,3 +85,14 @@ separately enable `HOURLY_PLANNER_MODEL=meta/muse-ember-1.1` and/or
 `MEMORY_MODEL=meta/muse-ember-1.1` with `MEMORY_REASONING_EFFORT=high`.
 Leave either variable on Luna to retain its original model; no fallback
 to alternate providers happens silently.
+
+### Diagnose unsuccessful provider access without inference
+
+Choose `comparison=cognitive-credentials` on the experiment branch with
+`cap=0`. This runs a single read-only Cloudflare model metadata search using
+the exact credential selection in the funded comparison. It reports only HTTP
+status, numeric error codes and model count; it neither makes model calls nor
+exports world data. A successful metadata check does not prove inference
+entitlement (metadata-only permission can also authorize this endpoint).
+For paid calls the summary now preserves only HTTP status and numeric provider
+error codes, without error bodies, prompts, or credentials.

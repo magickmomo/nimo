@@ -126,9 +126,9 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
          key.push({case:i+1,label,model:x.model});
        }catch{result.status="invalid_output";}
        row.results.push(result);
-     }catch{
+     }catch(error){
        // Do not retry unknown provider charges. Reserved amount stays held.
-       row.results.push({...result,status:"provider_or_usage_error",elapsedMs:Math.round(performance.now()-start)});
+       row.results.push({...result,status:"provider_or_usage_error",...(Number.isInteger(error?.httpStatus)?{httpStatus:error.httpStatus,providerCodes:error.providerCodes}:{}),elapsedMs:Math.round(performance.now()-start)});
        stop="provider_or_usage_error";break;
      }
    }
@@ -147,7 +147,11 @@ export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fet
    const headers={Authorization:"Bearer "+(ember?cloudflareKey:openaiKey),"Content-Type":"application/json",
       ...(ember?{"cf-aig-collect-log":"false","cf-aig-collect-log-payload":"false","cf-aig-skip-cache":"true"}:{})};
    const response=await fetcher(url,{method:"POST",headers,redirect:"error",body:JSON.stringify(payload),signal:AbortSignal.timeout(kind==="planning"?60000:45000)});
-   if(!response.ok)throw Error("Provider HTTP "+response.status);
+   if(!response.ok){
+     const body=await response.json().catch(()=>null);
+     const codes=[body?.error?.code,...(Array.isArray(body?.errors)?body.errors.map(x=>x?.code):[])].filter(Number.isInteger);
+     throw Object.assign(Error("Provider HTTP "+response.status),{httpStatus:response.status,providerCodes:codes});
+   }
    return response.json();
  };
 }

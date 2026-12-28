@@ -57,3 +57,13 @@ test("provider transport targets existing Cloudflare account only and disables p
  assert.equal(requests[0].init.headers["cf-aig-skip-cache"],"true");
  assert.equal(requests[1].url,"https://api.openai.com/v1/chat/completions");
 });
+
+test("provider errors preserve only HTTP status and numeric error codes",async()=>{
+ const send=providerTransport({openaiKey:"offline-luna",cloudflareKey:"offline-ember",accountId:"a".repeat(32),fetcher:async()=>Response.json({errors:[{code:10000,message:"private provider error"}]},{status:401})});
+ await assert.rejects(send({model:"meta/muse-ember-1.1"},"planning"),err=>{
+  assert.equal(err.httpStatus,401);
+  assert.deepEqual(err.providerCodes,[10000]);
+  assert.ok(!JSON.stringify(err).includes("private provider error"));
+  return true;
+ });
+});

@@ -10,7 +10,7 @@ on:
       comparison:
         description: Control, matched experiment, or single canonical generic replay
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: inputs.comparison != 'cognitive-models' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -116,3 +116,30 @@ jobs:
           name: cognitive-model-screen-summary
           path: ${{ runner.temp }}/cognitive-summary.json
           retention-days: 7
+
+  cognitive-credentials:
+    if: inputs.comparison == 'cognitive-credentials' && inputs.cap == '0' && github.ref == 'refs/heads/experiment/ember-planner-memory' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 3
+    steps:
+      - name: Read-only Cloudflare AI metadata permission check
+        env:
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const token = process.env.CLOUDFLARE_AI_API_TOKEN, account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          if (!token || !/^[a-f0-9]{32}$/i.test(account ?? '')) {
+            console.log(JSON.stringify({status:'missing_credentials'}));process.exit(1);
+          }
+          try {
+            const response = await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/models/search?search=muse-ember-1.1', {
+              headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)
+            });
+            const body = await response.json().catch(()=>null);
+            console.log(JSON.stringify({httpStatus:response.status,success:response.ok&&body?.success===true,
+              errorCodes:(body?.errors??[]).map(x=>x.code).filter(Number.isInteger),modelCount:Array.isArray(body?.result)?body.result.length:null}));
+            if(!response.ok||body?.success!==true)process.exitCode=1;
+          } catch {console.log(JSON.stringify({status:'transport_error'}));process.exitCode=1;}
+          JS
