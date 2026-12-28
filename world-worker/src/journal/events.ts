@@ -16,6 +16,7 @@ const problems:Readonly<Record<string,string>>={
   action_unavailable:"that action wasn’t available",
   enum_mismatch:"that choice wasn’t available",
   argument_shape:"the action details were incomplete or invalid",
+  validation_failed:"the action details failed validation",
 };
 type PrivateFailure={original:string;action:string;problem:string};
 

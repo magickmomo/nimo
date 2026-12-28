@@ -540,7 +540,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       const reasonCode=failureReason(error);
       const diagnostic=failureDiagnostic(error);
       if(pilot||env.REPLAY_TRACE==="true")console.log("NIMO_PILOT_REJECTION",JSON.stringify({at:now.toISOString(),reasonCode,...diagnostic}));
-      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode});
+      const auditKey=await archiveDecision({status:"failed",error:message.slice(0,1600),reasonCode,...(diagnostic?{diagnostic}:{})});
       try {
         await finishTrace(env.DB,modelTrace,"failed",message,
           {model:dispatchedModel,usage,reasonCode,...(state.retryOfferedActions&&cachedWorldPrompt?{offeredActionRecovery:true}:{}),...(cachedWorldPrompt?{promptVersion:"generic-v1",...(env.LEAN_DECISION_CONTEXT==="true"?{contextVersion:"lean-v1"}:{}),...(env.COMPACT_SPATIAL_CONTEXT==="true"?{spatialVersion:"compact-v1"}:{})}:{}),...diagnostic,...(invitedDay?{socialDraftInvitationDay:invitedDay}:{}),...(auditKey?{decisionAuditKey:auditKey}:{})});
@@ -550,7 +550,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       await log(env.DB, "system", journalDecisionFailure(`Decision failed: ${message}`,diagnostic), "ERROR");
       // One rejection earns a constrained retry on the next normal decision.
       // No immediate model call and no persistent narrowing after success.
-      if(cachedWorldPrompt&&diagnostic&&(reasonCode==="plan_first_step_unavailable"||reasonCode==="plan_step_invalid")){
+      if(cachedWorldPrompt&&!pendingMessage&&diagnostic){
         await env.DB.prepare("UPDATE world SET state=json_set(state,'$.retryOfferedActions',json('true'),'$.lastDecisionRejection',json(?)) WHERE id=1 AND next_tick=?")
           .bind(JSON.stringify(diagnostic),leaseUntil).run();
       }

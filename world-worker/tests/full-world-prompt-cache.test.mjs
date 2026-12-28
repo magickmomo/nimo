@@ -541,3 +541,60 @@ test("disabled documents cannot restore the old pinned document-writing section"
  assert.equal((await tick(env,true)).status,"ok");
  assert.equal(calls,4);
 });
+
+test("repeated late validation failures use safe specific feedback on the next normal turn",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",SOCIAL_DRAFTS_ENABLED:"true"});
+  sqlite.exec("INSERT INTO nimo_projects(title,objective,next_step,status) VALUES('A Pollinator Snapshot Routine','Observe pollinators','Record a snapshot','active')");
+  const requests=[],archives=[];
+  env.ARCHIVES={put:async(_key,body)=>archives.push(JSON.parse(body))};
+  const privateText="UNTRUSTED_PRIVATE_ARGUMENT";
+  const project=(nextStep,progressNote)=>({...remember,now:{choice:{action:"project",operation:"update",target:1,
+    nextStep,progressNote,status:"active"},goal:null,intentDisposition:"keep"}});
+  t.mock.method(globalThis,"fetch",async(_url,req)=>{
+    requests.push(JSON.parse(req.body));
+    if(requests.length===1)return reply(project(privateText.repeat(20),"Short note"));
+    if(requests.length===2)return reply(project("Record a snapshot",privateText.repeat(30)));
+    return reply(project("Record a snapshot at fixed distance.","Note weather and time."));
+  });
+  const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  const feedback=()=>state().lastDecisionRejection;
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.equal(requests.length,1);
+  assert.equal(state().retryOfferedActions,true);
+  assert.equal(feedback().reasonCode,"decision_validation_failed");
+  assert.equal(feedback().attemptedAction,"update_project");
+  assert.match(feedback().constraint,/nextStep.*300/);
+  assert.equal(sqlite.prepare("SELECT next_step FROM nimo_projects WHERE id=1").get().next_step,"Record a snapshot");
+  assert.equal((await tick(env,true)).status,"model_error");
+  assert.equal(requests.length,2);
+  const ctx=JSON.parse(requests[1].input[2].content);
+  assert.match(ctx.lastDecisionRejection.constraint,/nextStep.*300/);
+  assert.match(ctx.lastDecisionRejection.guidance,/no action ran/i);
+  assert.match(feedback().constraint,/progressNote.*500/);
+  assert.equal(has(requests[1],"manage_website"),false);
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.equal(requests.length,3);
+  assert.match(JSON.parse(requests[2].input[2].content).lastDecisionRejection.constraint,/progressNote.*500/);
+  assert.equal(state().retryOfferedActions,undefined);
+  assert.equal(feedback(),undefined);
+  assert.equal(sqlite.prepare("SELECT next_step FROM nimo_projects WHERE id=1").get().next_step,"Record a snapshot at fixed distance.");
+  const failed=archives.filter(a=>a.outcome?.status==="failed");
+  assert.equal(failed.length,2);
+  assert.match(failed[0].outcome.diagnostic.constraint,/nextStep.*300/);
+  assert.ok(!JSON.stringify(failed).includes(privateText));
+  assert.ok(!JSON.stringify(state()).includes(privateText));
+  assert.ok(!JSON.stringify(sqlite.prepare("SELECT * FROM events WHERE action='ERROR'").all()).includes(privateText));
+  assert.equal((await tick(env,true)).status,"ok");
+  assert.deepEqual(stableTools(requests[0]),stableTools(requests[3]));
+  assert.equal(JSON.parse(requests[3].input[2].content).lastDecisionRejection,undefined);
+});
+
+test("provider HTTP failure stays separate from action validation recovery",async t=>{
+  const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true"});
+  archive(t,env);
+  t.mock.method(globalThis,"fetch",async()=>Response.json({error:{message:"unavailable"}},{status:503}));
+  assert.equal((await tick(env,true)).status,"model_error");
+  const state=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
+  assert.equal(state.lastDecisionRejection,undefined);
+  assert.equal(state.retryOfferedActions,undefined);
+});

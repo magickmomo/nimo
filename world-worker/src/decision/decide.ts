@@ -12,7 +12,7 @@ import type {TravelOptions} from "./travel-options";
 import {websiteGuidance} from "../website-projects";
 import {terminalToolDescription} from "../terminal";
 import {socialDraftGuidance} from "../social-draft-invitation";
-import {DecisionFailure,decisionStage} from "./decision-failure";
+import {DecisionFailure,decisionStage,validationDiagnostic} from "./decision-failure";
 import {sequenceDecision,sequenceGuidance,sequenceTool,sequenceToolName} from "./action-sequence";
 import {integratedQueueTail,integratedQueueTool,type QueueTailSelection,queueDecisionName,unpackQueueDecision} from "./integrated-queue";
 import {immediateFullnessMenu,reflectionSpent} from "./reflection-follow-through";
@@ -332,7 +332,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const workingContext={
     ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
     ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
-    ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:state.lastDecisionRejection}:{}),
+    ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:{...state.lastDecisionRejection,guidance:"Previous decision was rejected; no action ran. Correct the constraint using the live schema or choose a different offered action. Leave next empty for this recovery turn."}}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>entry)}}:{}),
@@ -447,7 +447,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
     const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions);
-    tools=[genericQueueTool(pilot?pilot.options:menu,stableMode?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
+    tools=[genericQueueTool(pilot?pilot.options:menu,stableMode&&!state.retryOfferedActions?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
 
   }
   if(boundedGoalEnabled){
@@ -606,8 +606,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   if(!reasoningModel&&typeof proposedAction==="string"&&proposedAction.trim().toUpperCase()==="OBSERVE")
     throw new DecisionFailure("observe_unavailable","Choose an offered action");
   const terminalPrivate=stableMode||menu.tools.includes(TERMINAL_ACTION);
-  const invalid = (reason: string): never => {
-    throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`);
+  const invalid = (error:unknown, action:unknown): never => {
+    const reason=error instanceof Error?error.message:String(error);
+    throw new DecisionFailure("decision_validation_failed",terminalPrivate?"Invalid decision with private Terminal enabled":`Invalid AI decision: ${reason}. Model response: ${diagnostic()}`,validationDiagnostic("decision_validation_failed",action,error));
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
@@ -646,7 +647,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     const candidate=parsed&&typeof parsed==="object" ? (parsed as {toolCall?:{name?:unknown}}).toolCall : null;
     const failure=sketchDecisionFailure(candidate?.name,error);
     if(failure)throw failure;
-    return invalid(error instanceof Error ? error.message : String(error));
+    return invalid(error,candidate?.name??(typeof proposedAction==="string"?proposedAction.toLowerCase():undefined));
   }
 }
 
