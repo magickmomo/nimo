@@ -14,7 +14,7 @@ export type DecisionFailureCode =
   | "decision_internal_error";
 
 const diagnosticActions=new Set([
-  ...AVAILABLE_TOOLS,"travel_to_object","write_code_draft","draft_social_post",
+  ...AVAILABLE_TOOLS,"draw_program","travel_to_object","write_code_draft","draft_social_post",
   "propose_discovery_marker","inspect_discovery_marker","confirm_sale","cancel_sale",
   "read_document","search_memory","update_intention","think","remember","request","write_journal","reply",
   "manage_website","manage_tool","run_tool","eat_fruit",

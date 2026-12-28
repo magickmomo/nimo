@@ -40,6 +40,7 @@ export type ActionMenu = {
   saleQuote?: SaleQuote;
   projectIds: number[];
   sketchIds: number[];
+  drawingProgram?:boolean;
   galleryChoices?:readonly {id:number;title:string}[];
   inspectArtworkIds: number[];
   flowerPatchIds: string[];
@@ -223,6 +224,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
       if(catalogue||menu.tools.includes("draw_strokes"))variants.push(obj({
         name:{type:"string",enum:["draw_strokes"]},sketchId:{type:"integer",enum:menu.sketchIds},strokes:drawingStrokesSchema,
       }));
+      if(menu.drawingProgram&&(catalogue||menu.tools.includes("draw_program")))variants.push(obj({name:{type:"string",enum:["draw_program"]},sketchId:{type:"integer",enum:menu.sketchIds},group:string(24),source:string(1600)}));
       for(const name of ["set_sketch_paper","review_sketch","undo_sketch_stroke"]){
         if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},sketchId:{type:"integer",enum:menu.sketchIds},
           ...(name==="set_sketch_paper"?{paper:string(7)}:{})}));

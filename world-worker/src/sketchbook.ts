@@ -4,6 +4,7 @@ import {ActionBlocked,purchaseActionOutcome,type ActionOutcome} from "./turn/act
  * No AI image endpoint and no generated SVG/HTML are accepted.
  */
 import type {SketchStroke} from "../../shared/world-model/sketch-stroke";
+import {compileDrawingProgram,programInput,programGroups,publicMarks,replacePlacement,relativePlacement,ProgramError,GROUP_LIMIT,type ProgramMark} from "./decision/drawing-program";
 export type {SketchStroke} from "../../shared/world-model/sketch-stroke";
 type Point=[number,number];
 export const DEFAULT_SKETCH_PAPER="#faf5e9";
@@ -52,14 +53,14 @@ export function validateStrokes(value:unknown):SketchStroke[]{
    ...(opacity!==undefined?{opacity}:{})};
  });
 }
-export async function sketchbookSnapshot(db:D1Database,includeDrawings=false,allDrawings=false){
+export async function sketchbookSnapshot(db:D1Database,includeDrawings=false,allDrawings=false,includePrograms=false){
  const owned=await db.prepare("SELECT owned_at,(SELECT sketch_id FROM nimo_gallery_wall WHERE id=1) AS displayedId FROM nimo_sketchbook WHERE id=1").first<{owned_at:string;displayedId:number|null}>();
  if(!owned)return {owned:false,drawings:[],active:null,displayedId:null};
  const result=await db.prepare(`SELECT s.id,s.title,s.intention,s.status,s.strokes_json,s.stroke_count,s.paper_color,s.created_at,s.updated_at,s.finished_at,
  i.description AS inspection,i.inspected_at
  FROM nimo_sketches s LEFT JOIN nimo_artwork_inspections i ON i.sketch_id=s.id AND i.status='completed'
  ORDER BY s.updated_at DESC,s.id ASC LIMIT ?`).bind(allDrawings?2147483647:60).all<Sketch>();
- const drawings=result.results.map(s=>({...s,strokes:includeDrawings?JSON.parse(s.strokes_json) as SketchStroke[]:undefined,strokes_json:undefined}));
+ const drawings=result.results.map(s=>({...s,strokes:includeDrawings?(includePrograms&&s.status==="drawing"?JSON.parse(s.strokes_json) as ProgramMark[]:publicMarks(JSON.parse(s.strokes_json))):undefined,strokes_json:undefined}));
  return {owned:true,ownedAt:owned.owned_at,displayedId:owned.displayedId,drawings,active:drawings.find(s=>s.status==="drawing")??null};
 }
 
@@ -86,7 +87,7 @@ export async function sketchbookPage(db:D1Database,status:SketchFilter="all",pag
  const params:(string|number)[]=status==="all"?[pageSize,offset]:[status,pageSize,offset];
  const result=await db.prepare(query).bind(...params).all<Sketch>();
  return {owned:true,ownedAt:owned.owned_at,
-   drawings:result.results.map(row=>({...row,strokes:JSON.parse(row.strokes_json) as SketchStroke[],strokes_json:undefined})),
+   drawings:result.results.map(row=>({...row,strokes:publicMarks(JSON.parse(row.strokes_json)),strokes_json:undefined})),
    page,pageSize,totalPages,counts};
 }
 
@@ -198,6 +199,73 @@ async function activeSketch(db:D1Database,id:number){
  if(!current)throw Error("Sketch not active");
  return current;
 }
+
+/** A named program group is persisted inline with its marks. The first mark
+ * owns the validated recipe; public projections strip this authoring metadata.
+ * One CAS update commits the entire group, retaining the original layer order.
+ */
+export async function drawProgram(db:D1Database,id:number,groupName:unknown,input:unknown){
+ const {group,source}=programInput(groupName,input);
+ const current=await activeSketch(db,id);
+ const marks=JSON.parse(current.strokes_json) as ProgramMark[];
+ const groups=programGroups(marks),existing=groups.find(g=>g.name===group);
+ const [command,...args]=source.split(/\s+/);
+ const error=(message:string):never=>{throw new ProgramError(message);};
+ const prior=async(rawId:string|undefined)=>{
+   if(!rawId||!/^\d+$/.test(rawId)||!Number.isSafeInteger(Number(rawId))||Number(rawId)<1)error("Use a known sketch ID.");
+   const row=await db.prepare("SELECT strokes_json FROM nimo_sketches WHERE id=? AND status='finished'").bind(Number(rawId)).first<{strokes_json:string}>();
+   if(!row)return error("Finished source sketch unavailable.");
+   return programGroups(JSON.parse(row.strokes_json));
+ };
+ if(command==="list"){
+   if(args.length!==1)error("Use list sketchId.");
+   const found=await prior(args[0]);
+   return {changed:false,marks:0,message:"Reusable groups in sketch #"+Number(args[0])+": "+(found.map(g=>g.name+" ("+g.marks+" marks)").join(", ")||"none"),list:true};
+ }
+ if(command==="read"){
+   if(!existing||args.length>1||args.length===1&&!/^\d{1,4}$/.test(args[0]))return error("Use read with an existing group and optional character offset.");
+   const offset=args.length?Number(args[0]):0;
+   if(offset>=existing.source.length)return error("Read offset exceeds the recipe length.");
+   return {changed:false,marks:0,message:"Read group "+group+" on sketch #"+id+" at offset "+offset+".",read:true};
+ }
+ let next:ProgramMark[]=[];
+ const remove=command==="remove";
+ if(remove){
+   if(args.length||!existing)error("Use remove with an existing group.");
+ }else{
+   let recipe=source;
+   if(command==="relative"){
+     const [_name,...position]=source.split(/\r?\n/)[0].trim().split(/\s+/).slice(1);
+     const anchor=groups.find(g=>g.name===_name);
+     if(!anchor)return error("Relative placement requires an existing group.");
+     recipe=relativePlacement(source,anchor.source,position);
+   }else if(command==="transform"){
+     if(!existing)return error("Transform requires an existing group.");
+     recipe=replacePlacement(existing.source,args);
+   }else if(command==="copy"){
+     if(args.length!==6)error("Use copy sketchId group x y scale angle.");
+     const found=(await prior(args[0])).find(g=>g.name===args[1]);
+     if(!found)return error("Reusable source group unavailable.");
+     recipe=replacePlacement(found.source,args.slice(2));
+   }
+   if(!existing&&groups.length>=GROUP_LIMIT)error("Sketch has reached the 12-group limit.");
+   const compiled=compileDrawingProgram(recipe);
+   // Validate generated primitives using the same storage boundary.
+   next=compiled.marks.flatMap(mark=>validateStrokes([mark])).map((mark,i)=>({...mark,programGroup:group,...(i===0?{programSource:compiled.source}:{})}));
+ }
+ const index=marks.findIndex(m=>m.programGroup===group);
+ const combined=index<0?[...marks,...next]:[...marks.slice(0,index),...next,...marks.slice(index).filter(m=>m.programGroup!==group)];
+ if(combined.length>160)error("Sketch limit of 160 marks; simplify or remove a group.");
+ const serialized=JSON.stringify(combined);
+ if(serialized===current.strokes_json)error("Group unchanged; no marks saved.");
+ await db.prepare(`UPDATE nimo_sketches SET strokes_json=?,stroke_count=?,
+   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='drawing' AND strokes_json=? AND stroke_count=?`)
+   .bind(serialized,combined.length,id,current.strokes_json,current.stroke_count).run();
+ const saved=await activeSketch(db,id);
+ if(saved.strokes_json!==serialized||saved.stroke_count!==combined.length)error("Sketch changed; retry with current version.");
+ return {changed:true,marks:next.length,message:remove?"Removed group "+group+" from sketch #"+id+"; total "+combined.length+".":`Added ${next.length} drawing marks to sketch #${id}; total ${combined.length}. Group ${group} ${existing?"revised":"created"}.`};
+}
+
 export async function setSketchPaper(db:D1Database,id:number,paper:unknown){
  const color=validatePaper(paper),current=await activeSketch(db,id);
  if(current.paper_color===color)return "Paper is already "+color+".";
@@ -208,15 +276,17 @@ export async function setSketchPaper(db:D1Database,id:number,paper:unknown){
 }
 export async function undoSketchStroke(db:D1Database,id:number){
  const current=await activeSketch(db,id);
- const marks=JSON.parse(current.strokes_json) as SketchStroke[];
+ const marks=JSON.parse(current.strokes_json) as ProgramMark[];
  const removed=marks.pop();
  if(!removed)throw Error("The page is empty; no stroke to undo");
- const saved=JSON.stringify(marks);
+ // A procedural group is one authoring operation; never leave half a recipe.
+ const remaining=removed.programGroup?marks.filter(m=>m.programGroup!==removed.programGroup):marks;
+ const saved=JSON.stringify(remaining);
  await db.prepare(`UPDATE nimo_sketches SET strokes_json=?,stroke_count=?,
    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='drawing' AND strokes_json=?`)
-  .bind(saved,marks.length,id,current.strokes_json).run();
+  .bind(saved,remaining.length,id,current.strokes_json).run();
  if((await activeSketch(db,id)).strokes_json!==saved)throw Error("Sketch changed; retry with current version");
- return "Undid the last "+(removed.media??"pencil")+" stroke on sketch #"+id+"; "+marks.length+" remaining.";
+ return removed.programGroup?"Undid group "+removed.programGroup+" on sketch #"+id+"; "+remaining.length+" remaining.":"Undid the last "+(removed.media??"pencil")+" stroke on sketch #"+id+"; "+remaining.length+" remaining.";
 }
 /** Describe the actual saved marks, without a paid model call or a guess at what they depict. */
 export async function reviewSketch(db:D1Database,id:number){

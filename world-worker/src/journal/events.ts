@@ -10,7 +10,7 @@ const actions:Readonly<Record<string,string>>={
   eat_fruit:"eat",eat_item:"eat",plant_seed:"plant a seed",plant_wildflower_seed:"plant a seed",
   harvest_crop:"harvest",water_plot:"water a plot",buy_item:"buy something",sell_item:"sell something",
   confirm_sale:"sell something",inspect:"inspect something",update_project:"update a project",
-  start_sketch:"start a sketch",draw_strokes:"draw",finish_sketch:"finish a sketch",
+  start_sketch:"start a sketch",draw_strokes:"draw",draw_program:"draw",finish_sketch:"finish a sketch",
 };
 const problems:Readonly<Record<string,string>>={
   action_unavailable:"that action wasn’t available",

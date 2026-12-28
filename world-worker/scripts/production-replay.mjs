@@ -62,12 +62,13 @@ export function allowance(pence){
 }
 
 const drawingArms=["drawing-baseline","drawing-guidance","drawing-spatial","drawing-visual"];
+const programArms=["drawing-program-control","drawing-program"];
 let busy=false;
 export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>(cognitiveTrial?72:50)||
-    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor",...drawingArms].includes(arm))throw Error("Invalid replay parameters");
+    !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor",...drawingArms,...programArms].includes(arm))throw Error("Invalid replay parameters");
   if(cognitiveTrial&&(
     arm!=="hourly-pursuit"||!hourlyCadence||typeof cognitiveTrial.auxiliary!=="function"||
     !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.plannerModel)||
@@ -80,8 +81,10 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
-  const drawingReplay=drawingArms.includes(arm);
-  if(drawingReplay)vars.DRAWING_FEEDBACK=arm.slice("drawing-".length);
+  const programReplay=programArms.includes(arm);
+  const drawingReplay=drawingArms.includes(arm)||programReplay;
+  if(drawingArms.includes(arm))vars.DRAWING_FEEDBACK=arm.slice("drawing-".length);
+  if(programReplay)vars.DRAWING_PROGRAM_ENABLED=arm==="drawing-program"?"true":"false";
   const editingReplay=arm==="world-editing"||arm==="world-editing-control";
   if(editingReplay)vars.WORLD_EDITING_ENABLED=arm==="world-editing"?"true":"false";
   const actorOnly=arm==="generic-actor";
@@ -309,8 +312,8 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
           inserted:step.insertedTravel,accepted:step.accepted,fullness:outcome?.fullness,
           change:transition(before,after),event:["PROJECT_NOTES_EDITED","PROJECT_UNCHANGED","PROJECT_UPDATED"].includes(kind)?kind:null});
       }
-      if(drawingReplay&&step?.accepted&&outcome?.arguments?.sketchId&&["draw_strokes","review_sketch","undo_sketch_stroke","set_sketch_paper","finish_sketch"].includes(step.action))
-        drawingActions.push({id:outcome.arguments.sketchId,action:step.action});
+      if(drawingReplay&&step?.accepted&&outcome?.arguments?.sketchId&&["draw_strokes","draw_program","review_sketch","undo_sketch_stroke","set_sketch_paper","finish_sketch"].includes(step.action))
+        drawingActions.push({id:outcome.arguments.sketchId,action:step.action,programChange:step.action==="draw_program"&&/^(Added|Removed) (?:[1-9]\d* drawing marks|group )/.test(outcome.outcome??"")});
       observeEdits(before,step);
       if(cognitiveTrial&&step){
         // The production eligibility rule and commit transaction run against
@@ -351,6 +354,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     const createdDrawings=drawingReplay?db.prepare("SELECT id,status,stroke_count,strokes_json,paper_color,intention FROM nimo_sketches ORDER BY id").all().filter(d=>!initialArtIds.has(d.id)):[];
     const perPage=d=>({status:d.status,strokes:d.stroke_count,
       draws:drawingActions.filter(a=>a.id===d.id&&a.action==="draw_strokes").length,
+      ...(programReplay?{programActions:drawingActions.filter(a=>a.id===d.id&&a.action==="draw_program").length,programChanges:drawingActions.filter(a=>a.id===d.id&&a.programChange).length,groups:new Set(JSON.parse(d.strokes_json).map(m=>m.programGroup).filter(Boolean)).size}:{}),
       reviews:drawingActions.filter(a=>a.id===d.id&&a.action==="review_sketch").length,
       undos:drawingActions.filter(a=>a.id===d.id&&a.action==="undo_sketch_stroke").length,
       paperChanges:drawingActions.filter(a=>a.id===d.id&&a.action==="set_sketch_paper").length});
@@ -389,6 +393,13 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
 // Pick one observable symptom before running the control. A failed match
 // stops the comparison before spending anything on a candidate.
 export async function compare(options,gate){
+  if(gate==="drawing-program"){
+    const cap=options.paidCapPence;
+    if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<2||cap>100||cap%2!==0))throw Error("Program comparison needs even positive pence, at most £1 total");
+    const arms=[];
+    for(const arm of programArms)arms.push(await replay({...options,arm,paidCapPence:cap===undefined?undefined:cap/2}));
+    return {gate,capPence:cap??null,arms,comparable:arms.every(a=>a.mode==="model"&&a.stop==="complete"&&a.decisions===arms[0].decisions&&a.snapshot===arms[0].snapshot),microGBP:cap===undefined?null:arms.reduce((n,a)=>n+a.microGBP,0)};
+  }
   if(gate==="drawing-feedback"){
     const cap=options.paidCapPence;
     if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<4||cap>100||cap%4!==0))throw Error("Drawing comparison needs a multiple of four pence, at most £1 total");
