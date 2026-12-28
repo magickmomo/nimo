@@ -8,6 +8,7 @@ import type {WorldState} from "../world/read-world";
 import {recallActionOutcomes,type OutcomeRecallContext} from "../memory";
 import {budgetFetch,BudgetBlocked,EMBER_MODEL} from "../api-budget";
 import type {EntityRef} from "./entity-identity";
+import {pendingProjectReview,recentProjectReviewFeedback,projectStateRefs,validateProjectVerdict,commitProjectVerdict,type ProjectReview} from "../project-completion";
 import {withReceiptEntities} from "./receipt-identity-store";
 import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
 
@@ -136,10 +137,44 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
    const recalled=await recallWebsiteArtifacts(env,artifactFocus(raw.priorGoal,previous?.goal,raw.history,raw.projects,true)).catch(()=>[]);
    const websites=await websitePlannerCard(env,now,recalled).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
-   request=plannerRequest(planningContext({...raw,websites,utilities,previousPursuit:previous,
+   const context=planningContext({...raw,websites,utilities,previousPursuit:previous,
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
-       terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}}),allowDocuments);
+       terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}});
+   request=plannerRequest(context,allowDocuments);
+   let review:ProjectReview|null=null;
+   let stateRefs:string[]=[];
+   if(env.PROJECT_COMPLETION_REVIEW_ENABLED==="true"){
+     // Reuse this same paid call. Audit the whole request footprint, including
+     // the verdict schema/instructions, and trim optional historical context.
+     try{
+       review=await pendingProjectReview(env.DB);
+       if(review&&!allowDocuments){
+         if(documentText([review.title,review.objective,review.claim].join(" ")))review=null;
+         else review={...review,events:review.events.filter(e=>e.action!=="WRITE_OK"&&!documentText(e.content))};
+       }
+       const feedback=(await recentProjectReviewFeedback(env.DB)).filter(f=>allowDocuments||!documentText(f.reason));
+       if(review||feedback.length){
+         stateRefs=projectStateRefs(context);
+         const compact={...context,recentEvidence:(context.recentEvidence as unknown[]).slice(0,6),memories:(context.memories as unknown[]).slice(0,6),
+           ...(feedback.length?{projectReviewFeedback:feedback}:{}),...(review?{projectReview:{...review,stateRefs}}:{})};
+         const bytes=(v:unknown)=>new TextEncoder().encode(JSON.stringify(v)).length;
+         const ceiling=Math.max(20000,bytes(request));
+         let candidate=plannerRequest(compact,allowDocuments);
+         if(bytes(candidate)>ceiling){
+           compact.memories=compact.memories.slice(0,4);
+           compact.recentEvidence=compact.recentEvidence.slice(0,4);
+           candidate=plannerRequest(compact,allowDocuments);
+         }
+         if(bytes(candidate)>ceiling&&Array.isArray(context.knownObjects)){
+           Object.assign(compact,{knownObjects:context.knownObjects.map(o=>({...o,note:""}))});
+           candidate=plannerRequest(compact,allowDocuments);
+         }
+         if(bytes(candidate)<=ceiling)request=candidate;
+         else {review=null;stateRefs=[];} // keep pending, never buy a second call
+       }
+     }catch{review=null;stateRefs=[];console.warn("NIMO_PROJECT_REVIEW_READ_FAILED");}
+   }
    if(env.HOURLY_PLANNER_MODEL===EMBER_MODEL)request={...request,model:EMBER_MODEL};
    else if(env.HOURLY_PLANNER_MODEL&&env.HOURLY_PLANNER_MODEL!=="gpt-6-luna")throw Error("Unsupported hourly planner model");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"attempted",request}));
@@ -152,10 +187,15 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=bindSelectedEntities(validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing,!!websites?.stableGoals),raw);
+   const parsed=JSON.parse(texts.join(""));
+   const selected=bindSelectedEntities(validatePlan(parsed,allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing,!!websites?.stableGoals),raw);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};
+   if(review){
+     const verdict=validateProjectVerdict(parsed.projectVerdict,review,stateRefs);
+     if(verdict)try{await commitProjectVerdict(env.DB,review,verdict,lease,now);}catch{console.warn("NIMO_PROJECT_REVIEW_COMMIT_FAILED");}
+   }
    return {rotated:true,attempted:true};
  }catch(error){
    const reason=error instanceof BudgetBlocked?"budget_blocked":"planning_failed";

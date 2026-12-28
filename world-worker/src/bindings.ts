@@ -25,6 +25,7 @@ export type Env = BudgetEnv & {
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   HOURLY_PURSUIT_ENABLED?: string;
+  PROJECT_COMPLETION_REVIEW_ENABLED?: string;
   HOURLY_PLANNER_MODEL?: string;
   AFFECT_SHADOW_ENABLED?: string;
   ORACLE_MODEL?: string;

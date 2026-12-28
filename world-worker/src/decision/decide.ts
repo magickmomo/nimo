@@ -98,6 +98,7 @@ type DecisionEnv = BudgetEnv & {
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
+  PROJECT_COMPLETION_REVIEW_ENABLED?: string;
 };
 export type PendingVisitorMessage = Pick<EventRow, "id" | "created_at" | "content">;
 export type DecisionContext = {
@@ -359,7 +360,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(!pendingMessage&&(menu.tools.includes("create_project")||menu.tools.includes("update_project"))?{
       projectTextLimits:{maxCharacters:PROJECT_TEXT_LIMITS,nextStep:PROJECT_NEXT_STEP_GUIDANCE,
         progressNote:PROJECT_PROGRESS_GUIDANCE,
-        guidance:"Update only when the next step, verified progress or status meaningfully changes; otherwise act."}
+        guidance:env.PROJECT_COMPLETION_REVIEW_ENABLED==="true"?"Update only on meaningful change. Completed submits an open project for evidence review; cite relevant event:ID in progressNote if known. Pending reviews need no repeat submission.":"Update only when the next step, verified progress or status meaningfully changes; otherwise act."}
     }:{}),
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
@@ -400,7 +401,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       directions:perception.directions.map(d=>compactSpatial?{direction:d.direction,canMove:d.canMove,blockedBy:d.blockedBy,objectId:d.objectId,canInspect:menu.inspectDirections.includes(d.direction)}:{...d,canInspect:menu.inspectDirections.includes(d.direction)})},
     navigation:compactSpatial?localNavigationContext(navigation,perception.position):compact?{visibleTerrain:navigation.visibleTerrain,recentFailures:navigation.recentFailures}:navigation,
     ...(compact?{}:{exploration:{seenCount:memory.seen.length,visitedCount:memory.visited.length}}),
-    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step})=>({id,title,status,objective:fullerGardenEdit?objective.slice(0,drawingContext?42:120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,drawingContext?30:100)??null:next_step}:{})})):projects,
+    projects:stableMode?projects.filter(p=>p.status==="active"||p.status==="paused").map(({id,title,status,objective,next_step,progress_note})=>({id,title,status,...(env.PROJECT_COMPLETION_REVIEW_ENABLED==="true"&&progress_note.startsWith("Completion review pending")?{reviewState:"pending"}:env.PROJECT_COMPLETION_REVIEW_ENABLED==="true"&&progress_note.startsWith("Completion not established")?{reviewState:"not_established"}:{}),objective:fullerGardenEdit?objective.slice(0,drawingContext?42:120):objective,...(!goalReviewEnabled||status==="active"?{next_step:fullerGardenEdit?next_step?.slice(0,drawingContext?30:100)??null:next_step}:{})})):projects,
     creatorRequests:(leanContext?creatorRequests.filter(r=>r.status!=="implemented"):creatorRequests).slice(0,env.EXPERIMENT_ACCESS==='true'?20:3).map(r=>({id:r.id,status:r.status,timesAsked:r.times_asked,content:r.content.slice(0,160)})),
     oracleEncounter,oracleHistory:oracleHistory.slice(0,leanContext?1:2).map(q=>({id:q.id,question:q.question,status:q.status,...(env.EXPERIMENT_ACCESS==='true'?{answer:q.answer}: {})})),
     sketchbook:{owned:sketchbook.owned,active:sketchbook.active?{

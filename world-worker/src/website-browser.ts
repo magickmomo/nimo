@@ -87,7 +87,13 @@ export async function executeWebsiteBrowser(env:Env,call:WebsiteAction,previous:
  let receipt:WebsiteReceipt|null=null;
  if(action){
   const message="Website browser "+action+" release proof "+proof+".";
-  const rows=await env.DB.batch([update,env.DB.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?)").bind("tool",message,action)]);
+  // Retain only the bounded observed behaviour, never storage values, for
+  // completion assessment. The receipt itself is not a functional test.
+  const evidence=env.PROJECT_COMPLETION_REVIEW_ENABLED==="true"?[env.DB.prepare(
+   "INSERT INTO project_browser_evidence(event_id,slug,release_revision,observation_json) VALUES(last_insert_rowid(),?,?,?)")
+    .bind(call.slug,release,JSON.stringify({text:String(preview.text).slice(0,240),errors:diagnostics.slice(0,3).map(e=>e.slice(0,100)),
+     completed,storageChanged:preview.storageChanged,storageKeys:preview.storageKeys,stepCount:steps.length}))]:[];
+  const rows=await env.DB.batch([update,env.DB.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?)").bind("tool",message,action),...evidence]);
   const id=rows[1].meta.last_row_id;if(!Number.isSafeInteger(id)||id<=0)throw Error("Browser receipt not confirmed");
   receipt={event:action,message,id};
  }else await update.run();
