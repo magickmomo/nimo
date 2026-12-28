@@ -1,0 +1,38 @@
+name: One-time matched art model replay
+on:
+  push:
+    branches: ['experiment/art-ember-20261228']
+    paths: ['.github/workflows/art-model-replay-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nimo-art-model-replay-20261228
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/experiment/art-ember-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: No-inference matched preflight
+        run: node world-worker/scripts/art-model-replay.mjs --out "$RUNNER_TEMP/art-preflight" --cap 0 --decisions 2
+      - name: One paid comparison (12p combined hard reservation limit)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        run: node world-worker/scripts/art-model-replay.mjs --out "$RUNNER_TEMP/art-results" --cap 12 --decisions 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-art-outputs
+          path: ${{ runner.temp }}/art-results
+          retention-days: 7

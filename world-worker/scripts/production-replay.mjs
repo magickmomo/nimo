@@ -63,7 +63,7 @@ export function allowance(pence){
 
 const drawingArms=["drawing-baseline","drawing-guidance","drawing-spatial","drawing-visual"];
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial,actorTrial}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
     !Number.isInteger(decisions)||decisions<1||decisions>(cognitiveTrial?72:50)||
@@ -72,6 +72,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     arm!=="hourly-pursuit"||!hourlyCadence||typeof cognitiveTrial.auxiliary!=="function"||
     !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.plannerModel)||
     !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.memoryModel)))throw Error("Invalid cognitive trial");
+  if(actorTrial&&(arm!=="drawing-spatial"||typeof actorTrial!=="function"||respond||planRespond||cognitiveTrial||paidCapPence!==undefined))throw Error("Art transport only for isolated drawing-spatial replay");
   const paid=paidCapPence!==undefined;
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
@@ -252,6 +253,10 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         if(recalled.length){recallTurns++;for(const id of recalled)recalledIds.add(id);}
       }
       requests.push(request);
+      if(actorTrial){
+        try{return Response.json(await actorTrial(payload));}
+        catch(error){stop=error?.code==="cap"?"cap":"actor_provider_or_usage_error";throw error;}
+      }
       if(paid){
         const response=await send(url,{...init,redirect:"error",headers:{...init.headers,
           Authorization:"Bearer "+process.env.OPENAI_API_KEY}});
@@ -373,7 +378,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       memoryCalls,proofPlans:plannerCalls.filter(c=>c.hasProof).length,
       receiptCounts:Object.fromEntries(db.prepare("SELECT action,count(*) n FROM events WHERE id>? AND action IN ('SKETCH_FINISHED','HARVEST_CROP_OK','WEBSITE_RELEASE_COMMITTED','WRITE_JOURNAL','CREATED_TOOL_TEST_REQUESTED','GALLERY_ARTWORK_HUNG','WILDFLOWER_PATCH_MOVED','PLANT_SEED_OK','PROJECT_UPDATED') GROUP BY action").all(startEvent).map(x=>[x.action,x.n])),
     }:null;
-    return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
+    return {mode:paid||actorTrial?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
       stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
