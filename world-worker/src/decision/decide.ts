@@ -1,3 +1,4 @@
+import {PROGRAM_GUIDANCE,programCard,programGroups} from "./drawing-program";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
 import {decideActionResolution} from "./action-resolution-decision";
@@ -206,7 +207,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     name==="buy_item"?{name,itemIds:menu.vendingItemIds}:
     name==="update_project"?{name,projectIds:menu.projectIds}:
     name===DRAFT_ACTION?{name,sketchIds:menu.socialDraftSketchIds}:
-    ["draw_strokes","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke"].includes(name)?{name,sketchIds:menu.sketchIds}:
+    ["draw_strokes","draw_program","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke"].includes(name)?{name,sketchIds:menu.sketchIds}:
     name==="hang_artwork"?{name,sketchIds:menu.galleryChoices?.map(art=>art.id)}:
     name==="plant_seed"?{name,plotIds:menu.gardenPlotIds,seeds:menu.gardenSeedIds}:
     name==="water_plot"?{name,plotIds:menu.waterPlotIds}:
@@ -216,6 +217,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const artMode=drawingMode(env.DRAWING_FEEDBACK);
   const activeArt=!pendingMessage&&menu.tools.includes("review_sketch")?sketchbook.active:null;
   const drawingContext=Boolean(activeArt&&artMode!=="baseline"&&compact);
+  const programOffer=menu.tools.includes("draw_program")&&activeArt;
+  const requestedGroup=programOffer?history.find(e=>e.kind==="tool"||e.kind==="thought"):undefined;
+  const requestedName=requestedGroup?.action==="SKETCH_PROGRAM_READ"?/^Read group ([a-z][a-z0-9_-]{0,23}) on sketch #(\d+) at offset (\d+)\.$/.exec(requestedGroup.content):null;
+  const requestedSource=requestedName&&Number(requestedName[2])===activeArt?.id?programGroups(activeArt.strokes??[]).find(g=>g.name===requestedName[1])?.source:undefined;
   const spatialArt=activeArt&&(artMode==="spatial"||artMode==="visual")&&activeArt.strokes?spatialSummary(activeArt.strokes,activeArt.paper_color):null;
   const sketchFeedback=structuredThinking&&!pendingMessage&&sketchbook.active&&menu.tools.includes("draw_strokes")
     ? sketchRejectionContext(history) : null;
@@ -395,6 +400,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,
       marks:sketchbook.active.stroke_count,paper:sketchbook.active.paper_color,
       ...(sketchFeedback?{lastRejectedAction:sketchFeedback}:{}),
+      ...(programOffer?{program:PROGRAM_GUIDANCE,groups:programCard(programOffer.strokes??[]),...(requestedSource&&requestedName?{groupSource:requestedSource.slice(Number(requestedName[3]),Number(requestedName[3])+400),groupSourceOffset:Number(requestedName[3]),groupSourceLength:requestedSource.length}:{})}:{}),
       ...(spatialArt?{spatial:spatialCard(spatialArt)}:{recentMarks:sketchbook.active.strokes?.slice(-2).map(({points,color,width})=>({
         from:points[0],to:points.at(-1),color,width,
       }))}),
@@ -446,7 +452,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       }:{}),intentDisposition:disposition}),
       ...["remember","request","write_journal"].map(name=>mental(name,{text:textField,intentDisposition:disposition})),
     ];
-    const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions);
+    // During a procedural drawing, use the existing exact live-menu schema.
+    // This trades some schema cache reuse for room for the recipe and canvas,
+    // without removing any currently legal action or adding a model call.
+    const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions)||Boolean(programOffer);
     tools=[genericQueueTool(pilot?pilot.options:menu,stableMode&&!state.retryOfferedActions?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
 
   }

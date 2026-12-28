@@ -30,6 +30,7 @@ export const aliases:Record<string,Alias>={
   update_project:operation("project","update","projectId"),
   start_sketch:operation("sketch","start"),
   draw_strokes:operation("sketch","draw","sketchId"),
+  draw_program:operation("sketch","program","sketchId"),
   finish_sketch:operation("sketch","finish","sketchId"),
   set_sketch_paper:operation("sketch","paper","sketchId"),
   review_sketch:operation("sketch","review","sketchId"),

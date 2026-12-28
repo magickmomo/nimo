@@ -43,7 +43,7 @@ for(const scenario of ["shop","fuller","fuller-measured","fuller-hungry-measured
         sqlite.prepare("INSERT INTO action_effects VALUES(?,?,?,?,?,?)").run(key,"fullness",79,79*delta,delta,delta);
       }
     }
-    const env={...config,DB,OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",HOURLY_PURSUIT_ENABLED:"false"};
+    const env={...config,...(process.env.NIMO_PROFILE_PROGRAM==="true"?{DRAWING_PROGRAM_ENABLED:"true"}:{}),DB,OPENAI_API_KEY:"offline",API_BUDGET_ENABLED:"false",HOURLY_PURSUIT_ENABLED:"false"};
     let req;
     globalThis.fetch=async(_url,init)=>{req=JSON.parse(init.body);return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{action:"remember",text:"Observation",intentDisposition:"keep"},next:[],doneWhen:null,goalAssessment:null})}]});};
     const result=await tick(env,true);

@@ -169,7 +169,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const [rawHistory,workspace,memory,objects,pendingMessage,projects,creatorRequests,sketchbook,oracleHistory,rate] = await Promise.all([
     events(env.DB,120),allowDocuments?env.DB.prepare("SELECT path,revision FROM documents ORDER BY updated_at DESC LIMIT 12")
       .all<Pick<DocumentRow,"path"|"revision">>().then(r=>r.results):Promise.resolve([]),
-    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true),recentOracle(env.DB,12),hungerRate(env.DB),
+    decisionEnvironmentMemory(env.DB,env.COMPACT_CONTEXT==="true"),objectMemory(env.DB),pendingVisitorMessage(env.DB),projectList(env.DB),requestContext(env.DB),sketchbookSnapshot(env.DB,true,false,env.DRAWING_PROGRAM_ENABLED==="true"),recentOracle(env.DB,12),hungerRate(env.DB),
   ]);
   const history=allowDocuments?rawHistory:withoutDocumentEvents(rawHistory);
   let emotions = updateEmotions(world.state.emotions, elapsed, now.getUTCHours(), false, rate);
@@ -309,6 +309,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
+  if(env.DRAWING_PROGRAM_ENABLED==="true"&&baseMenu.tools.includes("draw_strokes")){
+    baseMenu.drawingProgram=true;
+    baseMenu.tools.push("draw_program");
+  }
   if(worldEditing&&!pendingMessage){
     baseMenu.worldEditing={patchCount:wildflowers.patches.length,patchLimit:FLOWER_PATCH_LIMIT};
     if(!garden.inventory.some(i=>i.kind==="trowel")){
@@ -560,12 +564,12 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     // Model selection is now final. Archive it once; a failed D1 trace update
     // cannot change the archived outcome or prevent the chosen action running.
     const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+    const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall?.name==="draw_program"?{name:d.toolCall.name,sketchId:d.toolCall.sketchId,group:d.toolCall.group}:d.toolCall;
     invitedDay=invitation;
     const queueDiagnostic={...(d.sequenceTailDropped?{sequenceTailDropped:d.sequenceTailDropped}:{}),
       ...(d.goalReview?.dropped?{goalReviewDropped:d.goalReview.dropped}:{}),
       ...(d.goalReview?.assessment?{goalAssessment:d.goalReview.assessment.status,goalAssessmentCitations:d.goalReview.assessment.evidenceIds.length}:{})};
-    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{...d,toolCall:loggedTool}:d});
+    const auditKey=await archiveDecision({status:"selected",decision:draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER||d.toolCall?.name==="draw_program"?{...d,toolCall:loggedTool}:d});
     try {
       await finishTrace(env.DB,modelTrace,"completed",
         `Selected ${d.action}${d.toolCall ? " / "+d.toolCall.name : ""}`,
@@ -587,7 +591,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     };
   }
   const draftSelected=d.toolCall?.name===DRAFT_ACTION;
-  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall;
+  const loggedTool=draftSelected||d.toolCall?.name===TERMINAL_ACTION||d.toolCall?.name===WEBSITE_ACTION||d.toolCall?.name==="manage_tool"||d.toolCall?.name===PROPOSE_MARKER?{name:d.toolCall!.name}:d.toolCall?.name==="draw_program"?{name:d.toolCall.name,sketchId:d.toolCall.sketchId,group:d.toolCall.group}:d.toolCall;
   // Enforce priority outside the LLM, so a prohibited repetitive action cannot execute.
   // Invalid proposals remain visible rather than being silently rewritten into other actions.
   const priorityTarget = d.toolCall?.name === "inspect"
@@ -620,7 +624,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // identifies one known finished work, not another identically named page.
   const gallerySketch=called?.name==="hang_artwork"?menu.galleryChoices?.find(work=>work.id===called.sketchId):undefined;
   const sketchReceipt=startedSketch??(
-    (called?.name==="draw_strokes"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
+    (called?.name==="draw_strokes"||called?.name==="draw_program"||called?.name==="finish_sketch")&&sketchbook.active?.id===called.sketchId
       ? {id:sketchbook.active.id,title:sketchbook.active.title}
       : gallerySketch?{id:gallerySketch.id,title:sketchbook.drawings.filter(work=>work.status==="finished"&&work.title===gallerySketch.title).length===1?gallerySketch.title:undefined}:undefined);
   // A newly numbered display title still fulfills the original create request.

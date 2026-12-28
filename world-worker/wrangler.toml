@@ -56,6 +56,8 @@ COMPACT_SPATIAL_CONTEXT = "true"
 CONDITIONAL_ART_HISTORY = "true"
 # Active-page guidance and deterministic spatial feedback. Visual transport needs a paid compatibility replay.
 DRAWING_FEEDBACK = "spatial"
+# Bounded procedural groups; activate after isolated replay approval.
+DRAWING_PROGRAM_ENABLED = "false"
 FAST_ACTION_QUEUE = "true"
 # Opt-in catalogue, spatial queue and two-minute cognition pacing.
 STABLE_TRAVEL_PILOT = "false"

@@ -1,3 +1,4 @@
+import {ProgramError} from "../decision/drawing-program";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {gardenSnapshot} from "../garden";
 import {operateUtility,requestUtilityTest,type WorldApiSnapshot} from "../created-tools";
@@ -26,7 +27,7 @@ import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, bu
 import { pickFlowers, plantFlowerSeed, discardWildflower, editWildflowerPatch } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
 import { createProject, updateProject } from "../projects";
-import { buySketchbookResult, beginSketchResult, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
+import { buySketchbookResult, beginSketchResult, drawProgram, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
 import { startTrace, finishTrace, traced } from "../action-trace";
@@ -414,6 +415,11 @@ export async function executeAction(env: Env, {
         if(call.recovery?.corrected)toolOutcome+=` Normalized colour format on ${call.recovery.corrected} mark(s).`;
         if(call.recovery?.skipped)toolOutcome+=` Skipped ${call.recovery.skipped} invalid mark(s); only valid marks were saved.`;
         await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_DRAWN");
+      } else if(call.name==="draw_program"){
+        if(env.DRAWING_PROGRAM_ENABLED!=="true"||!menu.tools.includes(call.name)||!menu.sketchIds.includes(call.sketchId))throw new ProgramError("Drawing programs unavailable.");
+        const result=await drawProgram(env.DB,call.sketchId,call.group,call.source);
+        toolOutcome=result.message;drawMarks=result.marks;
+        await recordToolEvent(env.DB,"tool",toolOutcome,result.changed?(result.marks?"SKETCH_DRAWN":"SKETCH_UNDONE"):result.read?"SKETCH_PROGRAM_READ":"SKETCH_PROGRAM_LISTED");
       } else if(call.name==="review_sketch"||call.name==="undo_sketch_stroke"||call.name==="set_sketch_paper"){
         if(!menu.tools.includes(call.name)||!menu.sketchIds.includes(call.sketchId))throw Error("Sketch tool unavailable");
         if(call.name==="set_sketch_paper")toolOutcome=await setSketchPaper(env.DB,call.sketchId,call.paper);
@@ -495,6 +501,11 @@ export async function executeAction(env: Env, {
     } catch (err) {
       toolFailed=true;
       actionOutcome=err instanceof ActionBlocked?err.outcome:null;
+      if(call.name==="draw_program"){
+        toolOutcome="Drawing program rejected; no change confirmed. "+(err instanceof ProgramError?err.message:"Check geometry and active sketch.");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"SKETCH_PROGRAM_FAILED");
+        return {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId};
+      }
       if(call.name==="manage_tool"||call.name==="run_tool"){
         toolOutcome="Utility failed: "+(err instanceof Error&&/^(Utility |Daily utility |Test the current )/.test(err.message)?err.message:"execution unavailable");
         await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_FAILED");
