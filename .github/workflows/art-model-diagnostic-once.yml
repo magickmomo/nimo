@@ -1,0 +1,24 @@
+name: One-time Ember art compatibility diagnostic
+on:
+  push:
+    branches: ['experiment/art-ember-20261228']
+    paths: ['.github/workflows/art-model-diagnostic-once.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/experiment/art-ember-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: world-004
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: One bounded synthetic diagnostic request only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        run: node world-worker/scripts/art-model-diagnostic.mjs
