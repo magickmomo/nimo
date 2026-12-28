@@ -33,10 +33,10 @@ test("Worker memory routes retain their authorization, data and review boundarie
   const memories=await send("/memories");
   assert.equal(memories.status,200);
   assert.equal(memories.headers.get("Cache-Control"),"no-store");
-  assert.deepEqual(await memories.json(),{memories:[{...memory,evidence:[evidence]}],limit:24});
+  assert.deepEqual(await memories.json(),{memories:[{...memory,evidence:[evidence]}],limit:48});
   const experience=await send("/experience");
   assert.deepEqual(await experience.json(),{evaluations:[evaluation],mode:"observation_only"});
-  assert.deepEqual(calls,[[24],[7],[60]]);
+  assert.deepEqual(calls,[[48],[7],[60]]);
 
   const malformed=await send("/memories/consolidation/preview",{method:"POST",body:JSON.stringify({start:42})});
   assert.equal(malformed.status,400);
@@ -44,5 +44,5 @@ test("Worker memory routes retain their authorization, data and review boundarie
   const invalidHour=await send("/memories/consolidation/preview",{method:"POST",body:JSON.stringify({start:"not an hour"})});
   assert.equal(invalidHour.status,400);
   assert.match((await invalidHour.json()).error,/completed UTC hour/);
-  assert.deepEqual(calls,[[24],[7],[60]]);
+  assert.deepEqual(calls,[[48],[7],[60]]);
 });

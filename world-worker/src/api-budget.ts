@@ -17,7 +17,8 @@ function memoryLimits(env:BudgetEnv):Limits|null{
  return Number.isSafeInteger(daily)&&daily>0&&Number.isSafeInteger(monthly)&&monthly>=daily?{daily,monthly}:null;
 }
 export const DAILY_LIMIT=250_000, MONTHLY_LIMIT=8_000_000;
-const prices:Record<string,[number,number]>={"gpt-6-luna":[0.10,0.50],"gpt-4.1-mini":[0.4,1.6]};
+// Terra standard rates: https://developers.openai.com/api/docs/models/gpt-6.1-terra (2026-12-28).
+const prices:Record<string,[number,number]>={"gpt-6-luna":[0.10,0.50],"gpt-4.1-mini":[0.4,1.6],"gpt-6.1-terra":[1,5]};
 export class BudgetBlocked extends Error {
  constructor(reason:string,public retryAt?:string,public status:"exhausted"|"paced"|"stopped"="stopped"){super(reason);this.name="BudgetBlocked";}
 }
@@ -58,17 +59,17 @@ type CacheUsage = {
  cache_write_tokens_details?: {ttl_30m_tokens:number;ttl_12h_tokens:number};
 };
 
-// Luna standard rates per million tokens. Cache writes replace ordinary input.
-function lunaCharge(input:number,output:number,details?:CacheUsage){
+// Standard rates per million tokens. Cache writes replace ordinary input.
+function cacheCharge(input:number,output:number,details:CacheUsage|undefined,price:[number,number],cachedRate:number){
  const writes=details?.cache_write_tokens??0;
  const long=details?.cache_write_tokens_details?.ttl_12h_tokens??0;
  const short=details?.cache_write_tokens_details?.ttl_30m_tokens??writes;
  if(![writes,long,short].every(n=>Number.isSafeInteger(n)&&n>=0)||long+short!==writes||writes>input)
-   return micros(input,output,[0.25,0.5]);
+   return micros(input,output,[price[0]*2.5,price[1]]);
  const cached=details?.cached_tokens??0;
  const reads=Number.isSafeInteger(cached)&&cached>=0&&cached<=input-writes?cached:0;
  const ordinary=input-writes-reads;
- return Math.ceil((ordinary*0.10+reads*0.01+short*0.125+long*0.25+output*0.50)*1.25);
+ return Math.ceil((ordinary*price[0]+reads*cachedRate+short*price[0]*1.25+long*price[0]*2.5+output*price[1])*1.25);
 }
 
 export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
@@ -97,12 +98,13 @@ export function quote(body:string,purpose?:BudgetPurpose,hourlyPlanner=false){
  const bytes=new TextEncoder().encode(textBody).length;
  const hourly=hourlyPlanner&&purpose==="cognition"&&payload.model==="gpt-6-luna"&&
    (payload as {text?:{format?:{name?:string}}}).text?.format?.name==="hourly_pursuit"&&!payload.tools?.length;
- if(!price||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
+ if(!price||(payload.model==="gpt-6.1-terra"&&purpose!=="memory")||!Number.isSafeInteger(max)||!max||max<1||max>(hourly?6000:2200)||bytes>65536||payload.tools?.some(t=>t.type!=="function"))
   throw new BudgetBlocked("Unsupported model, tool or request size");
  // Text-only requests: UTF-8 byte count plus generous provider framing allowance.
  const luna=purpose==="cognition"&&payload.model==="gpt-6-luna";
  const writeRate="prompt_cache_options" in payload ? 0.25 : 0.125;
- const reserve=micros(bytes+4096+images*4096,max,luna?[writeRate,price[1]]:price);
+ const terra=purpose==="memory"&&payload.model==="gpt-6.1-terra";
+ const reserve=micros(bytes+4096+images*4096,max,luna?[writeRate,price[1]]:terra?[("prompt_cache_options" in payload?2.5:1.25),price[1]]:price);
  return {model:payload.model,price,reserve};
 }
 // Deploy the Worker before enabling ledger triggers, so every production
@@ -167,8 +169,10 @@ export async function budgetFetch(env:BudgetEnv,purpose:BudgetPurpose,url:string
   const input=data?.usage?.input_tokens??data?.usage?.prompt_tokens,output=data?.usage?.output_tokens??data?.usage?.completion_tokens;
   if(typeof input==="number"&&typeof output==="number"&&Number.isSafeInteger(input)&&Number.isSafeInteger(output)&&input>=0&&output>=0){
    const actual=purpose==="cognition"&&model==="gpt-6-luna"
-     ? lunaCharge(input,output,data?.usage?.input_tokens_details??data?.usage?.prompt_tokens_details)
-     : micros(input,output,price);
+     ? cacheCharge(input,output,data?.usage?.input_tokens_details??data?.usage?.prompt_tokens_details,price,0.01)
+     : purpose==="memory"&&model==="gpt-6.1-terra"
+       ? cacheCharge(input,output,data?.usage?.input_tokens_details??data?.usage?.prompt_tokens_details,price,0.05)
+       : micros(input,output,price);
    if(actual>reserve)await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO api_budget_stop(id,reason) VALUES(1,?)").bind("Provider usage exceeded reservation"),
     env.DB.prepare("UPDATE api_budget_calls SET charged=?,status='overrun',input_tokens=?,output_tokens=? WHERE id=?").bind(actual,input,output,id)
