@@ -244,3 +244,65 @@ test("memory review receives filename mentions from journal entries but not arch
   new Date("2026-12-22T13:00:00.000Z"),"2026-12-22T12:00:00.000Z");
  assert.equal(provider.mock.callCount(),1);
 });
+
+test("Terra Low reviews all 48 active slots within the unchanged memory budget",async t=>{
+ const {DB,sqlite}=isolatedWorld();
+ t.after(()=>sqlite.close());
+ const now=new Date();
+ const add=sqlite.prepare("INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence,updated_at) VALUES(?,?,?,?,?,?)");
+ for(let i=1;i<=48;i++)add.run("garden:lesson_"+i,("An independently useful observation "+i+". ").repeat(15).slice(0,380),"experience","established",0.8,new Date(+now+i*1000).toISOString());
+ add.run("garden:archived","This previously retired observation is preserved.","experience","retired",0.7,now.toISOString());
+ add.run("oracle:reference","Research remains separate.","knowledge","established",0.8,now.toISOString());
+ const old=sqlite.prepare("SELECT id FROM consolidated_memories_v2 WHERE subject='garden:lesson_1'").get().id;
+ for(let i=0;i<24;i++)sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('thought','THINK',?)").run(("I considered testing the garden lesson again. ").repeat(10));
+ const requests=[];
+ const provider=t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.match(String(url),/chat\/completions$/);
+  const request=JSON.parse(init.body);requests.push(request);
+  assert.equal(request.model,"gpt-6.1-terra");assert.equal(request.reasoning_effort,"low");
+  assert.equal(request.max_completion_tokens,1800);assert.equal(request.temperature,undefined);
+  const batch=JSON.parse(request.messages[1].content);
+  assert.equal(batch.existingMemories.length,48);
+  assert.equal(batch.experiences.length,24);
+  assert.ok(batch.existingMemories.some(m=>m.subject==="garden:lesson_1"));
+  assert.ok(!batch.existingMemories.some(m=>m.subject==="garden:archived"||m.category==="knowledge"));
+  const reply=review([{operation:"update",kind:"reflective",subject:"garden:lesson_1",category:"experience",
+   statement:"I considered testing the garden lesson again to clarify what I learned.",confidence:0.8,evidenceIds:[batch.experiences[0].id],contradicts:[]}]);
+  return Response.json({...await reply.json(),usage:{prompt_tokens:7000,completion_tokens:300}});
+ });
+ const env={...envFor(DB),MEMORY_MODEL:"gpt-6.1-terra",API_BUDGET_ENABLED:"true",MEMORY_DAILY_LIMIT_MICROPOUNDS:"200000",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"6200000",WORLD_INTERNAL_SECRET:"test-owner"};
+ const result=await worker.consolidatePersonalExperiences(env,now);
+ assert.equal(result.stored,1);
+ assert.equal(provider.mock.callCount(),1);
+ assert.equal(sqlite.prepare("SELECT id FROM consolidated_memories_v2 WHERE subject='garden:lesson_1'").get().id,old);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM consolidated_memories_v2 WHERE category!='knowledge' AND status!='retired'").get().n,48);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM consolidated_memories_v2").get().n,50);
+ const call=sqlite.prepare("SELECT model,purpose,status,reserved,charged FROM api_budget_calls").get();
+ assert.equal(call.model,"gpt-6.1-terra");assert.equal(call.purpose,"memory");assert.equal(call.status,"settled");
+ assert.equal(call.charged,10625);assert.ok(call.reserved<200000);
+ const res=await worker.default.fetch(new Request("https://local.test/memories",{headers:{Authorization:"Bearer test-owner"}}),env,{});
+ const data=await res.json();
+ assert.equal(data.limit,48);assert.equal(data.memories.length,48);
+});
+
+test("Ember High memory uses the same schema and budget with no OpenAI credential transport",async t=>{
+ const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+ const now=new Date();
+ for(let i=0;i<6;i++)sqlite.prepare("INSERT INTO events(kind,action,content) VALUES('thought','THINK',?)").run("Consider the garden's flowers.");
+ const openai=t.mock.method(globalThis,"fetch",async()=>{throw Error("Unexpected external request");});
+ const env={...envFor(DB),MEMORY_MODEL:"meta/muse-ember-1.1",MEMORY_REASONING_EFFORT:"high",API_BUDGET_ENABLED:"true",
+  MEMORY_DAILY_LIMIT_MICROPOUNDS:"200000",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"6200000",
+  AI:{run:async(model,input,options)=>{
+   assert.equal(model,"meta/muse-ember-1.1");assert.equal(input.model,undefined);
+   assert.equal(input.reasoning_effort,"high");assert.equal(input.max_completion_tokens,4000);
+   assert.equal(input.response_format.json_schema.name,"nimo_personal_memory_review");
+   assert.equal(options.gateway.collectLog,false);
+   const eventId=JSON.parse(input.messages[1].content).experiences[0].id;
+   const result=review([{operation:"create",kind:"reflective",subject:"flowers:interest",category:"experience",statement:"I considered investigating garden flowers.",confidence:0.7,evidenceIds:[eventId],contradicts:[]}]);
+   return {...await result.json(),usage:{prompt_tokens:1000,completion_tokens:100,prompt_tokens_details:{cached_tokens:500}}};
+  }}};
+ const out=await worker.consolidatePersonalExperiences(env,now);
+ assert.equal(out.stored,1);assert.equal(openai.mock.callCount(),0);
+ const call=sqlite.prepare("SELECT model,purpose,status,charged FROM api_budget_calls").get();
+ assert.deepEqual({...call},{model:"meta/muse-ember-1.1",purpose:"memory",status:"settled",charged:94});
+});

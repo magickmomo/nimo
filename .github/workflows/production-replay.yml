@@ -10,7 +10,7 @@ on:
       comparison:
         description: Control, matched experiment, or single canonical generic replay
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000, cognitive-behavior]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && inputs.comparison != 'cognitive-behavior' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -74,3 +74,92 @@ jobs:
           name: replay-summary
           path: ${{ runner.temp }}/replay.json
           retention-days: 7
+
+  cognitive-models:
+    if: (inputs.comparison == 'cognitive-models' || inputs.comparison == 'cognitive-memory-4000' || inputs.comparison == 'cognitive-behavior') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/ember-planner-memory') && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix world-worker --no-audit --no-fund
+      - name: Export a private read-only copy
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Matched model screening
+        env:
+          COMPARISON: ${{ inputs.comparison }}
+          CAP: ${{ inputs.cap }}
+          OPENAI_API_KEY: ${{ inputs.cap != '0' && secrets.OPENAI_API_KEY || '' }}
+          CLOUDFLARE_AI_API_TOKEN: ${{ inputs.cap != '0' && (secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN) || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          if [[ "$COMPARISON" == cognitive-behavior ]]; then
+            args=(--snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --decisions 60)
+            node world-worker/scripts/cognitive-behavior-replay.mjs "${args[@]}" --cap 0 > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+            node -e 'const r=require(process.argv[1]);if(!r.comparable||!r.arms.every(a=>a.memoryCalls.length>0&&a.plannerCalls.length>0))process.exit(1)' "$RUNNER_TEMP/cognitive-summary.json"
+            if [[ "$CAP" != 0 ]]; then
+              node world-worker/scripts/cognitive-behavior-replay.mjs "${args[@]}" --cap "$CAP" --encrypted-report "$RUNNER_TEMP/cognitive-outputs.enc.json" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+            fi
+          else
+            args=()
+            if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); else args+=(--memory-output-4000); fi
+            node world-worker/scripts/cognitive-model-replay.mjs "${args[@]}" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" --encrypted-report "$RUNNER_TEMP/cognitive-outputs.enc.json" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+          fi
+      - name: Remove private snapshot and logs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/cognitive-errors.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cognitive-model-screen-summary
+          path: ${{ runner.temp }}/cognitive-summary.json
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.cap != '0'
+        with:
+          name: cognitive-encrypted-outputs
+          path: ${{ runner.temp }}/cognitive-outputs.enc.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  cognitive-credentials:
+    if: inputs.comparison == 'cognitive-credentials' && inputs.cap == '0' && github.ref == 'refs/heads/experiment/ember-planner-memory' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 3
+    steps:
+      - name: Read-only Cloudflare AI metadata permission check
+        env:
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const token = process.env.CLOUDFLARE_AI_API_TOKEN, account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          if (!token || !/^[a-f0-9]{32}$/i.test(account ?? '')) {
+            console.log(JSON.stringify({status:'missing_credentials'}));process.exit(1);
+          }
+          try {
+            const response = await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/models/search?search=muse-ember-1.1', {
+              headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)
+            });
+            const body = await response.json().catch(()=>null);
+            console.log(JSON.stringify({httpStatus:response.status,success:response.ok&&body?.success===true,
+              errorCodes:(body?.errors??[]).map(x=>x.code).filter(Number.isInteger),modelCount:Array.isArray(body?.result)?body.result.length:null}));
+            if(!response.ok||body?.success!==true)process.exitCode=1;
+          } catch {console.log(JSON.stringify({status:'transport_error'}));process.exitCode=1;}
+          JS

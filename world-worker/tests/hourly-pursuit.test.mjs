@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {hourlyController,planningContext,validatePlan,HOUR_MS,matchesCompletionEvent} from "../scripts/hourly-pursuit.mjs";
+import {hourlyController,planningContext,plannerRequest,validatePlan,HOUR_MS,matchesCompletionEvent} from "../scripts/hourly-pursuit.mjs";
 const raw={at:"2026-12-20T06:00:00Z",history:[{id:1,kind:"visitor",content:"private"},{id:2,kind:"tool",action:"PICK_OK",created_at:"2026-12-20T05:50:00Z",content:"picked"}],projects:[],memories:[],tools:["inspect"],menu:{tools:["inspect"]}};
 const answer={candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
 test("hourly context uses factual outcome counts and excludes visitor messages",()=>{
@@ -9,6 +9,18 @@ test("hourly context uses factual outcome counts and excludes visitor messages",
 test("invalid or passive plans are rejected",()=>{
  assert.throws(()=>validatePlan({...answer,selected:{...answer.selected,goal:"Rest for an hour"}}));
  assert.throws(()=>validatePlan({...answer,selected:{...answer.selected,successCriteria:[]}}));
+});
+test("hourly plans permit six success criteria but still reject seven and empty lists",()=>{
+ const criteria=["Sell carried produce","Buy seeds","Plant seeds","Refill can","Water plot","Harvest mature crop"];
+ const schema=plannerRequest(planningContext(raw)).text.format.schema.properties.selected.properties.successCriteria;
+ assert.equal(schema.minItems,1);assert.equal(schema.maxItems,6);
+ for(const n of [1,4,5,6]){
+  const plan={...answer,selected:{...answer.selected,successCriteria:criteria.slice(0,n)}};
+  assert.equal(validatePlan(plan).successCriteria.length,n);
+ }
+ for(const invalid of [[],[...criteria,"Sell harvest"],[...criteria.slice(0,5),"x".repeat(241)]]){
+  assert.throws(()=>validatePlan({...answer,selected:{...answer.selected,successCriteria:invalid}}),/Invalid hourly pursuit/);
+ }
 });
 test("one selection per hour, renew at boundary with previous pursuit",async()=>{
  let calls=0;

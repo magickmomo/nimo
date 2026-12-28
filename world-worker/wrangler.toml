@@ -27,6 +27,9 @@ service = "nimo-workshop-test"
 binding = "WEBSITE_BROWSER"
 service = "nimo-website-browser"
 
+[ai]
+binding = "AI"
+
 [vars]
 # Requires reviewed Worker Loader binding and migration 099 before activation.
 CREATED_TOOLS_ENABLED = "false"
@@ -62,6 +65,11 @@ DISCOVERY_MARKER_ENABLED = "true"
 WORLD_EDITING_ENABLED = "true"
 # Review pending evidence on the independent cron; the cursor prevents replays.
 MEMORY_CONSOLIDATION_ENABLED = "true"
+# Owner-approved monitored 24-hour Ember pilot; ordinary actor remains Luna Low.
+MEMORY_MODEL = "meta/muse-ember-1.1"
+MEMORY_REASONING_EFFORT = "high"
+HOURLY_PLANNER_MODEL = "meta/muse-ember-1.1"
+EMBER_GATEWAY_ID = "default"
 # With the budget gate enabled, reviews fail closed unless both limits are set.
 # Units are integer micro-pounds. 20p daily; £6.20 is the 31-day equivalent.
 MEMORY_DAILY_LIMIT_MICROPOUNDS = "200000"

@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {build} from "esbuild";
 import {isolatedWorld} from "../scripts/isolated-world.mjs";
 const {outputFiles}=await build({entryPoints:[new URL("../src/api-budget.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
-const {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,quote,DAILY_LIMIT,MONTHLY_LIMIT,pacedLimit,budgetRetry}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+const {budgetFetch,budgetSnapshot,memoryBudgetSnapshot,quote,emberCharge,DAILY_LIMIT,MONTHLY_LIMIT,pacedLimit,budgetRetry}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
 const request={method:"POST",body:JSON.stringify({model:"gpt-6-luna",input:"hello",max_output_tokens:2200})};
 const when=new Date("2026-12-03T10:00:00Z");
 const url="https://api.openai.com/v1/responses";
@@ -184,4 +184,57 @@ test("hourly exception admits only the Luna planner within existing cognition li
  await assert.rejects(budgetFetch({DB},"cognition",url,{method:"POST",body},when,true),/requires cognition budget/);
  await budgetFetch({DB,API_BUDGET_ENABLED:"true"},"cognition",url,{method:"POST",body},when,true);
  assert.equal(calls,1);assert.ok((await budgetSnapshot(DB,when)).dailyMicropounds>0);
+});
+
+test("Terra uses the independent memory ledger and verified cache rates; never the actor budget",async t=>{
+ const {sqlite,DB}=isolatedWorld();
+ t.after(()=>sqlite.close());
+ const env={DB,API_BUDGET_ENABLED:"true",...memoryCaps};
+ const terra={method:"POST",body:JSON.stringify({model:"gpt-6.1-terra",reasoning_effort:"low",max_completion_tokens:1800,messages:[{role:"user",content:"Review"}]})};
+ const q=quote(terra.body,"memory");
+ assert.deepEqual(q.price,[1,5]);
+ assert.equal(q.reserve,Math.ceil(((new TextEncoder().encode(terra.body).length+4096)*1.25+1800*5)*1.25));
+ assert.throws(()=>quote(terra.body,"cognition"),/Unsupported/);
+ const fetcher=t.mock.method(globalThis,"fetch",async()=>Response.json({usage:{
+  prompt_tokens:1000,completion_tokens:100,prompt_tokens_details:{
+   cached_tokens:400,cache_write_tokens:400,cache_write_tokens_details:{ttl_30m_tokens:400,ttl_12h_tokens:0}
+  }
+ }}));
+ await budgetFetch(env,"memory",url,terra,when);
+ const ledger=sqlite.prepare("SELECT model,purpose,charged,status FROM api_budget_calls").get();
+ assert.deepEqual({...ledger},{model:"gpt-6.1-terra",purpose:"memory",charged:1525,status:"settled"});
+ await assert.rejects(budgetFetch(env,"cognition",url,terra,when),/Unsupported/);
+ await DB.prepare("UPDATE api_budget_calls SET charged=? WHERE purpose='memory'").bind(50000).run();
+ await assert.rejects(budgetFetch(env,"memory",url,terra,when),/allowance exhausted/);
+ assert.equal(fetcher.mock.callCount(),1);
+ assert.equal((await budgetSnapshot(DB,when)).dailyMicropounds,0);
+});
+
+test("Ember cannot use actor budget, bypass caps, or call the provider without an AI binding",async t=>{
+ const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
+ const body=JSON.stringify({model:"meta/muse-ember-1.1",max_completion_tokens:1800,response_format:{type:"json_schema"}});
+ const request={method:"POST",body};
+ assert.throws(()=>quote(body,"cognition"),/Unsupported/);
+ const plan=JSON.stringify({model:"meta/muse-ember-1.1",max_output_tokens:6000,text:{format:{name:"hourly_pursuit"}}});
+ assert.throws(()=>quote(plan,"cognition"),/Unsupported/);
+ assert.ok(quote(plan,"cognition",true).reserve>0);
+ assert.deepEqual(quote(body,"memory").price,[0.07,0.35]);
+ let calls=0;const AI={run:async()=>{calls++;throw Error("unexpected");}};
+ await assert.rejects(budgetFetch({DB,AI},"memory",url,request,when),/requires the API budget/);
+ await assert.rejects(budgetFetch({DB,API_BUDGET_ENABLED:"true",...memoryCaps},"memory",url,request,when),/AI binding/);
+ await assert.rejects(budgetFetch({DB,AI,API_BUDGET_ENABLED:"true",MEMORY_DAILY_LIMIT_MICROPOUNDS:"1",MEMORY_MONTHLY_LIMIT_MICROPOUNDS:"1"},"memory",url,request,when),/cap/);
+ assert.equal(calls,0);
+});
+
+test("Ember memory review alone can reserve the validated 4000-token limit",async()=>{
+ const payload={model:"meta/muse-ember-1.1",max_completion_tokens:4000,response_format:{type:"json_schema",json_schema:{name:"nimo_personal_memory_review"}}};
+ const body=JSON.stringify(payload);
+ assert.equal(quote(body,"memory").reserve,emberCharge(new TextEncoder().encode(body).length+4096,4000));
+ for(const altered of [
+   {...payload,max_completion_tokens:4001},
+   {...payload,response_format:{type:"json_schema",json_schema:{name:"other"}}},
+   {...payload,model:"gpt-6-luna"},
+   {...payload,tools:[{type:"function"}]},
+ ])assert.throws(()=>quote(JSON.stringify(altered),"memory"),/Unsupported/);
+ assert.throws(()=>quote(body,"cognition"),/Unsupported/);
 });

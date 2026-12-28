@@ -60,14 +60,14 @@ print('Migration is repeatable and retains all 62 memories plus Oracle answers')
  assert.equal(r.status,0,r.stderr||r.stdout);
 });
 
-test("Atomic personal-memory prune keeps exactly 24, including when reactivating retired records",()=>{
+test("Atomic personal-memory prune keeps exactly 48, including when reactivating retired records",()=>{
  const py=`
 import sqlite3,pathlib,sys,re
 root=pathlib.Path(sys.argv[1])
 src=(root/'src/memory/consolidated-memory.ts').read_text()
 m=re.search('export const pruneOverflowSql='+chr(96)+r'(.+?)'+chr(96)+';',src,re.S)
 assert m,'Cannot find source prune SQL'
-prune=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'24')
+prune=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'48')
 db=sqlite3.connect(':memory:')
 db.executescript("""
 CREATE TABLE consolidated_memories_v2(
@@ -76,32 +76,32 @@ CREATE TABLE consolidated_memories_v2(
 CREATE TABLE events(id INTEGER PRIMARY KEY,created_at TEXT);
 CREATE TABLE memory_evidence_v2(memory_id INTEGER,event_id INTEGER,PRIMARY KEY(memory_id,event_id));
 """)
-for i in range(45):
+for i in range(69):
  with db:
   db.execute("INSERT INTO consolidated_memories_v2(subject,statement,category,confidence,status) VALUES(?,?,?,?,?)",
    (f'experience:{i}',f'Learned {i}','experience',0.65,'tentative'))
   db.execute(prune)
-assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==24
+assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==48
 db.execute("UPDATE consolidated_memories_v2 SET status='tentative' WHERE subject='experience:0'")
 db.execute(prune)
-assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==24
+assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==48
 db.execute("INSERT INTO consolidated_memories_v2(subject,statement,category,confidence,status) VALUES('oracle:question:1','research','knowledge',0.8,'established')")
 db.execute(prune)
-assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE category!='knowledge' AND status!='retired'").fetchone()[0]==24
+assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE category!='knowledge' AND status!='retired'").fetchone()[0]==48
 assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE category='knowledge' AND status!='retired'").fetchone()[0]==1
-print('24-slot personal memory is bounded and independent from Oracle knowledge')
+print('48-slot personal memory is bounded and independent from Oracle knowledge')
 `;
  const r=spawnSync("python3",["-c",py,root],{encoding:"utf8"});
  assert.equal(r.status,0,r.stderr||r.stdout);
 });
 
-test("Reinforced memory survives the 24-slot limit and one burst cannot inflate its strength",()=>{
+test("Reinforced memory survives the 48-slot limit and one burst cannot inflate its strength",()=>{
  const py=`
 import sqlite3,pathlib,sys,re
 src=(pathlib.Path(sys.argv[1])/'src/memory/consolidated-memory.ts').read_text()
 m=re.search('export const pruneOverflowSql='+chr(96)+r'(.+?)'+chr(96)+';',src,re.S)
 assert m,'Missing prune SQL'
-sql=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'24')
+sql=m.group(1).replace(chr(36)+chr(123)+'MAX_ACTIVE_MEMORIES'+chr(125),'48')
 db=sqlite3.connect(':memory:')
 db.executescript("""
 CREATE TABLE consolidated_memories_v2(
@@ -110,7 +110,7 @@ CREATE TABLE consolidated_memories_v2(
 CREATE TABLE events(id INTEGER PRIMARY KEY,created_at TEXT);
 CREATE TABLE memory_evidence_v2(memory_id INTEGER,event_id INTEGER,PRIMARY KEY(memory_id,event_id));
 """)
-for i in range(1,25):
+for i in range(1,49):
  db.execute("INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status,updated_at) VALUES(?,?,?,?,?,?,?)",
  (i,f'world:memory:{i}',f'Memory {i}','experience',0.7,'tentative','2026-11-20T22:00:00.000Z'))
  db.execute("INSERT INTO events VALUES(?,?)",(i,'2026-11-20T21:01:00.000Z'))
@@ -120,15 +120,15 @@ db.execute("UPDATE consolidated_memories_v2 SET updated_at='2026-11-18T00:00:00.
 for n,h in [(100,'2026-11-18T20:10:00.000Z'),(101,'2026-11-19T20:10:00.000Z')]:
  db.execute("INSERT INTO events VALUES(?,?)",(n,h))
  db.execute("INSERT INTO memory_evidence_v2 VALUES(1,?)",(n,))
-# The new memory has better confidence but no reinforcement, and competes for slot 25.
-db.execute("INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status) VALUES(25,'world:new','New discovery','experience',0.81,'tentative')")
+# The new memory has better confidence but no reinforcement, and competes for slot 49.
+db.execute("INSERT INTO consolidated_memories_v2(id,subject,statement,category,confidence,status) VALUES(49,'world:new','New discovery','experience',0.81,'tentative')")
 db.execute("INSERT INTO events VALUES(200,'2026-11-20T21:20:00.000Z')")
-db.execute("INSERT INTO memory_evidence_v2 VALUES(25,200)")
+db.execute("INSERT INTO memory_evidence_v2 VALUES(49,200)")
 db.execute(sql)
 assert db.execute("SELECT status FROM consolidated_memories_v2 WHERE id=1").fetchone()[0]=='tentative','Repeatedly reinforced memory was displaced'
-assert db.execute("SELECT status FROM consolidated_memories_v2 WHERE id=25").fetchone()[0]=='tentative','New discovery did not enter'
-assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==24
-assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2").fetchone()[0]==25
+assert db.execute("SELECT status FROM consolidated_memories_v2 WHERE id=49").fetchone()[0]=='tentative','New discovery did not enter'
+assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2 WHERE status!='retired'").fetchone()[0]==48
+assert db.execute("SELECT COUNT(*) FROM consolidated_memories_v2").fetchone()[0]==49
 # Dozens of citations in a single hour do NOT become independent reinforcements.
 db.execute("UPDATE consolidated_memories_v2 SET status='tentative',updated_at='2026-11-17T00:00:00.000Z' WHERE id=2")
 for n in range(300,335):
