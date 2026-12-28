@@ -1,3 +1,4 @@
+import {PROJECT_TEXT_LIMITS} from "./projects";
 import {DecisionValidationError} from "./decision/decision-failure";
 import {validateCreatedTool,type ManageTool,type RunTool} from "./created-tools";
 import {isConsumable,type EdibleItem} from "./food";
@@ -210,13 +211,13 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       if(!Number.isSafeInteger(tool.sketchId)||(tool.sketchId as number)<1||!["finished","abandoned"].includes(String(tool.status)))fail("Invalid finish sketch action");
       toolCall={name:"finish_sketch",sketchId:tool.sketchId as number,status:tool.status as "finished"|"abandoned"};
     } else if (tool.name === "create_project") {
-      if(!string(tool.title,100)||!tool.title.trim()||!string(tool.objective,400)||!tool.objective.trim()||
-        !string(tool.nextStep,300)||!tool.nextStep.trim())fail("Invalid new project");
+      if(!string(tool.title,PROJECT_TEXT_LIMITS.title)||!tool.title.trim()||!string(tool.objective,PROJECT_TEXT_LIMITS.objective)||!tool.objective.trim()||
+        !string(tool.nextStep,PROJECT_TEXT_LIMITS.nextStep)||!tool.nextStep.trim())fail("Invalid new project");
       toolCall={name:"create_project",title:tool.title,objective:tool.objective,nextStep:tool.nextStep};
     } else if (tool.name === "update_project") {
       if(!Number.isSafeInteger(tool.projectId)||(tool.projectId as number)<1)fail("Project update requires a positive integer project ID.");
-      if(!string(tool.nextStep,300))fail("Project nextStep must be a string of at most 300 characters.");
-      if(!string(tool.progressNote,500))fail("Project progressNote must be a string of at most 500 characters.");
+      if(!string(tool.nextStep,PROJECT_TEXT_LIMITS.nextStep))fail(`Project nextStep must be a string of at most ${PROJECT_TEXT_LIMITS.nextStep} characters.`);
+      if(!string(tool.progressNote,PROJECT_TEXT_LIMITS.progressNote))fail(`Project progressNote must be a string of at most ${PROJECT_TEXT_LIMITS.progressNote} characters.`);
       if(!["active","paused","completed","abandoned"].includes(String(tool.status)))fail("Project status must be active, paused, completed or abandoned.");
       toolCall={name:"update_project",projectId:tool.projectId as number,nextStep:tool.nextStep,progressNote:tool.progressNote,status:tool.status as "active"|"paused"|"completed"|"abandoned"};
     } else if (tool.name === "buy_item") {
