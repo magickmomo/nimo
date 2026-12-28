@@ -1,0 +1,46 @@
+name: Deploy private Workshop publisher
+on:
+  pull_request:
+    paths: ['workshop-writer/**', '.github/workflows/deploy-workshop-writer.yml']
+  push:
+    branches: [main]
+    paths: ['workshop-writer/**', '.github/workflows/deploy-workshop-writer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test workshop-writer/*.test.mjs workshop-writer/deploy/*.test.mjs
+  deploy:
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: world-004
+    concurrency:
+      group: nimo-production-workshop-writer
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # Re-test the latest main after the deployment lock is acquired; queued runs cannot roll back newer code.
+      - run: node --test workshop-writer/*.test.mjs workshop-writer/deploy/*.test.mjs
+      - name: Deploy only the private publisher code and verify
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node workshop-writer/deploy/deploy.mjs
