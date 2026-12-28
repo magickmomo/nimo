@@ -4,6 +4,7 @@
 import {readFileSync} from "node:fs";
 import {parseArgs} from "node:util";
 import {pathToFileURL} from "node:url";
+import {outputText,saveEncryptedReport} from "./cognitive-private-report.mjs";
 import {replay} from "./production-replay.mjs";
 import {prepare,reservation,usageNumbers,usageCharge,providerTransport} from "./cognitive-model-replay.mjs";
 
@@ -14,7 +15,7 @@ export const configurations=[
 ];
 const plannerStub={candidates:[{type:"interest",pursuit:"Explore",evidence:"Garden exists"}],
  selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}};
-export function auxiliaryTransport(send){
+export function auxiliaryTransport(send,onOutput){
  return async (original,kind,model,budget)=>{
    const payload=prepare(original,kind,model,4000);
    const reserve=reservation(payload,kind);
@@ -24,6 +25,7 @@ export function auxiliaryTransport(send){
    if(!budget.reserve(reserve))throw Object.assign(Error("Insufficient allowance"),{code:"cap"});
    const start=performance.now();
    const data=await send(payload,kind);
+   onOutput?.({kind,model,rawOutput:outputText(data,kind),finishReason:data.choices?.[0]?.finish_reason??data.status??null});
    const {input,output,cached,reasoning,details}=usageNumbers(data);
    const charged=usageCharge(model,input,output,details);
    budget.settle(charged);
@@ -45,14 +47,14 @@ function summarize(run,config){
    plannerCalls:run.plannerCalls,memoryCalls:t.memoryCalls,actorCalls:run.requests.filter(r=>Number.isSafeInteger(r.microGBP)).length,
    actorMicroGBP:run.requests.reduce((n,r)=>n+(r.microGBP??0),0),microGBP:run.microGBP};
 }
-export async function compareCognition({sql,capturedAt,capPence=0,decisions=60,send,respond,testConfig}){
+export async function compareCognition({sql,capturedAt,capPence=0,decisions=60,send,respond,testConfig,onOutputs}){
  if(!Number.isSafeInteger(capPence)||capPence<0||capPence>21||capPence%3!==0||
    !Number.isSafeInteger(decisions)||decisions<1||decisions>72)throw Error("Invalid trial cap or decisions");
  if(capPence&&(!send||respond))throw Error("Paid trial requires real transport");
- const arms=[];
+ const arms=[],outputs=[];
  for(const config of configurations){
    const r=await replay({sql,capturedAt,decisions,arm:"hourly-pursuit",hourlyCadence:true,resumeCopy:true,resumeAwake:true,
-     paidCapPence:capPence?capPence/3:undefined,respond,testConfig,cognitiveTrial:{...config,auxiliary:auxiliaryTransport(send)}});
+     paidCapPence:capPence?capPence/3:undefined,respond,testConfig,cognitiveTrial:{...config,auxiliary:auxiliaryTransport(send,output=>{outputs.push({arm:config.name,...output});onOutputs?.({outputs});})}});
    arms.push(summarize(r,config));
  }
  return {format:"nimo-cognitive-behavior-v1",mode:capPence?"paid":"scripted",capPence,perArmPence:capPence/3,
@@ -61,14 +63,15 @@ export async function compareCognition({sql,capturedAt,capPence=0,decisions=60,s
    totalMicroGBP:capPence?arms.reduce((n,a)=>n+a.microGBP,0):null,arms};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},decisions:{type:"string",default:"60"}}});
+ const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},decisions:{type:"string",default:"60"},"encrypted-report":{type:"string"}}});
  const log=console.log.bind(console);
  try{
    const cap=Number(values.cap),decisions=Number(values.decisions);
    if(!values.snapshot||!values.at)throw Error("Snapshot and time required");
    const sql=readFileSync(values.snapshot,"utf8");
    const send=cap?providerTransport({openaiKey:process.env.OPENAI_API_KEY,cloudflareKey:process.env.CLOUDFLARE_AI_API_TOKEN||process.env.CLOUDFLARE_API_TOKEN,accountId:process.env.CLOUDFLARE_ACCOUNT_ID}):undefined;
-   const report=await compareCognition({sql,capturedAt:values.at,capPence:cap,decisions,send});
+   if(cap&&values["encrypted-report"])saveEncryptedReport(values["encrypted-report"],{outputs:[]});
+   const report=await compareCognition({sql,capturedAt:values.at,capPence:cap,decisions,send,onOutputs:values["encrypted-report"]?report=>saveEncryptedReport(values["encrypted-report"],report):undefined});
    log(JSON.stringify(report,null,2));
  }catch{process.exitCode=1;log(JSON.stringify({status:"behavior_replay_failed",note:"No private prompts or provider error bodies exported."}));}
 }

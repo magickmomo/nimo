@@ -8,6 +8,7 @@ import {build} from "esbuild";
 import {importSnapshot} from "./snapshot-experiment.mjs";
 import {sqliteAdapter,loadWorldWorker} from "./isolated-world.mjs";
 import {replay} from "./production-replay.mjs";
+import {outputText,saveEncryptedReport} from "./cognitive-private-report.mjs";
 import {validatePlan} from "./hourly-pursuit.mjs";
 
 const {outputFiles}=await build({entryPoints:[new URL("../src/api-budget.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
@@ -101,7 +102,7 @@ export async function captureCases(sql,capturedAt,{plannerCount=2,memoryCount=4}
  if(cases.filter(c=>c.kind==="memory").length!==memoryCount)throw Error("Insufficient memory cases from copy");
  return cases;
 }
-export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(2),memoryOutputLimit=1800}={}){
+export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(2),memoryOutputLimit=1800,onOutputs}={}){
  if(![1800,4000].includes(memoryOutputLimit))throw Error("Invalid memory screen output limit");
  if(!Number.isSafeInteger(capPence)||capPence<0||capPence>500)throw Error("Cap must be 0–500 integer pence");
  const each=Math.floor(capPence*10000/2), totals=Object.fromEntries(models.map(m=>[m,0])),rows=[],blind=[],key=[];
@@ -117,11 +118,17 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
    // Reserve both arms before sending either and never reallocate unused funds.
    for(const x of requests)totals[x.model]+=x.reserve;
    const order=randomOrder()===1?[...requests].reverse():requests;
-   const blinded={case:i+1,kind:c.kind,context:c.payload.input??c.payload.messages,candidates:[]};
+   const blinded={case:i+1,kind:c.kind,candidates:[]};
+   blind.push(blinded);
    for(const x of order){
      const start=performance.now();let result={model:x.model,reservedMicroGBP:x.reserve};
      try{
        const data=await send(x.payload,c.kind);
+       const label=blinded.candidates.length===0?"A":"B";
+       const candidate={label,rawOutput:outputText(data,c.kind),status:"received"};
+       blinded.candidates.push(candidate);
+       key.push({case:i+1,label,model:x.model});
+       onOutputs?.({blind,key});
        const elapsed=Math.round(performance.now()-start);
        const {input,output,cached,reasoning,details}=usageNumbers(data);
        const charge=usageCharge(x.model,input,output,details);
@@ -132,10 +139,10 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
        try{
          const evaluated=await c.validate(data);
          result={...result,status:evaluated.metrics.valid?"valid":"rejected",...evaluated.metrics};
-         const label=blinded.candidates.length===0?"A":"B";
-         blinded.candidates.push({label,output:evaluated.blind});
-         key.push({case:i+1,label,model:x.model});
+         candidate.validatedOutput=evaluated.blind;
        }catch{result.status="invalid_output";}
+       candidate.status=result.status;
+       onOutputs?.({blind,key});
        row.results.push(result);
      }catch(error){
        // Do not retry unknown provider charges. Reserved amount stays held.
@@ -143,7 +150,7 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
        stop="provider_or_usage_error";break;
      }
    }
-   if(blinded.candidates.length===2)blind.push(blinded);
+
    if(stop!=="complete")break;
  }
  const matched=rows.filter(r=>r.results.length===2&&r.results.every(x=>["valid","rejected","invalid_output"].includes(x.status))).length;
@@ -167,7 +174,7 @@ export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fet
  };
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"},"memory-only-4000":{type:"boolean",default:false}}});
+ const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"},"encrypted-report":{type:"string"},"memory-only-4000":{type:"boolean",default:false}}});
  if(!values.snapshot||!values.at)throw Error("Expected --snapshot and --at");
  const cap=Number(values.cap);
  if(!Number.isSafeInteger(cap)||cap<0||cap>500)throw Error("Invalid cap");
@@ -178,7 +185,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
    const memoryOnly=values["memory-only-4000"];
    const cases=await captureCases(sql,values.at,{plannerCount:memoryOnly?0:2});
-   const result=await runPairs(cases,{capPence:cap,memoryOutputLimit:memoryOnly?4000:1800,send:cap?providerTransport({
+   if(cap&&values["encrypted-report"])saveEncryptedReport(values["encrypted-report"],{blind:[],key:[]});
+   const result=await runPairs(cases,{capPence:cap,onOutputs:values["encrypted-report"]?report=>saveEncryptedReport(values["encrypted-report"],report):undefined,memoryOutputLimit:memoryOnly?4000:1800,send:cap?providerTransport({
      openaiKey:process.env.OPENAI_API_KEY,cloudflareKey:process.env.CLOUDFLARE_AI_API_TOKEN||process.env.CLOUDFLARE_API_TOKEN,accountId:process.env.CLOUDFLARE_ACCOUNT_ID}):undefined});
    if(values["private-report"]){
      if(process.env.GITHUB_ACTIONS)throw Error("Private reports cannot be written in public CI");

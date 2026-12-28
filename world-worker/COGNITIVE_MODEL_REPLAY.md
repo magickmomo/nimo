@@ -33,7 +33,7 @@ Use the existing manual **Nimo production replay** workflow with
 `comparison=cognitive-models`, experiment branch, and `cap=0` first.
 If branch/environment policy blocks this, use the local command below.
 The workflow is explicit dispatch only, never runs paid on rerun, and exposes
-only aggregate metrics. Once credits are available and the owner approves
+only aggregate metrics in the public summary. Once credits are available and the owner approves
 a positive integer pence cap, dispatch once with that cap. Suggested ceiling:
 25p for the initial 12 calls (2 planning pairs, 4 memory pairs); the harness
 may stop sooner based on conservative reservation. The cap is split equally,
@@ -52,7 +52,7 @@ approved run set `--cap 25` (pence) and supply
 (or existing `CLOUDFLARE_API_TOKEN`) via environment. For private scoring
 add `--private-report /private/blind.json`; this creates a separate
 `blind.json.key`. Never commit, upload, or share these files publicly.
-No private raw output is permitted in public CI. Cloudflare payload logging
+No plaintext private raw output is permitted in public CI. Cloudflare payload logging
 is disabled on the requests; account-level request metadata may still be logged.
 
 The screen freezes matched planner prompts from scripted offline replay and
@@ -129,5 +129,28 @@ recalls a newly created or revised memory. Recall is exposure, not proof of
 causal use. Some simulated external services are unavailable or stubbed; a
 draft or simulated receipt is not a public website release. One run per arm
 is exploratory, not a statistically reliable or blinded subjective judgement.
-Individual model outputs and private memories never leave the runner in
-reports. Model routing is tested independently; no combined Ember arm yet.
+Individual model outputs never leave the runner in plaintext. Model routing is tested independently; no combined Ember arm yet.
+
+### Retaining actual outputs
+
+Every funded comparison now saves an additional `cognitive-encrypted-outputs`
+artifact (30-day retention), checkpointed after each model reply. The public
+summary is unchanged. The encrypted report preserves the exact returned
+answer text, including invalid and truncated answers, with blinded A/B labels
+and a separate model mapping in the same encrypted envelope for paired tests.
+The closed-loop trial retains planner and memory responses grouped by arm.
+It does not retain prompts, raw world snapshots, credentials, or provider
+reasoning traces. Scripted preflight does not create an output artifact.
+
+The public key in `scripts/cognitive-report-public.pem` encrypts a fresh
+AES-256-GCM key with RSA-OAEP-SHA256. Keep the matching private key outside Git
+and GitHub. Download the encrypted artifact and decrypt locally:
+
+```sh
+node world-worker/scripts/cognitive-private-report.mjs \
+  cognitive-outputs.enc.json /private/nimo-replay-decryption-key.pem /private/outputs.json
+```
+
+Keep decrypted reports private. Do not upload them to the public repository.
+The earlier aggregate-only runs cannot be retroactively recovered from their
+artifacts.

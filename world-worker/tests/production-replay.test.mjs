@@ -363,7 +363,12 @@ test("funded behavioural replay uses the same Luna Low actor and independently r
     {choices:[{finish_reason:"stop",message:{content:JSON.stringify({reviewSummary:"No enduring lessons",memories:[]})}}],usage};
  };
  const extended=sql+"\n"+Array.from({length:7},()=> "INSERT INTO events(kind,action,content,created_at) VALUES('thought','THINK','private sentinel','2026-12-15T11:55:00.000Z');").join("\n");
- const r=await compareCognition({sql:extended,capturedAt,testConfig,decisions:8,capPence:21,send});
+ let checkpoint;
+ const r=await compareCognition({sql:extended,capturedAt,testConfig,decisions:8,capPence:21,send,onOutputs:report=>{checkpoint=structuredClone(report);}});
+ assert.equal(checkpoint.outputs.length,sent.length);
+ assert.equal(new Set(checkpoint.outputs.map(o=>o.arm)).size,3);
+ assert.ok(checkpoint.outputs.every(o=>typeof o.rawOutput==="string"));
+ assert.ok(!JSON.stringify(r).includes("No enduring lessons"));
  assert.ok(r.comparable,JSON.stringify(r));
  assert.ok(r.arms.every(a=>a.actorCalls===8&&a.memoryCalls.length>0&&a.microGBP<=70000));
  assert.ok(sent.some(s=>s.kind==="planning"&&s.model==="meta/muse-ember-1.1"&&s.max===6000));

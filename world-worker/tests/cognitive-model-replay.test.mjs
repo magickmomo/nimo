@@ -38,6 +38,13 @@ test("captures real matched planner and memory payloads from a private offline c
  for(let i=0;i<sent.length;i+=2)assert.equal(sent[i],sent[i+1]);
  assert.ok(result.summary.cases.every(r=>r.results.every(x=>x.status==="valid")),JSON.stringify(result.summary));
  assert.equal(result.blind.length,6);
+ assert.ok(result.blind.every(c=>c.candidates.length===2&&c.candidates.every(x=>typeof x.rawOutput==="string"&&x.status==="valid")));
+ assert.ok(!JSON.stringify(result.blind).includes("private sentinel"));
+ let latest;
+ const malformed=await runPairs(cases.slice(0,1),{capPence:100,send:async()=>({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"not json"}]}],usage:{input_tokens:300,output_tokens:50}}),onOutputs:report=>{latest=structuredClone(report);}});
+ assert.equal(malformed.summary.matched,1);
+ assert.ok(latest.blind[0].candidates.every(c=>c.rawOutput==="not json"&&c.status==="invalid_output"));
+ assert.equal(latest.key.length,2);
  assert.ok(!JSON.stringify(result.summary).includes("private sentinel"));
  const memoryCases=await captureCases(sql,capturedAt,{plannerCount:0});
  assert.equal(memoryCases.length,4);
@@ -85,4 +92,19 @@ test("provider errors preserve only HTTP status and numeric error codes",async()
   assert.ok(!JSON.stringify(err).includes("private provider error"));
   return true;
  });
+});
+
+test("encrypted report preserves exact valid and invalid response text without leaking it",async()=>{
+ const {generateKeyPairSync}=await import("node:crypto");
+ const {encryptedReport,decryptReport,outputText}=await import("../scripts/cognitive-private-report.mjs");
+ const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,publicKeyEncoding:{type:"spki",format:"pem"},privateKeyEncoding:{type:"pkcs8",format:"pem"}});
+ const raw="private answer {truncated";
+ const data={choices:[{finish_reason:"length",message:{content:raw}}]};
+ assert.equal(outputText(data,"memory"),raw);
+ assert.equal(outputText({output:[{type:"reasoning",summary:[{text:"not retained"}]},{type:"message",content:[{type:"output_text",text:raw}]}]},"planning"),raw);
+ const report={blind:[{case:1,candidates:[{label:"A",rawOutput:raw,status:"invalid_output"}]}],key:[{case:1,label:"A",model:"gpt-6-luna"}]};
+ const encrypted=encryptedReport(report,publicKey);
+ assert.ok(!JSON.stringify(encrypted).includes(raw));
+ assert.deepEqual(decryptReport(encrypted,privateKey),report);
+ assert.throws(()=>decryptReport({...encrypted,tag:Buffer.alloc(16).toString("base64")},privateKey));
 });
