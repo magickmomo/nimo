@@ -10,6 +10,7 @@ import {completionReceiptAfter,goalReviewPilotActive,type GoalReviewState} from 
 import { persistReflection } from "../reflection-commitment";
 import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
 import {websitePlannerCard,websiteLifecycleEnabled} from "../website-lifecycle";
+import {artifactFocus,recallWebsiteArtifacts,websiteStableGoalsEnabled,type WebsiteRecall} from "../memory/website-artifacts";
 import {websiteInteraction} from "../website-interaction";
 import {readWebsiteResult} from "../website-projects";
 import {withTerminalAction} from "../terminal";
@@ -359,25 +360,31 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const terminalAvailable=env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&
     !pendingMessage&&!urgentNeed;
   const menu=withTerminalAction(socialMenu,position,terminalAvailable);
+  const previousHourlyGoal=state.hourlyPlanning?.status==="active"?state.hourlyPlanning.selected?.goal:undefined;
+  let artifactRecall:WebsiteRecall[]|undefined;
+  // Cache only within this tick. No unbounded cross-tick catalogue reads.
+  const recallArtifacts=async(goal:string|null|undefined,planner=false)=>recallWebsiteArtifacts(env,artifactFocus(state.currentGoal,goal,history,projects,planner)).catch(()=>[]);
+
   if(env.WEBSITE_PROJECTS_ENABLED==="true"&&env.ARCHIVES&&menu.tools.includes(TERMINAL_ACTION)){
     menu.websiteProjects=true;
     menu.websitePublishing=env.WEBSITE_PUBLISH_ENABLED==="true";
     menu.tools.push(WEBSITE_ACTION);
     menu.websiteResult=await readWebsiteResult(env,state.lastTick);
-    menu.websiteCard=await websitePlannerCard(env,now).catch(()=>undefined);
     if(websiteLifecycleEnabled(env)){
       try{
-        if(!menu.websiteCard)throw Error("Website catalogue unavailable");
         // The Terminal session is independent of hourly goals. Critical needs and visitors
         // temporarily suspend it; normal choices resume only on explicit exit.
         menu.websiteInteraction=await websiteInteraction(env,now);
+        if(!menu.websiteInteraction)artifactRecall=await recallArtifacts(previousHourlyGoal);
+        menu.websiteCard=await websitePlannerCard(env,now,artifactRecall);
+        if(!menu.websiteCard)throw Error("Website catalogue unavailable");
         if(menu.websiteInteraction)menu.tools=[WEBSITE_ACTION];
       }catch{
         // Missing migrations or private state must not stop ordinary garden life
         // or allow an untracked website write. Fail closed on website actions.
         console.warn("NIMO_WEBSITE_WORKSPACE_UNAVAILABLE");
         menu.tools=menu.tools.filter(tool=>tool!==WEBSITE_ACTION&&tool!==TERMINAL_ACTION);
-        menu.websiteCard=undefined;menu.websiteProjects=false;
+        menu.websiteCard=undefined;menu.websiteInteraction=undefined;menu.websiteProjects=false;
       }
     }
   }
@@ -412,7 +419,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   let pickedFruitToEat:number|undefined;
   const livePlanner=!experiment&&(env.HOURLY_PURSUIT_ENABLED==="true"||state.hourlyPlanning?.status==="active");
   const hourlyContext=()=>({
-    at:now.toISOString(),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
+    at:now.toISOString(),websiteStableGoals:websiteStableGoalsEnabled(env),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
     sketchbook:{owned:sketchbook.owned,displayedId:sketchbook.displayedId,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
@@ -427,7 +434,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),history:await withReceiptEntities(env.DB,history),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now)},now)
+    ? hourly?await hourly({...hourlyContext(),history:await withReceiptEntities(env.DB,history,websiteStableGoalsEnabled(env)),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now,await recallArtifacts(previousHourlyGoal,true))},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};
@@ -507,7 +514,12 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       }
     };
     try {
-      d=await decide(env,{experimentalGoalReview,hourlyPursuit:hourlySelection?.pursuit,
+      // Ordinary decisions receive relevant artifacts away from Terminal too.
+      // Keep visitor replies, critical needs and the active drawing workspace
+      // lean. A queued action does not need a recall lookup.
+      if(!pendingMessage&&!urgentNeed&&!menu.websiteCard&&!sketchbook.active)
+        artifactRecall=await recallArtifacts(hourlySelection?.pursuit?.goal);
+      d=await decide(env,{artifactRecall,experimentalGoalReview,hourlyPursuit:hourlySelection?.pursuit,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),
@@ -611,7 +623,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const decisionKey = `decision:${state.tickCount+1}`;
   const decisionFullness=Math.round(fullnessFromHunger(state.emotions.hunger)*100);
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,plantedSeed,startedSketch,committedEvent,walkedSteps,drawMarks}=
-    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,
+    await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,projects,hourlyGoal:hourlySelection?.pursuit?.goal,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
         ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
           visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});

@@ -26,7 +26,8 @@ import { askOracle, recentOracle } from "../oracle";
 import { takeCan, fillCan, plantSeed, waterPlot, harvestCropResult, sellItem, buySeedsResult,buyTrowel, nearObject, type SaleQuote } from "../garden";
 import { pickFlowers, plantFlowerSeed, discardWildflower, editWildflowerPatch } from "../wildflowers";
 import { recordCreatorRequest } from "../creator-requests";
-import { createProject, updateProject } from "../projects";
+import { createProject, updateProject,type Project } from "../projects";
+import {authoredProfile} from "../memory/website-artifacts";
 import { buySketchbookResult, beginSketchResult, drawProgram, drawStrokes, closeSketch, setSketchPaper, reviewSketch, undoSketchStroke } from "../sketchbook";
 import {setGalleryArtwork} from "../gallery-wall";
 import { inspectArtwork } from "../artwork-inspection";
@@ -69,10 +70,12 @@ type ActionInputs = {
   decisionKey: string;
   pickedFruitToEat?:number;
   utilitySnapshot?:WorldApiSnapshot;
+  projects?:readonly Project[];
+  hourlyGoal?:string;
 };
 
 export async function executeAction(env: Env, {
-  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,
+  d,state,position,perception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,utilitySnapshot,projects=[],hourlyGoal,
 }: ActionInputs) {
   // Tool execution is authoritative; journal records verified results, never claims.
   let newSaleQuote:SaleQuote|undefined;
@@ -121,7 +124,7 @@ export async function executeAction(env: Env, {
         const lifecycle=websiteLifecycleEnabled(env);
         assertWebsiteStep(lifecycle?await websiteInteraction(env,now):undefined,call,lifecycle);
         const receipts:WebsiteReceipt[]=[];
-        toolOutcome=await executeWebsite(env,position,menu,call,now,r=>receipts.push(r));
+        toolOutcome=await executeWebsite(env,position,menu,call,now,r=>receipts.push(r),call.operation==="create"?authoredProfile(null,d.goal??state.currentGoal??hourlyGoal,projects):undefined);
         const receipt=receipts[0];
         await recordToolEvent(env.DB,"tool",receipt?.message??toolOutcome,receipt?.event??(call.operation==="exit"?"WEBSITE_WORKSPACE_EXITED":["browse","interact"].includes(call.operation)?"WEBSITE_BROWSER_UNCONFIRMED":websiteLifecycleEnabled(env)?"WEBSITE_INFORMATION_OK":"WEBSITE_PROJECT_OK"),receipt?.id);
       } else if(call.name===TERMINAL_ACTION){
@@ -131,7 +134,7 @@ export async function executeAction(env: Env, {
           let receipt:WebsiteReceipt|undefined;
           const existing=await knownWebsite(env,call.slug);
           if(!existing){
-            try{receipt=await saveManagedWebsite(env,position,menu,call,now);}
+            try{receipt=await saveManagedWebsite(env,position,menu,call,now,authoredProfile(call.readme,d.goal??state.currentGoal??hourlyGoal,projects));}
             catch(error){if(!(error instanceof WebsiteAlreadyExists))throw error;}
           }
           if(receipt){

@@ -1,4 +1,5 @@
 import {websitePlannerCard,websiteLifecycleEnabled} from "../website-lifecycle";
+import {artifactFocus,recallWebsiteArtifacts,websiteStableGoalsEnabled} from "../memory/website-artifacts";
 import {utilityPlannerCard} from "../created-tools";
 import {documentsEnabled,documentText} from "../workspace/document-policy";
 import type {Env} from "../bindings";
@@ -21,13 +22,13 @@ export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntention
    successCriteria:selected?.successCriteria??[],firstStep:selected?.firstStep??null,
    matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
 }
-type Event={id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[];sketchTitleAliases?:string[]};
+type Event={websiteReceipt?:import("./receipt-identity-store").WebsiteReceiptIdentity;id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[];sketchTitleAliases?:string[]};
 type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vending">&{
   history:Event[];
   fullness:number;
   priorGoal:string|null;
   food:{trees:NonNullable<OutcomeRecallContext["foodTrees"]>};
-  projects:readonly {status:string;objective:string;next_step:string|null}[];
+  projects:readonly {id:number;title:string;status:"active"|"paused"|"completed"|"abandoned";objective:string;next_step:string|null}[];
 };
 type ActorPursuit=Omit<Selected,"completionProof"|"type">&{type?:Selected["type"];expiresAt:number;utilityDraftReview?:string};
 export type HourlyResult={pursuit?:ActorPursuit;rotated:boolean;completed?:boolean;attempted?:boolean;lostLease?:boolean};
@@ -53,7 +54,7 @@ async function closure(env:Env,record:HourlyState,now:Date){
    format:"nimo-hourly-closure-v1",at:now.toISOString(),status:record.status,evidenceIds:record.receipts,
  }));}catch{console.warn("Hourly closure archive unavailable");}
 }
-async function advanceReceipt(db:D1Database,state:HourlyState,raw:Raw){
+async function advanceReceipt(db:D1Database,state:HourlyState,raw:Raw,stableWebsites=false){
  let requirements=state.selected?.completionProof?.events??[];
  const ids=[...state.receipts];
  const ordered=raw.history.filter(e=>(e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action??"")&&
@@ -65,7 +66,7 @@ async function advanceReceipt(db:D1Database,state:HourlyState,raw:Raw){
  let candidates=ordered.filter(e=>e.id>(ids.at(-1)??state.baselineId)&&actions.has(e.action??""));
  if(candidates.length){
    try{
-     candidates=await withReceiptEntities(db,candidates);
+     candidates=await withReceiptEntities(db,candidates,stableWebsites);
    }catch{
      // Do not certify a new creation against a missing identity. Retry on
      // the next tick; a diagnostic read must not stop ordinary actions.
@@ -76,7 +77,7 @@ async function advanceReceipt(db:D1Database,state:HourlyState,raw:Raw){
  for(const e of candidates){
    const next=requirements[ids.length];
    if(!next)break;
-   if(e.id>(ids.at(-1)??state.baselineId)&&matchesCompletionEvent(next,e,raw)){requirements=pinReceipt(requirements,ids.length,e);ids.push(e.id);}
+   if(e.id>(ids.at(-1)??state.baselineId)&&matchesCompletionEvent(next,e,{...raw,websiteStableGoals:stableWebsites})){requirements=pinReceipt(requirements,ids.length,e);ids.push(e.id);}
  }
  const proof=state.selected?.completionProof;
  const enough=(target:number|null,actual:number|null,minimum:boolean)=>target===null||typeof actual==="number"&&Number.isFinite(actual)&&(minimum?actual>=target:actual<=target);
@@ -97,7 +98,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
  let prior=world.hourlyPlanning,rotated=false,completed=false;
  const allowDocuments=documentsEnabled(env);
  if(prior?.status==="active"){
-   const {ids,complete,selected}=await advanceReceipt(env.DB,prior,raw);
+   const {ids,complete,selected}=await advanceReceipt(env.DB,prior,raw,websiteStableGoalsEnabled(env));
    const unavailable=(!websiteLifecycleEnabled(env)&&prior.selected?.completionProof?.events.some(e=>/^WEBSITE_(DRAFT_SAVED|REVIEWED|VALIDATED|RELEASE_COMMITTED)$/.test(e.action)))||(env.CREATED_TOOLS_DRY_RUN!=="true"&&prior.selected?.completionProof?.events.some(e=>e.action==="CREATED_TOOL_TEST_REQUESTED"))||!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
    const status=complete?"completed":ms>=prior.expiresAt||unavailable?"expired":"active";
    if(status!=="active"||ids.length!==prior.receipts.length){
@@ -133,7 +134,8 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    }
    const utilities=await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)
      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
-   const websites=await websitePlannerCard(env,now).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
+   const recalled=await recallWebsiteArtifacts(env,artifactFocus(raw.priorGoal,previous?.goal,raw.history,raw.projects,true)).catch(()=>[]);
+   const websites=await websitePlannerCard(env,now,recalled).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
    request=plannerRequest(planningContext({...raw,websites,utilities,previousPursuit:previous,
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
@@ -150,7 +152,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const body=response as {status?:string;output?:{type?:string;content?:{type:string;text?:string}[]}[]};
    if(body.status&&body.status!=="completed")throw Error("incomplete_response");
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
-   const selected=bindSelectedEntities(validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing),raw);
+   const selected=bindSelectedEntities(validatePlan(JSON.parse(texts.join("")),allowDocuments,utilities?.mode==="draft_only",!!websites,Number(websites?.browser?.remaining)>0,!!raw.menu.worldEditing,!!websites?.stableGoals),raw);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
    if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};

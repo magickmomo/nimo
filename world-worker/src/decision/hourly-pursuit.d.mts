@@ -6,8 +6,8 @@ export const successEvents:readonly string[];
 export function planningContext(context:Record<string,unknown>):Record<string,unknown>;
 export function compactBrowserPlanner(context:Record<string,unknown>):Record<string,unknown>;
 export function plannerRequest(context:Record<string,unknown>,allowDocuments?:boolean):Record<string,unknown>;
-export function validatePlan(plan:unknown,allowDocuments?:boolean,allowDryRun?:boolean,websites?:boolean,browser?:boolean,worldEditing?:boolean):Selected;
-export function matchesCompletionEvent(requirement:Proof["events"][number],event:{kind:string;action:string|null;content:string;entities?:EntityRef[]},raw:Record<string,unknown>):boolean;
+export function validatePlan(plan:unknown,allowDocuments?:boolean,allowDryRun?:boolean,websites?:boolean,browser?:boolean,worldEditing?:boolean,stableWebsites?:boolean):Selected;
+export function matchesCompletionEvent(requirement:Proof["events"][number],event:{kind:string;action:string|null;content:string;entities?:EntityRef[];websiteReceipt?:import("./receipt-identity-store").WebsiteReceiptIdentity},raw:Record<string,unknown>):boolean;
 
 export function bindSelectedEntities(selected:Selected,raw:Record<string,unknown>):Selected;
 export function pinReceipt(requirements:Proof["events"],index:number,event:{action:string|null;content:string;entities?:EntityRef[]}):Proof["events"];

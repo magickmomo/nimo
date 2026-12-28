@@ -105,10 +105,10 @@ export function plannerRequest(context,allowDocuments=true){
    ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. For a review request use completionProof CREATED_TOOL_TEST_REQUESTED with contains equal to the exact utility ID."
    :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
- input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains. Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. Match releaseProof exactly.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
+ input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. "+(context.websites.stableGoals?"For website draft/review/validation/release milestones use contains=website:<exact slug>, including planned new slugs. This follows the same site across verified revisions. For an unspecified first draft only, WEBSITE_DRAFT_SAVED may have null contains.":"For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains.")+" Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. Match releaseProof exactly.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
  text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser,!!context.worldEditing)}}}}};
 }
-export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false,browser=false,worldEditing=false){
+export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites=false,browser=false,worldEditing=false,stableWebsites=false){
  const validText=(v,n=500)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
@@ -120,7 +120,7 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(e.action))&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
+   !proof.events.every(e=>successEvents.includes(e?.action)&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(e.action))&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&(/^[a-f0-9]{24}$/.test(e.contains)||stableWebsites&&/^website:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.contains)&&e.contains.length<=42&&!e.contains.endsWith("-draft")&&e.contains!=="website:nimo-workshop"))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
 }
@@ -137,7 +137,13 @@ export function matchesCompletionEvent(requirement,event,raw){
  }
  if(websiteEvents.includes(event.action)){
    const match=/^Website milestone (WEBSITE_[A-Z_]+) proof ([a-f0-9]{24})\.$/.exec(content);
-   return !!match&&match[1]===event.action&&(wanted===match[2]||event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null);
+   if(!match||match[1]!==event.action)return false;
+   // Old proof values remain exact. New stable goals require the private,
+   // verified identity recorded in the same transaction as this receipt.
+   if(wanted?.startsWith("website:"))return !!event.websiteReceipt&&wanted==="website:"+event.websiteReceipt.slug;
+   if(event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null)
+     return raw.websiteStableGoals===true?event.websiteReceipt?.firstDraft===true:true;
+   return wanted===match[2];
  }
  if(event.action==="WILDFLOWER_PATCH_MOVED"||event.action==="WILDFLOWER_PATCH_CLEARED"){
    const move=event.action==="WILDFLOWER_PATCH_MOVED";
@@ -234,7 +240,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
       if((e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action)&&Number.isSafeInteger(e.id)&&
         e.id>baselineId&&Date.parse(e.created_at)>=Math.floor(current.startedAt/1000)*1000) evidence.set(e.id,e);
     }
-    const ids=completionReceipts(current.completionProof,evidence,raw);
+    const ids=completionReceipts(current.completionProof,evidence,{...raw,websiteStableGoals:raw.websiteStableGoals??raw.websites?.stableGoals});
     if(ids){status="completed";closedNow=true;onClose({at:now.toISOString(),status,evidenceIds:ids});}
     else if(ms>=current.expiresAt){status="expired";onClose({at:now.toISOString(),status,evidenceIds:[]});}
   }
@@ -245,7 +251,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
-  const plan=bindSelectedEntities(validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0,!!ctx.worldEditing),raw);
+  const plan=bindSelectedEntities(validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0,!!ctx.worldEditing,!!ctx.websites?.stableGoals),raw);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});
