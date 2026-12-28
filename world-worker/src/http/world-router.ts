@@ -3,7 +3,7 @@ import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {energyEnabled,finishRest,hasRestTime,restEnabled} from "../turn/rest-energy";
 import {affectHistory} from "../affect/live";
 import {ownerMarker,reviewMarker} from "../world/discovery-marker";
-import { consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
+import { MAX_ACTIVE_MEMORIES, consolidatePersonalExperiences, consolidatedMemories, memoryEvidence, recentExperiences } from "../memory";
 import { budgetSnapshot, memoryBudgetSnapshot } from "../api-budget";
 import { cachedWorldSnapshot, saveWorldSnapshot } from "../world-snapshot-cache";
 import { hungerRate, setHungerRate, validHungerRate, foodView } from "../food";
@@ -132,7 +132,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
     if (path === "/memories" && request.method === "GET") {
       const entries=await consolidatedMemories(env.DB);
       const memories=await Promise.all(entries.map(async m=>({...m,evidence:await memoryEvidence(env.DB,m.id)})));
-      return json({memories,limit:24});
+      return json({memories,limit:MAX_ACTIVE_MEMORIES});
     }
     if (path === "/requests" && request.method === "GET") return json(await requestInbox(env.DB));
     if (path === "/requests/status" && request.method === "POST") {

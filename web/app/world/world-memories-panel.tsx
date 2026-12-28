@@ -7,6 +7,7 @@ type Memory={id:number;statement:string;category:string;subject:string;confidenc
 export default function WorldMemoriesPanel({onClose}:{onClose:()=>void}) {
  const root=useRef<HTMLElement>(null);
  const [memories,setMemories]=useState<Memory[]>([]);
+ const [limit,setLimit]=useState<number|null>(null);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [refreshing,setRefreshing]=useState(false);
@@ -37,9 +38,9 @@ export default function WorldMemoriesPanel({onClose}:{onClose:()=>void}) {
   }
   let succeeded=false;
   try{const res=await fetch("/api/world/memories",{cache:"no-store"});
-   const data=await res.json() as {memories?:Memory[];error?:string};
+   const data=await res.json() as {memories?:Memory[];limit?:number;error?:string};
    if(!res.ok)throw Error(data.error||"Memory load failed");
-   setMemories(data.memories??[]);setError("");succeeded=true;
+   setMemories(data.memories??[]);setLimit(typeof data.limit==="number"&&Number.isInteger(data.limit)&&data.limit>0?data.limit:null);setError("");succeeded=true;
   }catch(e){setError(e instanceof Error?e.message:"Memory load failed");}
   finally{
    setLoading(false);
@@ -65,7 +66,7 @@ export default function WorldMemoriesPanel({onClose}:{onClose:()=>void}) {
  },[load,onClose]);
  return <div className="world-message-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
   <section ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Nimo's consolidated memories" className="world-card world-messages-panel world-memories-panel">
-   <div className="world-journal-head"><h2>Consolidated memories ({memories.length}/24)</h2>
+   <div className="world-journal-head"><h2>Consolidated memories ({memories.length}{limit===null?"":"/"+limit})</h2>
     <div className="world-message-header-actions"><button type="button" onClick={()=>void load(true)} disabled={refreshing} aria-busy={refreshing}><span className="world-refresh-label">{refreshing&&<span className="world-refresh-spinner" aria-hidden="true"/>}{refreshing?"Refreshing…":refreshed?"Updated":"Refresh"}</span></button><button type="button" onClick={onClose}>Close</button></div>
    </div>
    <p className="meta">Evidence-backed personal experiences. Oracle research is stored separately. Only active memories are shown.</p>

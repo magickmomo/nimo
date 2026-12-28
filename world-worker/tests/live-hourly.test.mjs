@@ -510,3 +510,22 @@ test("live hourly planning persists the newly created sketch ID and closes only 
  assert.equal(f.state().hourlyPlanning.status,"completed");
  assert.deepEqual(f.state().hourlyPlanning.receipts,[start.id,finish.id]);
 });
+
+test("Ember High is opt-in for hourly planning, uses AI binding and keeps Luna for the actor",async t=>{
+ const f=fixture(t),requests=[];
+ f.env.HOURLY_PLANNER_MODEL="meta/muse-ember-1.1";
+ f.env.AI={run:async(model,input,options)=>{
+   assert.equal(model,"meta/muse-ember-1.1");assert.equal(input.model,undefined);
+   assert.equal(input.reasoning.effort,"high");assert.equal(input.max_output_tokens,6000);
+   assert.equal(input.text.format.name,"hourly_pursuit");
+   assert.deepEqual(options,{gateway:{id:"default",collectLog:false,skipCache:true}});
+   return (await planReply()).json();
+ }};
+ t.mock.method(globalThis,"fetch",async(url,init)=>{requests.push(JSON.parse(init.body));return actorReply();});
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"active");
+ assert.equal(requests.length,0);
+ assert.equal(f.sqlite.prepare("SELECT model FROM api_budget_calls WHERE purpose='cognition'").get().model,"meta/muse-ember-1.1");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(requests.length,1);assert.equal(requests[0].model,"gpt-6-luna");
+});

@@ -5,7 +5,7 @@ import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
 import type {WorldState} from "../world/read-world";
 import {recallActionOutcomes,type OutcomeRecallContext} from "../memory";
-import {budgetFetch,BudgetBlocked} from "../api-budget";
+import {budgetFetch,BudgetBlocked,EMBER_MODEL} from "../api-budget";
 import type {EntityRef} from "./entity-identity";
 import {withReceiptEntities} from "./receipt-identity-store";
 import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlan,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
@@ -138,6 +138,8 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}}),allowDocuments);
+   if(env.HOURLY_PLANNER_MODEL===EMBER_MODEL)request={...request,model:EMBER_MODEL};
+   else if(env.HOURLY_PLANNER_MODEL&&env.HOURLY_PLANNER_MODEL!=="gpt-6-luna")throw Error("Unsupported hourly planner model");
    await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"attempted",request}));
    const res=await budgetFetch(env,"cognition","https://api.openai.com/v1/responses",{
      method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
