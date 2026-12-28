@@ -174,7 +174,7 @@ export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fet
  };
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"},"encrypted-report":{type:"string"},"memory-only-4000":{type:"boolean",default:false}}});
+ const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"},"encrypted-report":{type:"string"},"memory-only-4000":{type:"boolean",default:false},"memory-output-4000":{type:"boolean",default:false}}});
  if(!values.snapshot||!values.at)throw Error("Expected --snapshot and --at");
  const cap=Number(values.cap);
  if(!Number.isSafeInteger(cap)||cap<0||cap>500)throw Error("Invalid cap");
@@ -186,7 +186,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    const memoryOnly=values["memory-only-4000"];
    const cases=await captureCases(sql,values.at,{plannerCount:memoryOnly?0:2});
    if(cap&&values["encrypted-report"])saveEncryptedReport(values["encrypted-report"],{blind:[],key:[]});
-   const result=await runPairs(cases,{capPence:cap,onOutputs:values["encrypted-report"]?report=>saveEncryptedReport(values["encrypted-report"],report):undefined,memoryOutputLimit:memoryOnly?4000:1800,send:cap?providerTransport({
+   const result=await runPairs(cases,{capPence:cap,onOutputs:values["encrypted-report"]?report=>saveEncryptedReport(values["encrypted-report"],report):undefined,memoryOutputLimit:memoryOnly||values["memory-output-4000"]?4000:1800,send:cap?providerTransport({
      openaiKey:process.env.OPENAI_API_KEY,cloudflareKey:process.env.CLOUDFLARE_AI_API_TOKEN||process.env.CLOUDFLARE_API_TOKEN,accountId:process.env.CLOUDFLARE_ACCOUNT_ID}):undefined});
    if(values["private-report"]){
      if(process.env.GITHUB_ACTIONS)throw Error("Private reports cannot be written in public CI");

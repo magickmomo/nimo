@@ -116,7 +116,7 @@ jobs:
             fi
           else
             args=()
-            if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); fi
+            if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); else args+=(--memory-output-4000); fi
             node world-worker/scripts/cognitive-model-replay.mjs "${args[@]}" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" --encrypted-report "$RUNNER_TEMP/cognitive-outputs.enc.json" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
           fi
       - name: Remove private snapshot and logs

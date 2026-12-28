@@ -35,7 +35,7 @@ If branch/environment policy blocks this, use the local command below.
 The workflow is explicit dispatch only, never runs paid on rerun, and exposes
 only aggregate metrics in the public summary. Once credits are available and the owner approves
 a positive integer pence cap, dispatch once with that cap. Suggested ceiling:
-25p for the initial 12 calls (2 planning pairs, 4 memory pairs); the harness
+25p for the initial 12 calls (2 planning pairs, 4 memory pairs using 4000 completion tokens in CI); the harness
 may stop sooner based on conservative reservation. The cap is split equally,
 with both calls reserved before either is sent.
 
