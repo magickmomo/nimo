@@ -96,3 +96,15 @@ exports world data. A successful metadata check does not prove inference
 entitlement (metadata-only permission can also authorize this endpoint).
 For paid calls the summary now preserves only HTTP status and numeric provider
 error codes, without error bodies, prompts, or credentials.
+
+### Memory-only 4000-token follow-up
+
+Select `comparison=cognitive-memory-4000` on the experiment branch.
+This replays four matched memory batches (no planner calls) with both models
+set to High and a 4,000 completion-token ceiling. Prompts and evidence checks
+are unchanged; request hashes include both the actual cap and the original
+1,800-token request hash to identify unchanged inputs across separate snapshots.
+The 90-second timeout applies equally to both arms. The extra output allowance
+is reserved only in the isolated harness, not the production budget gate.
+Use a cap within the remaining owner-approved spend. Public reports expose
+only aggregate validation/usage and allowlisted finish reasons.

@@ -39,6 +39,25 @@ test("captures real matched planner and memory payloads from a private offline c
  assert.ok(result.summary.cases.every(r=>r.results.every(x=>x.status==="valid")),JSON.stringify(result.summary));
  assert.equal(result.blind.length,6);
  assert.ok(!JSON.stringify(result.summary).includes("private sentinel"));
+ const memoryCases=await captureCases(sql,capturedAt,{plannerCount:0});
+ assert.equal(memoryCases.length,4);
+ assert.ok(memoryCases.every(c=>c.kind==="memory"));
+ const extendedOffline=await runPairs(memoryCases,{memoryOutputLimit:4000});
+ for(let i=0;i<4;i++){
+   const base=offline.summary.cases[i+2],extended=extendedOffline.summary.cases[i];
+   assert.equal(extended.baselineRequestHash,base.requestHash);
+   assert.notEqual(extended.requestHash,base.requestHash);
+   assert.equal(extended.maxOutputTokens,4000);
+   assert.ok(extended.results.every((r,j)=>r.reservedMicroGBP>base.results[j].reservedMicroGBP));
+ }
+ const start=sent.length;
+ const extended=await runPairs(memoryCases,{capPence:22,memoryOutputLimit:4000,send:fake});
+ assert.equal(extended.summary.matched,4);
+ assert.equal(extended.summary.memoryOutputLimit,4000);
+ assert.equal(sent.length-start,8);
+ assert.ok(sent.slice(start).every(s=>JSON.parse(s).max_completion_tokens===4000));
+ assert.ok(extended.summary.cases.every(r=>r.results.every(x=>x.status==="valid"&&x.finishReason==="stop")));
+ await assert.rejects(runPairs(memoryCases,{memoryOutputLimit:4001}),/Invalid memory screen output limit/);
  const insufficient=await runPairs(cases,{capPence:1,send:()=>assert.fail("must not call with insufficient pair reservation")});
  assert.equal(insufficient.summary.stop,"equal_cap");
  let attempts=0;

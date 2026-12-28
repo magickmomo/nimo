@@ -10,7 +10,7 @@ on:
       comparison:
         description: Control, matched experiment, or single canonical generic replay
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -76,7 +76,7 @@ jobs:
           retention-days: 7
 
   cognitive-models:
-    if: inputs.comparison == 'cognitive-models' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/ember-planner-memory') && github.run_attempt == 1
+    if: (inputs.comparison == 'cognitive-models' || inputs.comparison == 'cognitive-memory-4000') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/ember-planner-memory') && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 20
@@ -100,13 +100,16 @@ jobs:
           date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
       - name: Matched model screening
         env:
+          COMPARISON: ${{ inputs.comparison }}
           CAP: ${{ inputs.cap }}
           OPENAI_API_KEY: ${{ inputs.cap != '0' && secrets.OPENAI_API_KEY || '' }}
           CLOUDFLARE_AI_API_TOKEN: ${{ inputs.cap != '0' && (secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN) || '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           umask 077
-          node world-worker/scripts/cognitive-model-replay.mjs --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
+          args=()
+          if [[ "$COMPARISON" == cognitive-memory-4000 ]]; then args+=(--memory-only-4000); fi
+          node world-worker/scripts/cognitive-model-replay.mjs "${args[@]}" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$CAP" > "$RUNNER_TEMP/cognitive-summary.json" 2>"$RUNNER_TEMP/cognitive-errors.log"
       - name: Remove private snapshot and logs
         if: always()
         run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at" "$RUNNER_TEMP/cognitive-errors.log"

@@ -25,17 +25,22 @@ const usageNumbers=data=>{
  const cached=details?.cached_tokens, reasoning=(u.output_tokens_details??u.completion_tokens_details)?.reasoning_tokens;
  return {input,output,cached:Number.isSafeInteger(cached)&&cached>=0&&cached<=input?cached:null,reasoning:Number.isSafeInteger(reasoning)&&reasoning>=0&&reasoning<=output?reasoning:null,details};
 };
-export function prepare(payload,kind,model){
+export function prepare(payload,kind,model,memoryOutputLimit=1800){
+ if(![1800,4000].includes(memoryOutputLimit))throw Error("Invalid memory screen output limit");
  if(!models.includes(model)||payload.model!=="gpt-6-luna"||
    (kind==="planning"?(payload.reasoning?.effort!=="high"||payload.text?.format?.name!=="hourly_pursuit"):
    (kind!=="memory"||payload.reasoning_effort!=="high"||payload.response_format?.json_schema?.name!=="nimo_personal_memory_review")))throw Error("Unmatched request");
- return {...payload,model};
+ if(kind==="memory"&&(payload.max_completion_tokens!==1800||payload.max_output_tokens!==undefined||payload.max_tokens!==undefined))throw Error("Unexpected memory request token limit");
+ return {...payload,model,...(kind==="memory"?{max_completion_tokens:memoryOutputLimit}:{})};
 }
 function reservation(payload,kind){
  const body=JSON.stringify(payload);
- const q=quote(body,kind==="memory"?"memory":"cognition",kind==="planning");
+ // Validate the original bounded request through the production gate. Only the
+ // isolated 4000-token screening path may add a separately reserved output allowance.
+ const extended=kind==="memory"&&payload.max_completion_tokens===4000;
+ const q=quote(extended?JSON.stringify({...payload,max_completion_tokens:1800}):body,kind==="memory"?"memory":"cognition",kind==="planning");
  // Luna may write a cache prefix. Reserve the highest documented write rate.
- return payload.model===EMBER_MODEL?q.reserve:Math.ceil(((Buffer.byteLength(body)+4096)*0.25+
+ return payload.model===EMBER_MODEL?q.reserve+(extended?emberCharge(0,2200):0):Math.ceil(((Buffer.byteLength(body)+4096)*0.25+
   (payload.max_output_tokens??payload.max_completion_tokens)*0.5)*1.25);
 }
 function planValidation(payload,data){
@@ -58,9 +63,9 @@ async function memoryPreview(db,worker,hour,reply){
  }finally{globalThis.fetch=old;}
 }
 export async function captureCases(sql,capturedAt,{plannerCount=2,memoryCount=4}={}){
- if(!Number.isInteger(plannerCount)||plannerCount<1||plannerCount>2||!Number.isInteger(memoryCount)||memoryCount<1||memoryCount>8)throw Error("Invalid case limit");
+ if(!Number.isInteger(plannerCount)||plannerCount<0||plannerCount>2||!Number.isInteger(memoryCount)||memoryCount<1||memoryCount>8)throw Error("Invalid case limit");
  const cases=[];
- await replay({sql,capturedAt,decisions:plannerCount===1?2:34,arm:"hourly-pursuit",resumeAwake:true,resumeCopy:true,hourlyCadence:true,
+ if(plannerCount)await replay({sql,capturedAt,decisions:plannerCount===1?2:34,arm:"hourly-pursuit",resumeAwake:true,resumeCopy:true,hourlyCadence:true,
   planRespond:payload=>{
    if(cases.length<plannerCount)cases.push({kind:"planning",payload,validate:data=>planValidation(payload,data)});
    return plannerStub;
@@ -93,13 +98,15 @@ export async function captureCases(sql,capturedAt,{plannerCount=2,memoryCount=4}
  if(cases.filter(c=>c.kind==="memory").length!==memoryCount)throw Error("Insufficient memory cases from copy");
  return cases;
 }
-export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(2)}={}){
+export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(2),memoryOutputLimit=1800}={}){
+ if(![1800,4000].includes(memoryOutputLimit))throw Error("Invalid memory screen output limit");
  if(!Number.isSafeInteger(capPence)||capPence<0||capPence>500)throw Error("Cap must be 0–500 integer pence");
  const each=Math.floor(capPence*10000/2), totals=Object.fromEntries(models.map(m=>[m,0])),rows=[],blind=[],key=[];
  let stop="complete";
  for(const [i,c] of cases.entries()){
-   const requests=models.map(model=>({model,payload:prepare(c.payload,c.kind,model)})).map(x=>({...x,reserve:reservation(x.payload,c.kind)}));
-   const row={case:i+1,kind:c.kind,requestHash:hash({...c.payload,model:"matched"}),bytes:Buffer.byteLength(JSON.stringify(c.payload)),results:[]};
+   const requests=models.map(model=>({model,payload:prepare(c.payload,c.kind,model,memoryOutputLimit)})).map(x=>({...x,reserve:reservation(x.payload,c.kind)}));
+   const matchedPayload={...requests[0].payload,model:"matched"};
+   const row={case:i+1,kind:c.kind,requestHash:hash(matchedPayload),baselineRequestHash:hash({...c.payload,model:"matched"}),maxOutputTokens:matchedPayload.max_output_tokens??matchedPayload.max_completion_tokens,bytes:Buffer.byteLength(JSON.stringify(matchedPayload)),results:[]};
    rows.push(row);
    if(capPence===0){row.results=requests.map(x=>({model:x.model,reservedMicroGBP:x.reserve}));continue;}
    if(typeof send!=="function")throw Error("Positive cap needs an explicit inference transport");
@@ -115,7 +122,8 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
        const elapsed=Math.round(performance.now()-start);
        const {input,output,cached,reasoning,details}=usageNumbers(data);
        const charge=x.model===EMBER_MODEL?emberCharge(input,output,details):cacheCharge(input,output,details,[0.1,0.5],0.01);
-       result={...result,input,output,cached,reasoning,chargedMicroGBP:charge,elapsedMs:elapsed};
+       const finish=data.choices?.[0]?.finish_reason;
+       result={...result,input,output,cached,reasoning,chargedMicroGBP:charge,elapsedMs:elapsed,...(["stop","length","content_filter","tool_calls"].includes(finish)?{finishReason:finish}:{})};
        if(charge>x.reserve){totals[x.model]+=charge-x.reserve;result.status="overrun";row.results.push(result);stop="overrun";break;}
        totals[x.model]+=charge-x.reserve;
        try{
@@ -136,7 +144,7 @@ export async function runPairs(cases,{capPence=0,send,randomOrder=()=>randomInt(
    if(stop!=="complete")break;
  }
  const matched=rows.filter(r=>r.results.length===2&&r.results.every(x=>["valid","rejected","invalid_output"].includes(x.status))).length;
- return {summary:{format:"nimo-cognitive-model-screen-v1",mode:capPence?"paid":"offline_quotes",capPence,perModelCapMicroGBP:each,totals,stop,matched,cases:rows},blind,key};
+ return {summary:{format:"nimo-cognitive-model-screen-v1",mode:capPence?"paid":"offline_quotes",capPence,perModelCapMicroGBP:each,memoryOutputLimit,totals,stop,matched,cases:rows},blind,key};
 }
 export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fetch}){
  if(!openaiKey||!cloudflareKey||!/^[a-f0-9]{32}$/i.test(accountId??""))throw Error("Missing provider credentials");
@@ -146,7 +154,7 @@ export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fet
    const url=ember?`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/${api}`:`https://api.openai.com/v1/${api}`;
    const headers={Authorization:"Bearer "+(ember?cloudflareKey:openaiKey),"Content-Type":"application/json",
       ...(ember?{"cf-aig-collect-log":"false","cf-aig-collect-log-payload":"false","cf-aig-skip-cache":"true"}:{})};
-   const response=await fetcher(url,{method:"POST",headers,redirect:"error",body:JSON.stringify(payload),signal:AbortSignal.timeout(kind==="planning"?60000:45000)});
+   const response=await fetcher(url,{method:"POST",headers,redirect:"error",body:JSON.stringify(payload),signal:AbortSignal.timeout(kind==="planning"?60000:payload.max_completion_tokens===4000?90000:45000)});
    if(!response.ok){
      const body=await response.json().catch(()=>null);
      const codes=[body?.error?.code,...(Array.isArray(body?.errors)?body.errors.map(x=>x?.code):[])].filter(Number.isInteger);
@@ -156,7 +164,7 @@ export function providerTransport({openaiKey,cloudflareKey,accountId,fetcher=fet
  };
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"}}});
+ const {values}=parseArgs({options:{snapshot:{type:"string"},at:{type:"string"},cap:{type:"string",default:"0"},"private-report":{type:"string"},"memory-only-4000":{type:"boolean",default:false}}});
  if(!values.snapshot||!values.at)throw Error("Expected --snapshot and --at");
  const cap=Number(values.cap);
  if(!Number.isSafeInteger(cap)||cap<0||cap>500)throw Error("Invalid cap");
@@ -165,8 +173,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const log=console.log.bind(console),warn=console.warn,error=console.error;
  console.log=console.warn=console.error=()=>{};
  try{
-   const cases=await captureCases(sql,values.at);
-   const result=await runPairs(cases,{capPence:cap,send:cap?providerTransport({
+   const memoryOnly=values["memory-only-4000"];
+   const cases=await captureCases(sql,values.at,{plannerCount:memoryOnly?0:2});
+   const result=await runPairs(cases,{capPence:cap,memoryOutputLimit:memoryOnly?4000:1800,send:cap?providerTransport({
      openaiKey:process.env.OPENAI_API_KEY,cloudflareKey:process.env.CLOUDFLARE_AI_API_TOKEN||process.env.CLOUDFLARE_API_TOKEN,accountId:process.env.CLOUDFLARE_ACCOUNT_ID}):undefined});
    if(values["private-report"]){
      if(process.env.GITHUB_ACTIONS)throw Error("Private reports cannot be written in public CI");
