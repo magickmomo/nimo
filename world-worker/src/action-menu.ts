@@ -1,3 +1,4 @@
+import {PROJECT_TEXT_LIMITS,PROJECT_NEXT_STEP_GUIDANCE,PROJECT_PROGRESS_GUIDANCE} from "./projects";
 import type { SaleQuote } from "./garden";
 import type { PriorityPolicy } from "./priority-policy";
 
@@ -137,6 +138,11 @@ export function withSocialDraft(menu:ActionMenu, sketchIds?:readonly number[]):A
 }
 
 const string = (_maxLength:number) => ({type:"string"});
+// Keep strict provider-compatible string schemas; describe the character limit
+// explicitly instead of adding a potentially unsupported JSON Schema keyword.
+const projectText=(field:keyof typeof PROJECT_TEXT_LIMITS,guidance:string)=>({
+  type:"string",description:`Maximum ${PROJECT_TEXT_LIMITS[field]} characters. ${guidance}`,
+});
 const nullableString = (_maxLength:number) => ({type:["string","null"]});
 const obj=(properties:Record<string,unknown>)=>({
   type:"object",properties,required:Object.keys(properties),additionalProperties:false,
@@ -226,9 +232,9 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.tools.includes("hang_artwork")&&menu.galleryChoices?.length)variants.push(obj({
       name:{type:"string",enum:["hang_artwork"]},sketchId:{type:"integer",enum:menu.galleryChoices?.map(work=>work.id)},
     }));
-    if(catalogue||menu.tools.includes("create_project"))variants.push(obj({name:{type:"string",enum:["create_project"]},title:string(100),objective:string(400),nextStep:string(300)}));
+    if(catalogue||menu.tools.includes("create_project"))variants.push(obj({name:{type:"string",enum:["create_project"]},title:projectText("title","Short project title."),objective:projectText("objective","Specific project objective."),nextStep:projectText("nextStep",PROJECT_NEXT_STEP_GUIDANCE)}));
     if(catalogue||menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
-      nextStep:string(300),progressNote:string(500),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
+      nextStep:projectText("nextStep",PROJECT_NEXT_STEP_GUIDANCE),progressNote:projectText("progressNote",PROJECT_PROGRESS_GUIDANCE),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
     for(const name of ["take_can","fill_can"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
     for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:name==="harvest_crop"?remoteHarvestIds??menu.gardenPlotIds:menu.plantPlotIds??menu.gardenPlotIds}}));}
     if(catalogue||menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));

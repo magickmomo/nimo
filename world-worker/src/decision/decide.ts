@@ -36,7 +36,7 @@ import type {GardenState} from "../garden";
 import {INTENTION_RATIONALE,type EventRow} from "../journal/events";
 import type {recentOracle} from "../oracle";
 import type {PriorityPolicy} from "../priority-policy";
-import type {projectList} from "../projects";
+import {PROJECT_TEXT_LIMITS,PROJECT_NEXT_STEP_GUIDANCE,PROJECT_PROGRESS_GUIDANCE,type projectList} from "../projects";
 import type {sketchbookSnapshot} from "../sketchbook";
 import {FLOWER_PICK_REQUIRED_SLOTS,type visibleFlowerPatches} from "../wildflowers";
 import type {vendingSnapshot} from "../vending";
@@ -349,6 +349,11 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt
         ?{action:priorGoalReview.completionReceipt.action,outcome:priorGoalReview.completionReceipt.outcome,eventId:priorGoalReview.completionReceipt.eventId}:null}}:{}),
     ...(genericMode?{availability:genericAvailability(menu,pilot?pilot.availability:undefined)}:{}),
+    ...(!pendingMessage&&(menu.tools.includes("create_project")||menu.tools.includes("update_project"))?{
+      projectTextLimits:{maxCharacters:PROJECT_TEXT_LIMITS,nextStep:PROJECT_NEXT_STEP_GUIDANCE,
+        progressNote:PROJECT_PROGRESS_GUIDANCE,
+        guidance:"Only update a project when its next step, verified progress or status meaningfully changes. Otherwise take the next action instead of rewriting notes."}
+    }:{}),
     retrieved,
     ...(menu.createdTools!==undefined&&lastCognitiveEvent&&["CREATED_TOOL_OK","CREATED_TOOL_FAILED","CREATED_TOOL_TEST_REQUESTED"].includes(lastCognitiveEvent.action??"")?{utilityResult:lastCognitiveEvent.content}:{}),
     ...(compact?{}:{identity:"Nimo"}),

@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import ts from "typescript";
+import {importTypeScript} from "./import-typescript.mjs";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
-const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 
 test("Oracle charges exactly once and refunds only terminal failures",()=>{
  const py=`
@@ -58,8 +56,7 @@ print("Oracle charges and refunds verified")
 });
 
 test("Oracle unavailable to Nimo when he cannot afford ten coins",async()=>{
- const js=ts.transpileModule(read("../src/action-menu.ts"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- const {buildActionMenu}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ const {buildActionMenu}=await importTypeScript(new URL("../src/action-menu.ts",import.meta.url));
  const policy={mode:"normal",blockedInspectIds:[],blockedNoteIds:[]};
  const args=[policy,[],[],[],false,undefined,[],undefined,undefined,undefined,undefined];
  const offered=coins=>buildActionMenu(...args,{adjacent:true,busy:false,coins}).tools;
