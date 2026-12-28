@@ -551,7 +551,14 @@ test("repeated late validation failures use safe specific feedback on the next n
   const project=(nextStep,progressNote)=>({...remember,now:{choice:{action:"project",operation:"update",target:1,
     nextStep,progressNote,status:"active"},goal:null,intentDisposition:"keep"}});
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
-    requests.push(JSON.parse(req.body));
+    const payload=JSON.parse(req.body);requests.push(payload);
+    const ctx=JSON.parse(payload.input[2].content);
+    assert.deepEqual(ctx.projectTextLimits.maxCharacters,{title:100,objective:400,nextStep:300,progressNote:500});
+    assert.match(ctx.projectTextLimits.nextStep,/One concrete next action/);
+    assert.match(ctx.projectTextLimits.guidance,/meaningfully changes/);
+    const update=variants(payload).find(v=>v.properties.action.enum.includes("project")&&v.properties.operation?.enum.includes("update"));
+    assert.match(update.properties.nextStep.description,/Maximum 300 characters/);
+    assert.match(update.properties.progressNote.description,/Maximum 500 characters/);
     if(requests.length===1)return reply(project(privateText.repeat(20),"Short note"));
     if(requests.length===2)return reply(project("Record a snapshot",privateText.repeat(30)));
     return reply(project("Record a snapshot at fixed distance.","Note weather and time."));
@@ -597,4 +604,29 @@ test("provider HTTP failure stays separate from action validation recovery",asyn
   const state=JSON.parse(sqlite.prepare("SELECT state FROM world").get().state);
   assert.equal(state.lastDecisionRejection,undefined);
   assert.equal(state.retryOfferedActions,undefined);
+});
+
+
+test("project text at the contract boundaries persists without truncation on the first normal decision",async t=>{
+ const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true"});
+ sqlite.exec("INSERT INTO nimo_projects(title,objective,next_step,status) VALUES('Pollinator Snapshot','Observe pollinators','Previous step','active')");
+ const nextStep="n".repeat(300),progressNote="p".repeat(500);
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async(_url,req)=>{
+   calls++;
+   const payload=JSON.parse(req.body);
+   const ctx=JSON.parse(payload.input[2].content);
+   assert.equal(ctx.projectTextLimits.maxCharacters.nextStep,300);
+   assert.equal(ctx.lastDecisionRejection,undefined);
+   const update=variants(payload).find(v=>v.properties.action.enum.includes("project")&&v.properties.operation?.enum.includes("update"));
+   assert.equal(update.properties.nextStep.type,"string");
+   assert.match(update.properties.nextStep.description,/Maximum 300 characters/);
+   assert.match(update.properties.progressNote.description,/Maximum 500 characters/);
+   return reply({...remember,now:{choice:{action:"project",operation:"update",target:1,nextStep,progressNote,status:"active"},goal:null,intentDisposition:"keep"}});
+ });
+ assert.equal((await tick(env,true)).status,"ok");
+ assert.equal(calls,1);
+ assert.deepEqual({...sqlite.prepare("SELECT next_step,progress_note,status FROM nimo_projects WHERE id=1").get()},
+   {next_step:nextStep,progress_note:progressNote,status:"active"});
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='PROJECT_NOTES_EDITED'").get().n,1);
 });

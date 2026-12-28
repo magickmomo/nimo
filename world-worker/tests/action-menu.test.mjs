@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import ts from "typescript";
+import {importTypeScript} from "./import-typescript.mjs";
 
-const source=readFileSync(new URL("../src/action-menu.ts",import.meta.url),"utf8");
-const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {buildActionMenu,decisionResponseFormat}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {buildActionMenu,decisionResponseFormat}=await importTypeScript(new URL("../src/action-menu.ts",import.meta.url));
 const policy={mode:"seek_novelty",blockedInspectIds:["rock_002"],blockedNoteIds:["rock_002"]};
 const directions=[
  {direction:"north",canInspect:true,objectId:"rock_002"},

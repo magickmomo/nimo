@@ -104,7 +104,7 @@ test("real actor loop exposes program only when enabled, commits, reads, revises
    const tokens=p=>encoder.encode(JSON.stringify(p,(_k,v)=>v?.type==="input_image"?{type:v.type,detail:v.detail}:v)).length;
    const estimates=candidate.map(tokens);
    console.log("Offline text-token estimate (excludes image tokens, fuller="+fuller+")",baseline.map(tokens),estimates);
-   assert.ok(Math.max(...estimates)<=6000,"Text-only estimate exceeds decision ceiling");
+   assert.ok(Math.max(...baseline.map(tokens),...estimates)<=6000,"Text-only estimate exceeds decision ceiling in either arm");
   }
  }
 });

@@ -68,10 +68,11 @@ the owner ledger still holds the underlying authored artwork. Old data has
 no group fields and renders identically.
 
 The actor gets the small language guide and a group card only while the
-program action is offered. The exact live-menu schema avoids charging for
-unavailable action schemas on these drawing turns. This may reduce schema
-cache reuse during art sessions but does not remove legal non-art actions.
-The ordinary stable request and budgets are unchanged when disabled.
+program action is offered. Both drawing engines use the exact live-menu
+schema during an open sketch to stay within the text budget without charging
+for unavailable action schemas. This may reduce schema cache reuse during art
+sessions but does not remove legal non-art actions. Outside active sketches,
+the ordinary stable schema and budgets are unchanged.
 Do not enable vision or the new engine until measured provider input fits
 the 6,000-token limit on ordinary and fuller-menu active turns.
 
