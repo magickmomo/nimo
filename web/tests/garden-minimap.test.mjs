@@ -20,7 +20,7 @@ function load(path){
       if(name.endsWith(".css"))return {};
       if(!name.startsWith("."))return nodeRequire(name);
       const target=resolve(dirname(path),name);
-      return load(existsSync(target+".ts")?target+".ts":target+".tsx");
+      return load(existsSync(target)?target:existsSync(target+".ts")?target+".ts":target+".tsx");
     },module,module.exports);
   return module.exports;
 }

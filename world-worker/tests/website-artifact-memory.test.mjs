@@ -136,6 +136,10 @@ test("matched ordinary actor contexts recall relevant sites away from Terminal w
 });
 
 test("matched fuller contexts preserve the existing tool menu, recall before the hourly choice and at Terminal, and fit the text ceiling",async t=>{
+ // Exercise the scheduled path at a fixed awake time regardless of when CI runs.
+ const RealDate=Date,awake=new RealDate(at);awake.setUTCHours(12,0,0,0);
+ globalThis.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[awake.getTime()]));}static now(){return awake.getTime();}};
+ t.after(()=>{globalThis.Date=RealDate;});
  const pairs={actor:[],terminal:[],planner:[]};
  for(const mode of Object.keys(pairs))for(const enabled of [false,true]){
   const {env,sqlite}=fixture(t,true);
