@@ -630,3 +630,24 @@ test("project text at the contract boundaries persists without truncation on the
    {next_step:nextStep,progress_note:progressNote,status:"active"});
  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='PROJECT_NOTES_EDITED'").get().n,1);
 });
+
+
+// Reduced replay of traces 31745 and 31838: a spent reflection and an
+// unavailable terminal action were still represented by the cached schema.
+test("exact action schema trial hides spent reflection and off-terminal drafts",async t=>{
+ const {env,sqlite}=setup(t,{EXACT_ACTION_SCHEMA:"true",REFLECTION_FOLLOW_THROUGH:"true"});
+ archive(t,env);
+ sqlite.prepare("INSERT INTO events(kind,content,action) VALUES('thought','Finished thinking about an observation.','THINK')").run();
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,req)=>{requests.push(JSON.parse(req.body));return reply(remember);});
+ assert.equal((await tick(env,true)).status,"ok");
+ const p=requests[0],ctx=JSON.parse(p.input[2].content);
+ const now=p.tools[0].parameters.properties.now.anyOf;
+ assert.ok(!now.some(v=>v.properties.action?.enum.includes("think")));
+ assert.ok(!has(p,"write_code_draft"));
+ assert.ok(!has(p,"harvest"));
+ assert.ok(has(p,"travel","object"));
+ const offered=Object.keys(travelMap(ctx)).map(Number);
+ assert.deepEqual(variants(p).find(v=>v.properties.action.enum.includes("travel")&&v.properties.kind?.enum.includes("object")).properties.target.enum,offered);
+ assert.equal(requests.length,1);
+});

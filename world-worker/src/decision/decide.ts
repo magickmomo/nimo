@@ -95,6 +95,7 @@ type DecisionEnv = BudgetEnv & {
   AGGREGATE_GOAL_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  EXACT_ACTION_SCHEMA?: string;
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
@@ -324,7 +325,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const leanContext=Boolean(fixedWorldPrompt&&env.LEAN_DECISION_CONTEXT==="true");
   const compactSpatial=Boolean(fixedWorldPrompt&&env.COMPACT_SPATIAL_CONTEXT==="true");
   const compactGardenEdit=compactSpatial&&Boolean(menu.worldEditing);
-  const fullerGardenEdit=compactGardenEdit&&(projects.filter(p=>p.status==="active"||p.status==="paused").length>1||recalledMemories.length>=3);
+  // The exact-schema trial also uses the existing compact rich-context
+  // representation when no garden editing card is present. Keep IDs, current
+  // objectives, evidence and live action parameters; only shorten prose.
+  const fullerGardenEdit=(compactGardenEdit||env.EXACT_ACTION_SCHEMA==="true"&&compactSpatial)&&(projects.filter(p=>p.status==="active"||p.status==="paused").length>1||recalledMemories.length>=3);
   const namedDestinations=new Set(menu.tools.includes("travel_to_object")?menu.travelObjectIds??[]:[]);
   const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
@@ -462,8 +466,9 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     // During active drawing or Terminal work, use the exact live-menu schema in both arms.
     // This trades some schema cache reuse for room for the recipe, canvas or catalogue,
     // without removing any currently legal action or adding a model call.
-    const recover=!fixedWorldPrompt||Boolean(state.retryOfferedActions)||Boolean(activeArt)||Boolean(menu.websiteCard);
-    tools=[genericQueueTool(pilot?pilot.options:menu,stableMode&&!state.retryOfferedActions?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
+    const exact=env.EXACT_ACTION_SCHEMA==="true";
+    const recover=exact||!fixedWorldPrompt||Boolean(state.retryOfferedActions)||Boolean(activeArt)||Boolean(menu.websiteCard);
+    tools=[genericQueueTool(pilot?pilot.options:menu,!exact&&stableMode&&!state.retryOfferedActions?stableMental:nativeChoices.filter(c=>["update_intention","think","remember","request","write_journal"].includes(c.name)),{websites:env.WEBSITE_PROJECTS_ENABLED==="true",utilities:env.CREATED_TOOLS_ENABLED==="true"||env.CREATED_TOOLS_DRY_RUN==="true",utilityExecution:env.CREATED_TOOLS_ENABLED==="true"&&env.CREATED_TOOLS_DRY_RUN!=="true"},recover)];
 
   }
   if(boundedGoalEnabled){
@@ -666,4 +671,5 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     return invalid(error,candidate?.name??(typeof proposedAction==="string"?proposedAction.toLowerCase():undefined));
   }
 }
+
 
