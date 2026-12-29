@@ -4,7 +4,7 @@ export type Selected={type:"problem"|"interest";goal:string;why:string;successCr
 export const HOUR_MS:number;
 export const successEvents:readonly string[];
 export function planningContext(context:Record<string,unknown>):Record<string,unknown>;
-export function compactBrowserPlanner(context:Record<string,unknown>):Record<string,unknown>;
+export function compactBrowserPlanner(context:Record<string,unknown>,allowDocuments?:boolean):Record<string,unknown>;
 export function plannerRequest(context:Record<string,unknown>,allowDocuments?:boolean):Record<string,unknown>;
 export function validatePlan(plan:unknown,allowDocuments?:boolean,allowDryRun?:boolean,websites?:boolean,browser?:boolean,worldEditing?:boolean,stableWebsites?:boolean):Selected;
 export function validatePlanForContext(plan:unknown,context:Record<string,unknown>,allowDocuments?:boolean):Selected;

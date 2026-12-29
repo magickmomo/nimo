@@ -194,6 +194,12 @@ test("planner preserves a new plot_status proposal without confusing existing to
  const review={kind:"tool",action:"CREATED_TOOL_TEST_REQUESTED",content:"Test requested for plot-status (revision 3). Code execution is disabled; nothing ran or passed."};
  assert.equal(matchesCompletionEvent(pinned[1],review,{}),false);
  assert.equal(matchesCompletionEvent(pinned[1],{...review,content:review.content.replace("revision 3","revision 2")},{}),true);
+ const legacy={...saved,content:"Saved utility draft plot-status."};
+ assert.equal(matchesCompletionEvent(events[0],legacy,{}),true);
+ assert.equal(matchesCompletionEvent(pinReceipt(events,0,legacy)[1],review,{}),false);
+ assert.equal(matchesCompletionEvent(events[0],{...saved,content:"Registered plot-status"},{}),false);
+ assert.equal(matchesCompletionEvent(events[0],{...saved,content:saved.content+" Test this revision before registering."},{}),true);
+ assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,completionProof:{...plan.selected.completionProof,events:[plan.selected.completionProof.events[0],{action:"CREATED_TOOL_TEST_REQUESTED",contains:"different-tool"}]}}},context,false),/utility ID|completion proof/);
 });
 
 test("planner advertises goal limit and replay accepts stable website proof",async()=>{
@@ -203,7 +209,7 @@ test("planner advertises goal limit and replay accepts stable website proof",asy
  const plan={...answer,selected:{...answer.selected,completionProof:proof}};
  assert.match(plannerRequest(context).text.format.schema.properties.selected.properties.goal.description,/240/);
  for(const n of [239,240])assert.equal(validatePlanForContext({...plan,selected:{...plan.selected,goal:"a".repeat(n)}},context).goal.length,n);
- assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,goal:"a".repeat(276)}},context),/goal length/);
+ for(const n of [241,276])assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,goal:"a".repeat(n)}},context),/goal length/);
  assert.throws(()=>validatePlanForContext(plan,{websites:{stableGoals:false}}),/completion proof/);
 });
 
@@ -212,4 +218,21 @@ test("actual store ID contributes to repeated information needs",async()=>{
  const at=raw.at;
  const event={kind:"tool",action:"INSPECT_OK",created_at:at,content:"INSPECT OK: store_001. General store."};
  assert.deepEqual(repeatedUtilityNeeds([event,event],at),[{need:"shop inspection",checks:2,distinctTargets:1,decision:"what to sell"}]);
+});
+
+// In the busy planner case, the complete request includes the schema and
+// instructions, not just state bytes. The byte proxy is not measured usage.
+test("full browser planner request fits conservative wire budget without hiding current observations",()=>{
+ const at="2026-12-29T10:09:00.000Z";
+ const history=Array.from({length:9},(_,i)=>({id:i+1,kind:"tool",action:"INSPECT_OK",created_at:at,content:"INSPECT OK: plot_001. Empty bed."}));
+ const objects=Array.from({length:40},(_,i)=>({id:"object_"+i,kind:"tree",x:i%16,y:1,label:"Tree "+i,note:"A long observation of the garden. ".repeat(12)}));
+ const memories=Array.from({length:24},(_,i)=>({id:i,subject:"garden "+i,statement:"A useful remembered outcome. ".repeat(20),confidence:0.9,status:"established"}));
+ const raw={at,history:[...history,...Array.from({length:71},(_,i)=>({id:i+10,kind:"tool",action:"INSPECT_OK",created_at:at,content:"Observed the garden. ".repeat(20)}))],projects:[],memories,objects,tools:["inspect"],menu:{tools:["inspect"]},documentsDisabled:true,utilities:{mode:"draft_only",existing:[]},websites:{stableGoals:true,browser:{remaining:3},existing:[]}};
+ const ctx=planningContext(raw),request=plannerRequest(ctx,false);
+ assert.ok(Buffer.byteLength(JSON.stringify(request))<=17800);
+ assert.equal(ctx.knownObjects.length,40);
+ assert.equal(ctx.recentOutcomeCounts.INSPECT_OK,80);
+ assert.deepEqual(ctx.utilities.repeatedNeeds,[{need:"plot status",checks:9,distinctTargets:1,decision:"when to water or harvest"}]);
+ assert.deepEqual(ctx.localMenu.tools,["inspect"]);
+ assert.equal(ctx.websites.browser.remaining,3);
 });

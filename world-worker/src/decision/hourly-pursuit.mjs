@@ -6,7 +6,7 @@ import {SALEABLE_ITEMS,itemDefinition,ITEM_REGISTRY as itemRegistryForProof} fro
 export const HOUR_MS=3600000;
 const MAX_SUCCESS_CRITERIA=6, MAX_GOAL_LENGTH=240;
 const utilityId=/^[a-z][a-z0-9-]{0,31}$/;
-const utilitySave=/^Saved utility draft ([a-z][a-z0-9-]{0,31})(?: \(revision ([1-9]\d*)\))?\.$/;
+const utilitySave=/^Saved utility draft ([a-z][a-z0-9-]{0,31})(?: \(revision ([1-9]\d*)\))?\.(?: Test this revision before registering\.)?$/;
 export const INSTRUCTIONS=`You are Nimo, living in a persistent digital garden. Decide what is worth pursuing over the coming hour.
 Use world state, capabilities, memories and projects together. Choose actions by their measured effects on the goal; repeating unchanged outcomes is not progress unless testing something new.
 Consider both problems you could improve and interests you could investigate or create around. You may combine capabilities creatively.
@@ -61,13 +61,16 @@ export function planningContext(c){
    else if(bytes()<=42000)break;
    else throw Error("Hourly context exceeds maximum");
  }
- return context.websites?.browser?compactBrowserPlanner(context):context;
+ return compactBrowserPlanner(context,allowDocuments);
 }
-// Keep the browser card and evidence while removing repeated observation fields
-// and compressing settled, searchable Oracle history in fuller browser contexts.
-export function compactBrowserPlanner(context){
- const bytes=()=>new TextEncoder().encode(JSON.stringify(context)).length;
- if(bytes()<=14500)return context;
+// Budget the complete request (instructions, format and context), not just
+// the user message. 17,800 wire bytes is a conservative ~5,934-token proxy,
+// not a provider tokenizer. Reserve the remainder for provider framing/model ID.
+// Essential current observations, identity and action menus are never clipped.
+export function compactBrowserPlanner(context,allowDocuments=true){
+ const target=17800;
+ const bytes=()=>new TextEncoder().encode(JSON.stringify(plannerRequest(context,allowDocuments))).length;
+ if(bytes()<=target)return context;
  const knownObjects=context.knownObjects?.map(o=>{
   const copy={...o};if(!copy.note)delete copy.note;if(!copy.latestComparison)delete copy.latestComparison;if(!copy.inspectionCount)delete copy.inspectionCount;
   if(!copy.latestObservation)delete copy.latestObservation;
@@ -76,19 +79,27 @@ export function compactBrowserPlanner(context){
  });
  const oracle=Array.isArray(context.oracle)?context.oracle.map(o=>["answered","unsourced"].includes(o.status)?{...o,question:text(o.question,90)}:o):context.oracle;
  context={...context,knownObjects,oracle};
- if(Array.isArray(context.oracle))while(bytes()>14500&&context.oracle.filter(o=>["answered","unsourced"].includes(o.status)).length>1){
+ if(Array.isArray(context.oracle))while(bytes()>target&&context.oracle.filter(o=>["answered","unsourced"].includes(o.status)).length>1){
    const i=context.oracle.findLastIndex(o=>["answered","unsourced"].includes(o.status));context.oracle.splice(i,1);
  }
- if(bytes()>14500&&context.previousPursuit&&context.previousPursuit.status&&context.previousPursuit.status!=="active"){
+ if(bytes()>target&&context.previousPursuit&&context.previousPursuit.status&&context.previousPursuit.status!=="active"){
   const {why,firstStep,successCriteria,...prior}=context.previousPursuit;context.previousPursuit=prior;
  }
- if(bytes()>14500){
+ if(bytes()>target){
   // Only optional explanatory duplication; actual current tool/menu and world
   // data remain authoritative. Settled questions remain available to recall.
   context.guide="16×16 persistent garden, one-based perception. Travel to adjacent targets; fruit regrows, learn food effects. Fullness 0–100, nine bag slots. Store buys; vending sells supplies. Well, can, seeds, plots and crops support farming. Flower picking needs two slots. Draw, revise and display artwork. Terminal saves code/projects and journal is separate. Oracle is asynchronous and capped; search memory for earlier experiences. Creator/expansion requests are proposals. Rest, energy and curiosity follow settings; available actions depend on position and items.";
  }
- if(bytes()>14500&&context.recentEvidence?.length>6)context={...context,recentEvidence:context.recentEvidence.slice(0,6)};
- if(bytes()>14500&&context.memories?.length>4)context={...context,memories:context.memories.slice(0,4)};
+ if(bytes()>target&&context.recentEvidence?.length>6)context={...context,recentEvidence:context.recentEvidence.slice(0,6)};
+ if(bytes()>target&&context.memories?.length>4)context={...context,memories:context.memories.slice(0,4)};
+ // Object notes remain available through inspection/recall. Keep identity,
+ // current observation/comparison and the local menu; shorten prose first.
+ for(const limit of [45,0]){
+   if(bytes()<=target)break;
+   if(context.knownObjects?.some(o=>o.note))context={...context,knownObjects:context.knownObjects.map(o=>{
+     const {note,...rest}=o;return limit&&note?{...rest,note:text(note,limit)}:rest;
+   })};
+ }
  return context;
 }
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
@@ -260,8 +271,9 @@ export function bindSelectedEntities(selected,raw){
 export function pinReceipt(requirements,index,event){
  if(event.action==="CREATED_TOOL_OK"){
    const match=utilitySave.exec(event.content);
-   if(match?.[2]){
-     return requirements.map((r,i)=>i>index&&r.action==="CREATED_TOOL_TEST_REQUESTED"&&r.contains===match[1]?{...r,revision:Number(match[2])}:r);
+   if(match){
+     // A legacy save can be displayed, but cannot establish a matching revision.
+     return requirements.map((r,i)=>i>index&&r.action==="CREATED_TOOL_TEST_REQUESTED"&&r.contains===match[1]?{...r,revision:match[2]?Number(match[2]):0}:r);
    }
  }
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
