@@ -9,7 +9,7 @@ import {importSnapshot} from "./snapshot-experiment.mjs";
 import {sqliteAdapter,loadWorldWorker} from "./isolated-world.mjs";
 import {replay} from "./production-replay.mjs";
 import {outputText,saveEncryptedReport} from "./cognitive-private-report.mjs";
-import {validatePlan} from "./hourly-pursuit.mjs";
+import {validatePlanForContext} from "./hourly-pursuit.mjs";
 
 const {outputFiles}=await build({entryPoints:[new URL("../src/api-budget.ts",import.meta.url).pathname],bundle:true,write:false,format:"esm",platform:"node"});
 const {quote,emberCharge,cacheCharge,EMBER_MODEL}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
@@ -52,7 +52,7 @@ function planValidation(payload,data){
  const content=data.output?.filter(x=>x.type==="message").flatMap(x=>x.content??[]).filter(x=>x.type==="output_text").map(x=>x.text).join("");
  const ctx=JSON.parse(payload.input.at(-1).content);
  const parsed=JSON.parse(content);
- const selected=validatePlan(parsed,docEnabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0,!!ctx.worldEditing);
+ const selected=validatePlanForContext(parsed,ctx,docEnabled);
  return {metrics:{valid:true,proposalCount:parsed.candidates.length,hasProof:!!selected.completionProof},blind:parsed};
 }
 async function memoryPreview(db,worker,hour,reply){
@@ -197,3 +197,4 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  }catch{process.exitCode=1;log(JSON.stringify({status:"screen_failed",note:"No raw private data or provider error bodies exported."}));}
  finally{console.log=log;console.warn=warn;console.error=error;}
 }
+

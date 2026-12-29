@@ -4,7 +4,9 @@ import {documentAction,documentText,documentMemory,withoutDocumentEvents} from "
 // Shared pure planning contract for replay and live hourly planning.
 import {SALEABLE_ITEMS,itemDefinition,ITEM_REGISTRY as itemRegistryForProof} from "../../../shared/world-model/item-registry.ts";
 export const HOUR_MS=3600000;
-const MAX_SUCCESS_CRITERIA=6;
+const MAX_SUCCESS_CRITERIA=6, MAX_GOAL_LENGTH=240;
+const utilityId=/^[a-z][a-z0-9-]{0,31}$/;
+const utilitySave=/^Saved utility draft ([a-z][a-z0-9-]{0,31})(?: \(revision ([1-9]\d*)\))?\.$/;
 export const INSTRUCTIONS=`You are Nimo, living in a persistent digital garden. Decide what is worth pursuing over the coming hour.
 Use world state, capabilities, memories and projects together. Choose actions by their measured effects on the goal; repeating unchanged outcomes is not progress unless testing something new.
 Consider both problems you could improve and interests you could investigate or create around. You may combine capabilities creatively.
@@ -18,13 +20,14 @@ const text=(v,n)=>String(v??"").slice(0,n);
 // is an opportunity to consider, not a claim the inspection was wasted.
 export function repeatedUtilityNeeds(history,at){
  const start=Date.parse(at)-HOUR_MS,end=Date.parse(at);
- const domains={plot:["plot status","when to water or harvest"],tree:["tree stock","where to forage"],vending:["vending inspection","what to buy"],shop:["shop inspection","what to sell"]};
+ const domains={plot:["plot status","when to water or harvest"],tree:["tree stock","where to forage"],vending:["vending inspection","what to buy"],store:["shop inspection","what to sell"],shop:["shop inspection","what to sell"]};
  const counts=new Map();
  for(const e of history){
    const when=Date.parse(e.created_at);
    if(e.kind!=="tool"||e.action!=="INSPECT_OK"||!(when>=start&&when<=end))continue;
    const id=/^INSPECT OK: ([a-z]+_[a-z0-9]+)\./i.exec(e.content)?.[1]?.toLowerCase();
-   const domain=id&&id.split("_")[0];
+   const prefix=id&&id.split("_")[0];
+   const domain=prefix==="shop"?"store":prefix;
    if(!domain||!Object.hasOwn(domains,domain))continue;
    const value=counts.get(domain)??{count:0,targets:new Set()};
    value.count++;value.targets.add(id);counts.set(domain,value);
@@ -64,7 +67,7 @@ export function planningContext(c){
 // and compressing settled, searchable Oracle history in fuller browser contexts.
 export function compactBrowserPlanner(context){
  const bytes=()=>new TextEncoder().encode(JSON.stringify(context)).length;
- if(bytes()<=16000)return context;
+ if(bytes()<=14500)return context;
  const knownObjects=context.knownObjects?.map(o=>{
   const copy={...o};if(!copy.note)delete copy.note;if(!copy.latestComparison)delete copy.latestComparison;if(!copy.inspectionCount)delete copy.inspectionCount;
   if(!copy.latestObservation)delete copy.latestObservation;
@@ -73,17 +76,19 @@ export function compactBrowserPlanner(context){
  });
  const oracle=Array.isArray(context.oracle)?context.oracle.map(o=>["answered","unsourced"].includes(o.status)?{...o,question:text(o.question,90)}:o):context.oracle;
  context={...context,knownObjects,oracle};
- if(Array.isArray(context.oracle))while(bytes()>16000&&context.oracle.filter(o=>["answered","unsourced"].includes(o.status)).length>1){
+ if(Array.isArray(context.oracle))while(bytes()>14500&&context.oracle.filter(o=>["answered","unsourced"].includes(o.status)).length>1){
    const i=context.oracle.findLastIndex(o=>["answered","unsourced"].includes(o.status));context.oracle.splice(i,1);
  }
- if(bytes()>16000&&context.previousPursuit&&context.previousPursuit.status&&context.previousPursuit.status!=="active"){
+ if(bytes()>14500&&context.previousPursuit&&context.previousPursuit.status&&context.previousPursuit.status!=="active"){
   const {why,firstStep,successCriteria,...prior}=context.previousPursuit;context.previousPursuit=prior;
  }
- if(bytes()>16000){
+ if(bytes()>14500){
   // Only optional explanatory duplication; actual current tool/menu and world
   // data remain authoritative. Settled questions remain available to recall.
   context.guide="16×16 persistent garden, one-based perception. Travel to adjacent targets; fruit regrows, learn food effects. Fullness 0–100, nine bag slots. Store buys; vending sells supplies. Well, can, seeds, plots and crops support farming. Flower picking needs two slots. Draw, revise and display artwork. Terminal saves code/projects and journal is separate. Oracle is asynchronous and capped; search memory for earlier experiences. Creator/expansion requests are proposals. Rest, energy and curiosity follow settings; available actions depend on position and items.";
  }
+ if(bytes()>14500&&context.recentEvidence?.length>6)context={...context,recentEvidence:context.recentEvidence.slice(0,6)};
+ if(bytes()>14500&&context.memories?.length>4)context={...context,memories:context.memories.slice(0,4)};
  return context;
 }
 const candidate={type:"object",additionalProperties:false,required:["type","pursuit","evidence"],properties:{type:{type:"string",enum:["problem","interest"]},pursuit:{type:"string"},evidence:{type:"string"}}};
@@ -97,12 +102,12 @@ const completionProof=(allowDocuments,allowDryRun,websites,browser,worldEditing)
  events:{type:"array",items:object({action:{type:"string",enum:successEvents.filter(a=>(allowDocuments||a!=="WRITE_OK")&&(allowDryRun||a!=="CREATED_TOOL_TEST_REQUESTED")&&(websites?a!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(a))&&(browser||!browserEvents.includes(a))&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(a)))},contains:{type:["string","null"]}}),minItems:1,maxItems:5},
  minimumFullness:counter,minimumCoins:counter,maximumBagUsed:counter,
 })]});
-const selected=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string"},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"},minItems:1,maxItems:MAX_SUCCESS_CRITERIA},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser,worldEditing)});
+const selected=(allowDocuments,allowDryRun,websites,browser,worldEditing)=>object({type:{type:"string",enum:["problem","interest"]},goal:{type:"string",description:"At most "+MAX_GOAL_LENGTH+" characters."},why:{type:"string"},successCriteria:{type:"array",items:{type:"string"},minItems:1,maxItems:MAX_SUCCESS_CRITERIA},firstStep:{type:"string"},completionProof:completionProof(allowDocuments,allowDryRun,websites,browser,worldEditing)});
 export function plannerRequest(context,allowDocuments=true){
  const dryRun=context.utilities?.mode==="draft_only";
  const browser=Number(context.websites?.browser?.remaining)>0;
  const utilityGuidance=!context.utilities?"":dryRun
-   ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. For a review request use completionProof CREATED_TOOL_TEST_REQUESTED with contains equal to the exact utility ID."
+   ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. Use lowercase utility IDs (letters, digits, hyphens; start with a letter, max 32). Visible plot data contains id, stage and crop only. Use CREATED_TOOL_OK for a saved draft and CREATED_TOOL_TEST_REQUESTED for review, both with the exact ID."
    :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
  input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. "+(context.websites.stableGoals?"For website draft/review/validation/release milestones use contains=website:<exact slug>, including planned new slugs. This follows the same site across verified revisions. For an unspecified first draft only, WEBSITE_DRAFT_SAVED may have null contains.":"For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains.")+" Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. Match releaseProof exactly.":"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
@@ -113,16 +118,41 @@ export function validatePlan(plan,allowDocuments=true,allowDryRun=false,websites
  const active=plan?.selected;
  if(!Array.isArray(plan?.candidates)||plan.candidates.length<1||plan.candidates.length>3||
  !plan.candidates.every(c=>["problem","interest"].includes(c.type)&&validText(c.pursuit)&&validText(c.evidence))||
- !active||!["problem","interest"].includes(active.type)||!validText(active.goal,240)||!validText(active.why)||
+ !active||!["problem","interest"].includes(active.type)||!validText(active.goal,MAX_GOAL_LENGTH)||!validText(active.why)||
  !validText(active.firstStep)||!Array.isArray(active.successCriteria)||active.successCriteria.length<1||
  active.successCriteria.length>MAX_SUCCESS_CRITERIA||!active.successCriteria.every(c=>validText(c,240))||
- /^(?:rest|wait|do nothing|reflect|idle)(?:\s|$)/i.test(active.goal.trim()))throw Error("Invalid hourly pursuit");
+ /^(?:rest|wait|do nothing|reflect|idle)(?:\s|$)/i.test(active.goal.trim()))throw Error(!validText(active?.goal,MAX_GOAL_LENGTH)?"Invalid hourly pursuit: goal length":"Invalid hourly pursuit");
  const proof=active.completionProof;
  const limit=(v,max)=>v===null||Number.isSafeInteger(v)&&v>=0&&v<=max;
  if(proof!==null&&(!proof||!Array.isArray(proof.events)||!proof.events.length||proof.events.length>5||
-   !proof.events.every(e=>successEvents.includes(e?.action)&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(e.action))&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&(/^[a-f0-9]{24}$/.test(e.contains)||stableWebsites&&/^website:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.contains)&&e.contains.length<=42&&!e.contains.endsWith("-draft")&&e.contains!=="website:nimo-workshop"))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
+   !proof.events.every(e=>e?.revision===undefined&&successEvents.includes(e?.action)&&(worldEditing||!["WILDFLOWER_PATCH_MOVED","WILDFLOWER_PATCH_CLEARED"].includes(e.action))&&(browser||!browserEvents.includes(e.action))&&(!browserEvents.includes(e.action)||typeof e.contains==="string"&&/^[a-f0-9]{24}$/.test(e.contains))&&(websites?e.action!=="WEBSITE_PROJECT_OK":!websiteEvents.includes(e.action))&&(!websiteEvents.includes(e.action)||e.action==="WEBSITE_DRAFT_SAVED"&&e.contains===null||typeof e.contains==="string"&&(/^[a-f0-9]{24}$/.test(e.contains)||stableWebsites&&/^website:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e.contains)&&e.contains.length<=42&&!e.contains.endsWith("-draft")&&e.contains!=="website:nimo-workshop"))&&(allowDocuments||e.action!=="WRITE_OK")&&(e.contains===null||validText(e.contains,100))&&(e.action!=="CREATED_TOOL_TEST_REQUESTED"||allowDryRun&&typeof e.contains==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(e.contains)))||
    !limit(proof.minimumFullness,100)||!limit(proof.minimumCoins,1000000)||!limit(proof.maximumBagUsed,9)))throw Error("Invalid hourly pursuit completion proof");
  return active;
+}
+// Live and replay use the identical captured capability context.
+export function validatePlanForContext(plan,context,allowDocuments=true){
+ const utilities=context.utilities;
+ const proof=plan?.selected?.completionProof;
+ if(utilities?.mode==="draft_only"&&Array.isArray(utilities.existing)&&Array.isArray(proof?.events)){
+   const saves=proof.events.filter(e=>e?.action==="CREATED_TOOL_OK");
+   const reviews=proof.events.filter(e=>e?.action==="CREATED_TOOL_TEST_REQUESTED");
+   const old=saves[0]?.contains;
+   if(saves.length===1&&reviews.length===1&&typeof old==="string"&&old.includes("_")&&reviews[0].contains===old&&
+      proof.events.indexOf(saves[0])<proof.events.indexOf(reviews[0])&&/^[a-z][a-z0-9_-]{0,31}$/.test(old)){
+     const id=old.replaceAll("_","-");
+     if(utilityId.test(id)&&!utilities.existing.some(x=>x.id===old||x.id===id)){
+       const source=JSON.stringify(plan);
+       // Replace exact identifier tokens only. If the normalized spelling already
+       // occurs, the references may name two distinct tools: leave it for validation.
+       const borders=x=>new RegExp("(?<![a-zA-Z0-9_-])"+x+"(?![a-zA-Z0-9_-])","g");
+       if(!borders(id).test(source))plan=JSON.parse(source.replace(borders(old),id));
+     }
+   }
+ }
+ if(proof?.events?.some?.(e=>e?.action==="CREATED_TOOL_OK"&&!utilities))throw Error("Invalid hourly pursuit: utilities unavailable");
+ const selected=validatePlan(plan,allowDocuments,utilities?.mode==="draft_only",!!context.websites,Number(context.websites?.browser?.remaining)>0,!!context.worldEditing,!!context.websites?.stableGoals);
+ if(utilities?.mode==="draft_only"&&selected.completionProof?.events.some(e=>e.action==="CREATED_TOOL_OK"&&!utilityId.test(e.contains??"")))throw Error("Invalid hourly pursuit: utility ID");
+ return selected;
 }
 // Match committed event facts, not incidental words. The sale journal renders
 // inventory labels (e.g. Turnip), while the planner can use canonical item IDs.
@@ -154,9 +184,13 @@ export function matchesCompletionEvent(requirement,event,raw){
    return (move?current?.x+1===Number(match[2])&&current?.y+1===Number(match[3]):!current)&&
      (wanted===null||matchesEntityTarget(event.action,wanted,["patch:"+match[1]],[]));
  }
+ if(event.action==="CREATED_TOOL_OK"){
+   const match=utilitySave.exec(content);
+   return !!match&&wanted===match[1];
+ }
  if(event.action==="CREATED_TOOL_TEST_REQUESTED"){
    const match=/^Test requested for ([a-z][a-z0-9-]{0,31}) \(revision ([1-9]\d*)\)\. Code execution is disabled; nothing ran or passed\.$/.exec(content);
-   return !!match&&wanted===match[1];
+   return !!match&&wanted===match[1]&&(requirement.revision===undefined||requirement.revision===Number(match[2]));
  }
  if(event.action==="SELL_ITEM_OK"){
    const sale=/^SELL_ITEM OK: Sold ([1-9]\d*) × (.+?) for (\d+) coin\(s\); freed (\d+) bag slot\(s\)\.$/i.exec(content);
@@ -224,6 +258,12 @@ export function bindSelectedEntities(selected,raw){
  return selected.completionProof?{...selected,completionProof:{...selected.completionProof,events:bindRequirements(selected.completionProof.events,raw)}}:selected;
 }
 export function pinReceipt(requirements,index,event){
+ if(event.action==="CREATED_TOOL_OK"){
+   const match=utilitySave.exec(event.content);
+   if(match?.[2]){
+     return requirements.map((r,i)=>i>index&&r.action==="CREATED_TOOL_TEST_REQUESTED"&&r.contains===match[1]?{...r,revision:Number(match[2])}:r);
+   }
+ }
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
  const title=event.action==="SKETCH_STARTED"?/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(event.content)?.[1]:undefined;
  const target=requirements[index]?.contains;
@@ -251,7 +291,7 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
-  const plan=bindSelectedEntities(validatePlan(result,!raw.documentsDisabled,ctx.utilities?.mode==="draft_only",!!ctx.websites,Number(ctx.websites?.browser?.remaining)>0,!!ctx.worldEditing,!!ctx.websites?.stableGoals),raw);
+  const plan=bindSelectedEntities(validatePlanForContext(result,ctx,!raw.documentsDisabled),raw);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});

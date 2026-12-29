@@ -174,3 +174,42 @@ test("typed plot, patch and item identities cannot match a different kind or pre
  assert.equal(check("PICK_OK","object:tree_002",["object:tree_002","item:amber"],"PICK OK: amber from tree_002"),true);
  assert.equal(check("SELL_ITEM_OK","item:crop",["item:crop"],"SELL_ITEM OK: Sold 1 × Turnip for 3 coin(s); freed 1 bag slot(s)."),true);
 });
+
+// Minimal, non-private regression from the 29 Dec 10:09 archived planner response.
+test("planner preserves a new plot_status proposal without confusing existing tools",async()=>{
+ const {validatePlanForContext,pinReceipt}=await import("../src/decision/hourly-pursuit.mjs");
+ const plan={...answer,selected:{...answer.selected,goal:"Save a private utility named plot_status at terminal_001 that uses the read-only garden data to report each plot's crop, stage, planted and watered state and readiness, then request review/test for that exact plot_status utility.",firstStep:"Travel to terminal_001 and save plot_status.",completionProof:{events:[{action:"CREATED_TOOL_OK",contains:"plot_status"},{action:"CREATED_TOOL_TEST_REQUESTED",contains:"plot_status"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}};
+ const context={utilities:{mode:"draft_only",existing:[]}};
+ assert.throws(()=>validatePlan(plan,false,true),/completion proof/);
+ const result=validatePlanForContext(plan,context,false);
+ assert.match(result.goal,/plot-status/);
+ assert.equal(result.completionProof.events[1].contains,"plot-status");
+ assert.equal(plan.selected.completionProof.events[1].contains,"plot_status");
+ assert.throws(()=>validatePlanForContext(plan,{utilities:{mode:"draft_only",existing:[{id:"plot-status"}]}},false),/completion proof/);
+ const events=result.completionProof.events;
+ const saved={action:"CREATED_TOOL_OK",kind:"tool",content:"Saved utility draft plot-status (revision 2)."};
+ assert.equal(matchesCompletionEvent(events[0],saved,{}),true);
+ assert.equal(matchesCompletionEvent(events[0],{...saved,content:"Saved utility draft plot-status-v2 (revision 2)."},{}),false);
+ const pinned=pinReceipt(events,0,saved);
+ const review={kind:"tool",action:"CREATED_TOOL_TEST_REQUESTED",content:"Test requested for plot-status (revision 3). Code execution is disabled; nothing ran or passed."};
+ assert.equal(matchesCompletionEvent(pinned[1],review,{}),false);
+ assert.equal(matchesCompletionEvent(pinned[1],{...review,content:review.content.replace("revision 3","revision 2")},{}),true);
+});
+
+test("planner advertises goal limit and replay accepts stable website proof",async()=>{
+ const {validatePlanForContext}=await import("../src/decision/hourly-pursuit.mjs");
+ const context={websites:{stableGoals:true}};
+ const proof={events:[{action:"WEBSITE_REVIEWED",contains:"website:pollinator-snapshot-reflection"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null};
+ const plan={...answer,selected:{...answer.selected,completionProof:proof}};
+ assert.match(plannerRequest(context).text.format.schema.properties.selected.properties.goal.description,/240/);
+ for(const n of [239,240])assert.equal(validatePlanForContext({...plan,selected:{...plan.selected,goal:"a".repeat(n)}},context).goal.length,n);
+ assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,goal:"a".repeat(276)}},context),/goal length/);
+ assert.throws(()=>validatePlanForContext(plan,{websites:{stableGoals:false}}),/completion proof/);
+});
+
+test("actual store ID contributes to repeated information needs",async()=>{
+ const {repeatedUtilityNeeds}=await import("../src/decision/hourly-pursuit.mjs");
+ const at=raw.at;
+ const event={kind:"tool",action:"INSPECT_OK",created_at:at,content:"INSPECT OK: store_001. General store."};
+ assert.deepEqual(repeatedUtilityNeeds([event,event],at),[{need:"shop inspection",checks:2,distinctTargets:1,decision:"what to sell"}]);
+});
