@@ -1,3 +1,4 @@
+import {currentMilestoneCondition,type PursuitProgress} from "./hourly-pursuit.mjs";
 import {PROGRAM_GUIDANCE,programCard,programGroups} from "./drawing-program";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
@@ -5,7 +6,7 @@ import {decideActionResolution} from "./action-resolution-decision";
 import {decideWebsiteInteraction} from "./website-interaction-decision";
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
-import {boundedGoalSchema,boundedGoalGuidance,parseContract,type GoalContract} from "./bounded-goal";
+import {boundedGoalSchema,boundedGoalGuidance,parseContract,milestones,type GoalContract} from "./bounded-goal";
 import {goalReviewFields,goalReviewTrigger,resolveGoalReview,type GoalReviewState,type GoalReviewReply} from "./goal-review";
 import {WEBSITE_ACTION,TERMINAL_ACTION} from "../action-menu";
 import {genericQueueTool,unpackGenericChoice,genericAvailability,GENERIC_ACTION_GUIDANCE} from "./generic-actions";
@@ -96,6 +97,7 @@ type DecisionEnv = BudgetEnv & {
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
   EXACT_ACTION_SCHEMA?: string;
+  ADAPTIVE_PURSUIT_CONTEXT?: string;
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECALL?: string;
   EVIDENCE_IDS_IN_CONTEXT?: string;
@@ -105,7 +107,7 @@ export type DecisionContext = {
   artifactRecall?:readonly import("../memory/website-artifacts").WebsiteRecall[];
   travel?:TravelOptions;
   experimentalGoalReview?:boolean;
-  hourlyPursuit?: {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number;utilityDraftReview?:string};
+  hourlyPursuit?: {goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number;utilityDraftReview?:string}&Omit<PursuitProgress,"firstStep">;
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
@@ -156,11 +158,11 @@ export async function decide(env: DecisionEnv, {
     const verifiedMilestones=hourlyPursuit&&active?.status==="active"&&active.selected?.goal===hourlyPursuit.goal
       ?{matched:active.receipts.length,required:active.selected.completionProof?.events.length??null}:undefined;
     const pursuit=hourlyPursuit?{goal:hourlyPursuit.goal,why:hourlyPursuit.why,successCriteria:hourlyPursuit.successCriteria,
-      firstStep:hourlyPursuit.firstStep,expiresAt:hourlyPursuit.expiresAt,...(verifiedMilestones?{verifiedMilestones}:{})}:undefined;
+      firstStep:hourlyPursuit.firstStep,expiresAt:hourlyPursuit.expiresAt,...(hourlyPursuit.verifiedMilestones||verifiedMilestones?{verifiedMilestones:hourlyPursuit.verifiedMilestones??verifiedMilestones}:{}),...(hourlyPursuit.nextMilestone?{nextMilestone:hourlyPursuit.nextMilestone}:{})}:undefined;
     return decideWebsiteInteraction(env,fullMenu.websiteInteraction,state.currentGoal,{onUsage,onRequest},pursuit);
   }
   if(state.pendingActionResolution&&!pendingMessage&&!urgentNeed)
-    return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest});
+    return decideActionResolution(env,state.pendingActionResolution,fullMenu,state.currentGoal,{onUsage,onRequest},env.ADAPTIVE_PURSUIT_CONTEXT==="true"?hourlyPursuit:undefined);
   const curiosityEnabled=env.CURIOSITY_ENABLED!=="false";
   const system = `You are Nimo. Choose your next action.
 You inhabit a persistent 16×16 world. Coordinates are one-based; north decreases y, east increases x. Perception is current; memories are historical. Only availableActions grants permission; capabilityCatalogue describes prerequisites, not permissions. A missing action may be available elsewhere or later. Learn from perception, verified outcomes and memories.
@@ -333,6 +335,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const boundedGoalEnabled=reasoningModel&&integrated&&!pendingMessage&&!goalReviewEnabled&&env.BOUNDED_GOALS==="true";
   const reviewTrigger=goalReviewEnabled?goalReviewTrigger(state.currentGoal,priorGoalReview,progress,state.tickCount):null;
   const bound=state.boundedGoal?.goal===state.currentGoal?state.boundedGoal:null;
+  const boundedCondition=env.ADAPTIVE_PURSUIT_CONTEXT==="true"&&bound
+    ?currentMilestoneCondition({action:milestones[bound.contract.outcomes[bound.evidence.length]],contains:bound.contract.targets?.[bound.evidence.length]??null},{garden,food}):undefined;
   const lastBound=state.lastBoundedGoal;
   // Previous artwork titles should not prime ordinary decisions. An actual
   // open sketch or a self-chosen drawing contract makes them relevant again.
@@ -354,7 +358,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       ...(energyEnabled(env)?{energyPercent:energyPercent(state.emotions.energy),nookRecoveryMultiplier:1.5,
         ...(isWellRested(state.emotions.energy)?{blockedReason:WELL_RESTED_MESSAGE}:{})}:{})}}:{}),
     ...(boundedGoalEnabled?{goalLimit:bound?{remaining:bound.contract.outcomes.slice(bound.evidence.length),
-      targets:bound.contract.targets?.slice(bound.evidence.length)??null,at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress}:null,
+      targets:bound.contract.targets?.slice(bound.evidence.length)??null,at:bound.contract.at,turnsLeft:bound.contract.stopAfter-bound.withoutProgress,...(boundedCondition?{condition:boundedCondition}:{})}:null,
       ...(lastBound&&state.tickCount-lastBound.tick<4?{lastGoalResult:{goal:lastBound.goal,status:lastBound.status}}:{})}:{}),
     ...(goalReviewEnabled?{goalCompletion:{criteria:priorGoalReview?.criteria??null,reviewDue:reviewTrigger,
       previousAssessment:priorGoalReview?.lastAssessment??null,completionReceipt:priorGoalReview?.completionReceipt

@@ -5,7 +5,7 @@ import {websiteStepTool,type WebsiteInteraction} from "../website-interaction";
 
 type Hooks={onRequest:(payload:unknown)=>void;onUsage:(usage:Record<string,number>)=>void};
 type WebsiteDecisionEnv=BudgetEnv&{OPENAI_API_KEY:string;OPENAI_MODEL?:string};
-type WebsitePursuit={goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number;verifiedMilestones?:{matched:number;required:number|null}};
+type WebsitePursuit={goal:string;why:string;successCriteria:string[];firstStep:string;expiresAt:number;verifiedMilestones?:{matched:number;required:number|null};nextMilestone?:{action:string;target:string|null;condition?:string}};
 // One small contextual model call replaces the ordinary actor turn. It
 // cannot select another website, launch movement, or claim a publication.
 export async function decideWebsiteInteraction(env:WebsiteDecisionEnv,session:WebsiteInteraction,goal:string|null,hooks:Hooks,hourlyPursuit?:WebsitePursuit){
@@ -42,3 +42,4 @@ export async function decideWebsiteInteraction(env:WebsiteDecisionEnv,session:We
  const tool=decisionStage("plan_step_invalid",()=>websiteStepTool(session,args));
  return actionDecision(tool,goal);
 }
+

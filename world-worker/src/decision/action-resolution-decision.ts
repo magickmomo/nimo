@@ -10,7 +10,7 @@ type Hooks={onRequest:(payload:unknown)=>void;onUsage:(usage:Record<string,numbe
 // Replaces the normal decision request on the next eligible turn, not an
 // additional call in the selecting turn. Only the allowed options are sent.
 export async function decideActionResolution(env:ResolutionEnv,pending:PendingActionResolution,menu:ActionMenu,
-  goal:string|null,hooks:Hooks){
+  goal:string|null,hooks:Hooks,hourlyPursuit?:{goal:string;nextMilestone?:{action:string;target:string|null;condition?:string}}){
   const current=resolveAction(pending,menu);
   if(current.status==="blocked")return actionDecision({name:"cancel_action_resolution",reason:"unavailable"},goal);
   if(current.status==="ready")return {...actionDecision(current.tool,goal),actionResolutionConfirmed:true as const};
@@ -18,7 +18,7 @@ export async function decideActionResolution(env:ResolutionEnv,pending:PendingAc
   const reasoning=/^gpt-(?:5|6)(?:[.-]|$)/.test(model);
   const schema={type:"object",properties:{choice:{type:"string",enum:[...current.options.map(v=>v.id),"cancel"]}},
     required:["choice"],additionalProperties:false};
-  const prompt=JSON.stringify({question:current.question,goal,options:current.options.map(({id,label})=>({id,label})),cancel:"Cancel this action."});
+  const prompt=JSON.stringify({question:current.question,goal,...(hourlyPursuit?{hourlyPursuit:{goal:hourlyPursuit.goal,nextMilestone:hourlyPursuit.nextMilestone}}:{}),options:current.options.map(({id,label})=>({id,label})),cancel:"Cancel this action."});
   const instruction="You are Nimo. Continue your selected action by choosing one offered option, or cancel. Do not choose another action.";
   const payload=reasoning?{model,input:instruction+"\n"+prompt,reasoning:{effort:"low"},max_output_tokens:1000,
     tools:[{type:"function",name:"resolve_action",strict:true,parameters:schema}],tool_choice:"required",parallel_tool_calls:false}
@@ -45,3 +45,4 @@ export async function decideActionResolution(env:ResolutionEnv,pending:PendingAc
   const tool=decisionStage("plan_step_invalid",()=>resolveChoice(current.options,choice));
   return tool?{...actionDecision(tool,goal),actionResolutionConfirmed:true as const}:actionDecision({name:"cancel_action_resolution",reason:"cancelled"},goal);
 }
+

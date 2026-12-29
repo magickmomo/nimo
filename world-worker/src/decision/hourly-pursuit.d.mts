@@ -13,3 +13,7 @@ export function matchesCompletionEvent(requirement:Proof["events"][number],event
 export function bindSelectedEntities(selected:Selected,raw:Record<string,unknown>):Selected;
 export function pinReceipt(requirements:Proof["events"],index:number,event:{action:string|null;content:string;entities?:EntityRef[]}):Proof["events"];
 
+
+export type PursuitProgress={verifiedMilestones?:{matched:number;required:number};nextMilestone?:{action:string;target:string|null;condition?:string};firstStep?:string};
+export function projectPursuitProgress(proof:Proof|null,matched:number,raw:Record<string,unknown>,requirements?:Proof["events"]):PursuitProgress;
+export function currentMilestoneCondition(requirement:Proof["events"][number]|undefined,raw:Record<string,unknown>):string|undefined;
