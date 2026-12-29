@@ -529,3 +529,79 @@ test("Ember High is opt-in for hourly planning, uses AI binding and keeps Luna f
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  assert.equal(requests.length,1);assert.equal(requests[0].model,"gpt-6-luna");
 });
+
+
+// Same reduced production harvest/eat regression (24930/24931, trace 31455)
+// in fresh, isolated Worker copies. All responses are fixed; this measures the
+// request contract and replay outcome, not the model's counterfactual choices.
+test("matched offline pursuit trials capture complete routine and fuller requests",async t=>{
+ const reports=[];
+ const selected={...answer.selected,goal:"Harvest and sell a carrot",firstStep:"Harvest the carrot",
+  successCriteria:["Harvest a carrot and sell it"],completionProof:{events:[
+   {action:"HARVEST_CROP_OK",contains:"plot:plot_001"},{action:"SELL_ITEM_OK",contains:"item:carrot"}],
+   minimumFullness:null,minimumCoins:5,maximumBagUsed:null}};
+ for(const fuller of [false,true]){
+  const pair=[];
+  for(const arm of ["reference","exact","adaptive"]){
+   await t.test((fuller?"fuller":"routine")+" / "+arm,async t=>{
+    const f=fixture(t),requests=[];
+    Object.assign(f.env,{BOUNDED_GOALS:"true",DOCUMENT_ACTIONS_ENABLED:"false",REFLECTION_FOLLOW_THROUGH:"true",
+     HOURLY_PLANNER_MODEL:"meta/muse-ember-1.1",WORLD_EDITING_ENABLED:"true",ACTION_OUTCOME_RECALL:"contextual",DRAWING_FEEDBACK:"spatial",
+     CONDITIONAL_ART_HISTORY:"true",AGGREGATE_GOAL_PROGRESS:"true",CREATED_TOOLS_DRY_RUN:"true",CREATED_TOOLS_ENABLED:"false",
+     EXACT_ACTION_SCHEMA:arm==="reference"?"false":"true",ADAPTIVE_PURSUIT_CONTEXT:arm==="adaptive"?"true":"false"});
+    if(fuller){
+     const {TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+     f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+     Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",WEBSITE_BROWSER_ENABLED:"true"});
+     f.env.WORKSHOP_WRITER={fetch:async()=>{throw Error("Unexpected Workshop action in offline replay");}};
+     f.env.WEBSITE_BROWSER={fetch:async()=>{throw Error("Unexpected browser action in offline replay");}};
+     for(let i=0;i<3;i++)f.sqlite.prepare("INSERT INTO nimo_projects(title,objective,next_step,status) VALUES(?,?,?,'active')").run("Study "+i,"Observe a different garden feature. ".repeat(6),"Compare the latest observation with a previous visit.");
+     for(let i=0;i<12;i++)f.sqlite.prepare("INSERT INTO consolidated_memories_v2(subject,statement,category,status,confidence) VALUES(?,?,'experience','established',0.9)").run("garden:lesson_"+i,"Observed changes in the garden across several visits. ".repeat(3));
+    }
+    f.sqlite.exec("DELETE FROM garden_inventory; DELETE FROM world_food_inventory; DELETE FROM wildflower_inventory; UPDATE vending_state SET coins=0;");
+    f.env.AI={run:async(model,p)=>{
+     assert.equal(model,"meta/muse-ember-1.1");
+     assert.ok(isPlan(p));requests.push({model,...p});
+     return {status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:5000,output_tokens:200}};
+    }};
+    t.mock.method(globalThis,"fetch",async(_url,init)=>{
+     const p=JSON.parse(init.body);requests.push(p);
+     assert.ok(!isPlan(p),"planner must use the mocked Ember binding");
+     return actorReply();
+    });
+    assert.equal((await tick(f.env)).status,"hourly_planned");
+    assert.equal(f.state().hourlyPlanning.status,"active");
+    f.advance(120000);
+    const ev=f.sqlite.prepare("INSERT INTO events(id,kind,action,content,created_at) VALUES(?,'tool',?,?,?)");
+    ev.run(24930,"HARVEST_CROP_OK","HARVEST_CROP OK: Harvested one carrot from plot_001",new Date().toISOString());
+    ev.run(24931,"EAT_OK","Ate carrot.",new Date().toISOString());
+    // The snapshot already has the committed harvest receipt from a prior tick.
+    f.sqlite.exec("UPDATE world SET state=json_set(state,'$.hourlyPlanning.receipts',json('[24930]'))");
+    assert.equal((await tick(f.env)).status,"ok");
+    assert.equal(requests.length,2,"no extra cognition call");
+    const [planner,actor]=requests;
+    const c=context(actor);
+    assert.equal(c.hourlyPursuit.goal,selected.goal);
+    assert.equal(f.state().hourlyPlanning.status,"active");
+    assert.deepEqual(f.state().hourlyPlanning.receipts,[24930]);
+    if(arm==="adaptive"){
+     assert.equal(c.hourlyPursuit.nextMilestone.condition,"Sale target is not in the current bag.");
+     assert.equal(c.hourlyPursuit.verifiedMilestones.matched,1);
+     assert.notEqual(c.hourlyPursuit.firstStep,selected.firstStep);
+    }else assert.equal(c.hourlyPursuit.firstStep,selected.firstStep);
+    const bytes=p=>Buffer.byteLength(JSON.stringify(p));
+    const approx=p=>Math.ceil(bytes(p)/3);
+    pair.push({arm,plannerBytes:bytes(planner),actorBytes:bytes(actor),plannerEstimatedTokens:approx(planner),actorEstimatedTokens:approx(actor),
+     model:actor.model,actorOutputLimit:actor.max_output_tokens,plannerModel:planner.model,plannerOutputLimit:planner.max_output_tokens});
+   });
+  }
+  assert.equal(pair.length,3);
+  for(const row of pair.slice(1)){
+   for(const key of ["model","actorOutputLimit","plannerModel","plannerOutputLimit"])assert.equal(row[key],pair[0][key]);
+   assert.equal(row.plannerBytes,pair[0].plannerBytes,"actor flags must not change the hourly plan request");
+  }
+  reports.push({scenario:fuller?"fuller-terminal":"routine",arms:pair});
+ }
+ // Heuristic only, not provider token usage; include the whole wire payload.
+ console.log("NIMO_MATCHED_OFFLINE_REQUEST_SIZES "+JSON.stringify({estimate:"ceil(UTF-8 JSON bytes / 3); not provider token count",reports}));
+});

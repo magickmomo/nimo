@@ -419,7 +419,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   let pickedFruitToEat:number|undefined;
   const livePlanner=!experiment&&(env.HOURLY_PURSUIT_ENABLED==="true"||state.hourlyPlanning?.status==="active");
   const hourlyContext=()=>({
-    at:now.toISOString(),websiteStableGoals:websiteStableGoalsEnabled(env),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
+    at:now.toISOString(),adaptivePursuitContext:env.ADAPTIVE_PURSUIT_CONTEXT==="true",websiteStableGoals:websiteStableGoalsEnabled(env),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
     sketchbook:{owned:sketchbook.owned,displayedId:sketchbook.displayedId,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
@@ -890,4 +890,5 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   else await releaseDecisionSlot();
   return { status: "ok", tickCount: next.tickCount, action: d.action, toolOutcome, ...(queuedNext?{queuedNext}: {}) };
 }
+
 

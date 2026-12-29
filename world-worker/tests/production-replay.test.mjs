@@ -375,3 +375,22 @@ test("funded behavioural replay uses the same Luna Low actor and independently r
  assert.ok(sent.some(s=>s.kind==="memory"&&s.model==="meta/muse-ember-1.1"&&s.max===4000));
  assert.equal(r.totalMicroGBP,r.arms.reduce((n,a)=>n+a.microGBP,0));
 });
+
+test("engineering trial uses the persisted Ember planner and keeps offline results private",async()=>{
+  const current=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
+  let calls=0;
+  const report=await replay({testConfig:current,sql,capturedAt,decisions:2,resumeAwake:true,resumeCopy:true,hourlyCadence:true,
+    engineeringTrial:{candidate:true,seconds:600,planner:payload=>{
+      calls++;assert.equal(payload.model,"meta/muse-ember-1.1");assert.equal(payload.reasoning.effort,"high");
+      return {status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({
+        candidates:[{type:"interest",pursuit:"Observe",evidence:"Garden exists"}],
+        selected:{type:"interest",goal:"Inspect an object",why:"Learn about the garden",successCriteria:["An inspection succeeds"],firstStep:"Travel to an object",completionProof:null}
+      })}]}],usage:{input_tokens:0,output_tokens:0}};
+    }}});
+  assert.equal(calls,1);
+  assert.equal(report.plannerCalls.length,1);
+  assert.equal(report.plans[0].status,"selected");
+  assert.equal(report.decisions,2);
+  assert.equal(report.microGBP,null);
+  assert.ok(!JSON.stringify(report).includes("private sentinel"));
+});

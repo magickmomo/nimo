@@ -220,6 +220,41 @@ test("actual store ID contributes to repeated information needs",async()=>{
  assert.deepEqual(repeatedUtilityNeeds([event,event],at),[{need:"shop inspection",checks:2,distinctTargets:1,decision:"what to sell"}]);
 });
 
+// 29 Dec receipts 24930 (harvest), 24931 (eat), trace 31455 (empty plot).
+test("adaptive pursuit presents historical harvest and current missing carrot without prescribing a replacement goal",async()=>{
+ const {projectPursuitProgress,currentMilestoneCondition}=await import("../src/decision/hourly-pursuit.mjs");
+ const proof={events:[{action:"HARVEST_CROP_OK",contains:"plot:plot_001"},{action:"SELL_ITEM_OK",contains:"item:carrot"}],minimumFullness:null,minimumCoins:5,maximumBagUsed:null};
+ const state={garden:{inventory:[{kind:"trowel"}],plots:[{id:"plot_001",stage:"empty"}],coins:0}};
+ const projection=projectPursuitProgress(proof,1,state);
+ assert.deepEqual(projection.verifiedMilestones,{matched:1,required:2});
+ assert.equal(projection.nextMilestone.condition,"Sale target is not in the current bag.");
+ assert.equal(currentMilestoneCondition(proof.events[0],state),"The target plot is currently empty.");
+ assert.equal(currentMilestoneCondition(proof.events[0],{garden:{plots:[]}}),undefined);
+ assert.equal(projectPursuitProgress(proof,1,{garden:{inventory:[{kind:"carrot"}]}}).nextMilestone.condition,undefined);
+ assert.equal(proof.events.length,2);
+ assert.equal(proof.events[1].contains,"item:carrot");
+});
+
+test("replay retains partial receipts while counters are unmet and replaces the stale first step",async()=>{
+ const start=Date.parse(raw.at);
+ const proof={events:[{action:"HARVEST_CROP_OK",contains:"plot:plot_001"},{action:"SELL_ITEM_OK",contains:"item:carrot"}],minimumFullness:null,minimumCoins:5,maximumBagUsed:null};
+ const selected={...answer.selected,goal:"Harvest and sell a carrot",firstStep:"Harvest the carrot",completionProof:proof};
+ const run=hourlyController({choose:async()=>({...answer,selected})});
+ const context={...raw,adaptivePursuitContext:true,history:[],garden:{inventory:[],plots:[{id:"plot_001",stage:"ready"}],coins:0}};
+ await run(context,new Date(start));
+ const harvest={id:24930,kind:"tool",action:"HARVEST_CROP_OK",content:"HARVEST_CROP OK: Harvested one carrot from plot_001",entities:["plot:plot_001","item:carrot"],created_at:new Date(start+1000).toISOString()};
+ const ate={id:24931,kind:"tool",action:"EAT_OK",content:"Ate carrot.",created_at:new Date(start+2000).toISOString()};
+ const next=await run({...context,history:[ate,harvest],garden:{inventory:[],plots:[{id:"plot_001",stage:"empty"}],coins:0}},new Date(start+3000));
+ assert.equal(next.pursuit.goal,selected.goal);
+ assert.notEqual(next.pursuit.firstStep,selected.firstStep);
+ assert.equal(next.pursuit.verifiedMilestones.matched,1);
+ assert.equal(next.pursuit.nextMilestone.condition,"Sale target is not in the current bag.");
+ assert.equal(next.completed,undefined);
+ const later=await run({...context,history:[],garden:{inventory:[{kind:"carrot"}],coins:0}},new Date(start+4000));
+ assert.equal(later.pursuit.verifiedMilestones.matched,1);
+ assert.equal(later.pursuit.nextMilestone.condition,undefined);
+});
+
 // In the busy planner case, the complete request includes the schema and
 // instructions, not just state bytes. The byte proxy is not measured usage.
 test("full browser planner request fits conservative wire budget without hiding current observations",()=>{

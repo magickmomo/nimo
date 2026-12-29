@@ -249,21 +249,20 @@ export function matchesCompletionEvent(requirement,event,raw){
 }
 // Require distinct, committed post-selection receipts in chronological order.
 // Retain evidence across the hour even if the recent history window rolls over.
-function completionReceipts(proof,events,raw){
- if(!proof)return null;
+function proofProgress(proof,events,raw){
+ if(!proof)return {ids:[],complete:false,requirements:[]};
  const counter=(target,value,minimum)=>target===null||Number.isFinite(value)&&(minimum?value>=target:value<=target);
- if(!counter(proof.minimumFullness,raw.fullness,true)||!counter(proof.minimumCoins,raw.garden?.coins,true)||
-   !counter(proof.maximumBagUsed,raw.garden?.inventoryUsed,false))return null;
+ const countersMet=counter(proof.minimumFullness,raw.fullness,true)&&counter(proof.minimumCoins,raw.garden?.coins,true)&&counter(proof.maximumBagUsed,raw.garden?.inventoryUsed,false);
  const ordered=[...events.values()].sort((a,b)=>a.id-b.id);
  const ids=[];let cursor=0;let requirements=proof.events;
  for(let j=0;j<requirements.length;j++){
    const requirement=requirements[j];
    const i=ordered.findIndex((e,i)=>i>=cursor&&matchesCompletionEvent(requirement,e,raw));
-   if(i<0)return null;
+   if(i<0)break;
    ids.push(ordered[i].id);cursor=i+1;
    requirements=pinReceipt(requirements,j,ordered[i]);
  }
- return ids;
+ return {ids,complete:ids.length===requirements.length&&countersMet,requirements};
 }
 export function bindSelectedEntities(selected,raw){
  return selected.completionProof?{...selected,completionProof:{...selected.completionProof,events:bindRequirements(selected.completionProof.events,raw)}}:selected;
@@ -282,25 +281,60 @@ export function pinReceipt(requirements,index,event){
  return title&&ref&&target!==null&&target!==undefined&&matchesEntityTarget(event.action,target,event.entities??[],[title,...(event.sketchTitleAliases??[])])
    ?pinCreatedEntity(requirements,index,target,ref):requirements;
 }
+// Actor-facing progress from already-loaded observations. Receipts are historical;
+// blockers describe current resources. Neither alters Nimo's goal or completion proof.
+export function currentMilestoneCondition(requirement,raw){
+ if(!requirement?.contains)return undefined;
+ const target=requirement.contains.toLowerCase().replace(/^item:|^plot:/,"");
+ const local=raw.garden;
+ if(requirement.action==="SELL_ITEM_OK"){
+   const item=itemRegistryForProof[target];
+   if(!item||item.saleValue===null)return undefined;
+   const inventory=item.source==="garden_inventory"?local?.inventory:item.source==="world_food_inventory"?raw.food?.inventory:item.source==="wildflower_inventory"?raw.wildflowers?.inventory:undefined;
+   if(!Array.isArray(inventory))return undefined;
+   // Untyped crop means any produce in the legacy hourly proof.
+   const generic=requirement.contains==="crop";
+   const available=inventory.some(x=>generic?itemRegistryForProof[x.kind]?.category==="produce":x[item.sourceField]===target);
+   if(!available)return "Sale target is not in the current bag.";
+ }
+ if(["HARVEST_CROP_OK","PLANT_SEED_OK","WATER_PLOT_OK"].includes(requirement.action)){
+   const plot=local?.plots?.find(x=>x.id===target);
+   // A missing observation is unknown, never evidence of an empty plot.
+   if(plot&&typeof plot.stage==="string"){
+     if(requirement.action==="HARVEST_CROP_OK"&&plot.stage==="empty")return "The target plot is currently empty.";
+     if(requirement.action==="HARVEST_CROP_OK"&&plot.stage!=="empty"&&plot.ready===false)return "The target crop is not ready to harvest.";
+     if(requirement.action==="PLANT_SEED_OK"&&plot.stage!=="empty")return "The target plot is occupied.";
+     if(requirement.action==="WATER_PLOT_OK"&&plot.stage==="empty")return "The target plot is currently empty.";
+   }
+ }
+}
+export function projectPursuitProgress(proof,matched,raw,requirements=proof?.events){
+ if(!proof||!requirements)return {};
+ const next=requirements[matched];
+ const condition=currentMilestoneCondition(next,raw);
+ const verifiedMilestones={matched,required:requirements.length};
+ return {verifiedMilestones,...(next?{nextMilestone:{action:next.action,target:next.contains,...(condition?{condition}:{})}}:{}),
+   ...(matched>0||condition?{firstStep:next?"Reassess the next unmet milestone against current observations.":"Review the remaining world counters."}:{})};
+}
 export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
  let current=null, status=null, baselineId=0, evidence=new Map();
  return async (raw,now)=>{
   const ms=now.getTime();
-  let closedNow=false;
+  let closedNow=false, progress;
   if(current&&status==="active"){
     for(const e of raw.history){
       if((e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action)&&Number.isSafeInteger(e.id)&&
         e.id>baselineId&&Date.parse(e.created_at)>=Math.floor(current.startedAt/1000)*1000) evidence.set(e.id,e);
     }
-    const ids=completionReceipts(current.completionProof,evidence,{...raw,websiteStableGoals:raw.websiteStableGoals??raw.websites?.stableGoals});
-    if(ids){status="completed";closedNow=true;onClose({at:now.toISOString(),status,evidenceIds:ids});}
+    progress=proofProgress(current.completionProof,evidence,{...raw,websiteStableGoals:raw.websiteStableGoals??raw.websites?.stableGoals});
+    if(progress.complete){status="completed";closedNow=true;onClose({at:now.toISOString(),status,evidenceIds:progress.ids});}
     else if(ms>=current.expiresAt){status="expired";onClose({at:now.toISOString(),status,evidenceIds:[]});}
   }
   if(current&&ms<current.expiresAt){
     if(status!=="active")return {pursuit:undefined,rotated:closedNow,completed:closedNow};
     const {completionProof,startedAt,...pursuit}=current;
     const utilityDraftReview=completionProof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
-    return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
+    return {pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(completionProof,progress?.ids.length??0,raw,progress?.requirements):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
   const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
   const plan=bindSelectedEntities(validatePlanForContext(result,ctx,!raw.documentsDisabled),raw);
@@ -309,6 +343,6 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});
   const {completionProof:proof,startedAt:__,...pursuit}=current;
   const utilityDraftReview=proof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
-  return {pursuit:{...pursuit,...(utilityDraftReview?{utilityDraftReview}:{})},rotated:true};
+  return {pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(proof,0,raw):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:true};
 };
 }

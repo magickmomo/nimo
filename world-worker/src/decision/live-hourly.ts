@@ -9,7 +9,7 @@ import {recallActionOutcomes,type OutcomeRecallContext} from "../memory";
 import {budgetFetch,BudgetBlocked,EMBER_MODEL} from "../api-budget";
 import type {EntityRef} from "./entity-identity";
 import {withReceiptEntities} from "./receipt-identity-store";
-import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlanForContext,successEvents,matchesCompletionEvent,type Selected} from "./hourly-pursuit.mjs";
+import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlanForContext,successEvents,matchesCompletionEvent,projectPursuitProgress,type PursuitProgress,type Selected} from "./hourly-pursuit.mjs";
 
 type PursuitMemory={startedAt:number;status:HourlyState["status"];goal:string;type:Selected["type"]};
 export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
@@ -30,14 +30,14 @@ type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vendi
   food:{trees:NonNullable<OutcomeRecallContext["foodTrees"]>};
   projects:readonly {id:number;title:string;status:"active"|"paused"|"completed"|"abandoned";objective:string;next_step:string|null}[];
 };
-type ActorPursuit=Omit<Selected,"completionProof"|"type">&{type?:Selected["type"];expiresAt:number;utilityDraftReview?:string};
+type ActorPursuit=Omit<Selected,"completionProof"|"type">&Omit<PursuitProgress,"firstStep">&{type?:Selected["type"];expiresAt:number;utilityDraftReview?:string};
 export type HourlyResult={pursuit?:ActorPursuit;rotated:boolean;completed?:boolean;attempted?:boolean;lostLease?:boolean};
 const auditKey=(start:number)=>"hourly-pursuit/"+new Date(start).toISOString().slice(0,10)+"/"+start;
-const active=(state:HourlyState):HourlyResult=>{
+const active=(state:HourlyState,raw:Raw):HourlyResult=>{
  if(state.status!=="active"||!state.selected)return {rotated:false};
  const {completionProof,...pursuit}=state.selected;
  const utilityReview=completionProof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
- return {rotated:false,pursuit:{...pursuit,expiresAt:state.expiresAt,...(utilityReview?{utilityDraftReview:utilityReview}: {})}};
+ return {rotated:false,pursuit:{...pursuit,...(raw.adaptivePursuitContext===true?projectPursuitProgress(completionProof,state.receipts.length,raw):{}),expiresAt:state.expiresAt,...(utilityReview?{utilityDraftReview:utilityReview}: {})}};
 };
 
 async function save(env:Env,world:WorldState,lease:string,value:HourlyState,reset=false){
@@ -108,7 +108,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
      if(rotated)await closure(env,prior,now);
    }
  }
- if(prior&&ms<prior.expiresAt)return {...active(prior),rotated,completed};
+ if(prior&&ms<prior.expiresAt)return {...active(prior,raw),rotated,completed};
  if(env.API_BUDGET_ENABLED!=="true"||!env.ARCHIVES)return {rotated,completed};
  const previous=prior?.selected&&(allowDocuments||!documentText(JSON.stringify(prior.selected))&&!prior.selected.completionProof?.events.some(e=>e.action==="WRITE_OK"))?{...prior.selected,startedAt:prior.startedAt,expiresAt:prior.expiresAt,status:prior.status}:null;
  const recentPursuits:PursuitMemory[]=[...(prior?.selected?[{startedAt:prior.startedAt,status:prior.status,goal:prior.selected.goal,type:prior.selected.type}]:[]),...(prior?.recentPursuits??[])].slice(0,3);

@@ -10,7 +10,7 @@ on:
       comparison:
         description: Control, matched experiment, or single canonical generic replay
         type: choice
-        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000, cognitive-behavior]
+        options: [control, compact-spatial, repeated-meals, project-loop, no-research-or-code, world-editing, generic-actions, generic-actor, cognitive-models, cognitive-credentials, cognitive-memory-4000, cognitive-behavior, engineering-behavior]
       cap:
         description: Total approved pence (0 runs offline probes only)
         required: true
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && inputs.comparison != 'cognitive-behavior' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: inputs.comparison != 'engineering-behavior' && inputs.comparison != 'cognitive-models' && inputs.comparison != 'cognitive-credentials' && inputs.comparison != 'cognitive-memory-4000' && inputs.comparison != 'cognitive-behavior' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: world-004
     timeout-minutes: 45
@@ -163,3 +163,78 @@ jobs:
             if(!response.ok||body?.success!==true)process.exitCode=1;
           } catch {console.log(JSON.stringify({status:'transport_error'}));process.exitCode=1;}
           JS
+
+  engineering-behavior:
+    if: (inputs.comparison == 'engineering-behavior' || inputs.comparison == 'cognitive-behavior') && github.ref == 'refs/heads/review/adaptive-intentions' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: world-004
+    timeout-minutes: 45
+    steps:
+      - name: Validate approved cap
+        env:
+          CAP: ${{ inputs.cap }}
+        run: |
+          [[ "$CAP" =~ ^(0|[1-9][0-9]?|100)$ ]] && (( CAP % 2 == 0 ))
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 4987cc57d62a896d547bae6dba5d66377ba3d05b
+          persist-credentials: false
+          path: reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install both isolated revisions
+        run: |
+          npm install --prefix candidate/world-worker --no-audit --no-fund
+          npm install --prefix reference/world-worker --no-audit --no-fund
+          cp candidate/world-worker/scripts/{engineering-behavior-replay,production-replay}.mjs reference/world-worker/scripts/
+      - name: Export one private read-only capture
+        working-directory: candidate/world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          ./node_modules/.bin/wrangler d1 export nimo-world --remote --output="$RUNNER_TEMP/world.sql" >"$RUNNER_TEMP/export.log" 2>&1
+          test -s "$RUNNER_TEMP/world.sql"
+          date -u +%FT%TZ > "$RUNNER_TEMP/captured-at"
+      - name: Verify both revisions offline
+        run: |
+          umask 077
+          for arm in reference candidate; do
+            flags=()
+            if [[ "$arm" == candidate ]]; then flags+=(--candidate); fi
+            node "$arm/world-worker/scripts/engineering-behavior-replay.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --seconds 4200 --cap 0 "${flags[@]}" > "$RUNNER_TEMP/$arm-offline.json"
+          done
+          node -e 'const a=process.argv.slice(1).map(require);if(a[0].snapshot!==a[1].snapshot||!a.every(r=>r.stop==="complete"&&r.decisions>0&&r.plans.some(p=>p.status==="selected")&&r.plannerCalls.length>0))process.exit(1)' "$RUNNER_TEMP/reference-offline.json" "$RUNNER_TEMP/candidate-offline.json"
+      - name: Run matched three-hour replay
+        if: inputs.cap != '0'
+        env:
+          CAP: ${{ inputs.cap }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          for arm in reference candidate; do
+            flags=()
+            if [[ "$arm" == candidate ]]; then flags+=(--candidate); fi
+            node "$arm/world-worker/scripts/engineering-behavior-replay.mjs" --snapshot "$RUNNER_TEMP/world.sql" --at "$(cat "$RUNNER_TEMP/captured-at")" --cap "$(( CAP / 2 ))" "${flags[@]}" > "$RUNNER_TEMP/$arm-paid.json"
+          done
+      - name: Remove private capture
+        if: always()
+        run: rm -f "$RUNNER_TEMP/world.sql" "$RUNNER_TEMP/export.log" "$RUNNER_TEMP/captured-at"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineering-replay-summary
+          path: |
+            ${{ runner.temp }}/reference-offline.json
+            ${{ runner.temp }}/candidate-offline.json
+            ${{ runner.temp }}/reference-paid.json
+            ${{ runner.temp }}/candidate-paid.json
+          retention-days: 7
