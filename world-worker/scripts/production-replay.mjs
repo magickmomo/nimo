@@ -64,20 +64,26 @@ export function allowance(pence){
 const drawingArms=["drawing-baseline","drawing-guidance","drawing-spatial","drawing-visual"];
 const programArms=["drawing-program-control","drawing-program"];
 let busy=false;
-export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial}){
+export async function replay({sql,capturedAt,decisions=30,arm="control",respond,paidCapPence,testConfig,resumeAwake=false,resumeCopy=false,hourlyCadence=false,planRespond,artworkSink,cognitiveTrial,engineeringTrial}){
   const start=Date.parse(capturedAt);
   if(busy||!Number.isFinite(start)||!capturedAt.endsWith("Z")||
-    !Number.isInteger(decisions)||decisions<1||decisions>(cognitiveTrial?72:50)||
+    !Number.isInteger(decisions)||decisions<1||decisions>(engineeringTrial?90:cognitiveTrial?72:50)||
     !["control","recall-off","compact-spatial","compact-spatial-off","hourly-pursuit","world-editing-control","world-editing","generic-actions","generic-actor",...drawingArms,...programArms].includes(arm))throw Error("Invalid replay parameters");
   if(cognitiveTrial&&(
     arm!=="hourly-pursuit"||!hourlyCadence||typeof cognitiveTrial.auxiliary!=="function"||
     !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.plannerModel)||
     !["gpt-6-luna","meta/muse-ember-1.1"].includes(cognitiveTrial.memoryModel)))throw Error("Invalid cognitive trial");
+  if(engineeringTrial&&(cognitiveTrial||arm!=="control"||!hourlyCadence||!resumeAwake||!resumeCopy||typeof engineeringTrial.planner!=="function"))throw Error("Invalid engineering trial");
   const paid=paidCapPence!==undefined;
+  if(engineeringTrial&&paid&&paidCapPence>50)throw Error("Engineering arm cap exceeds 50p");
   if(paid&&(respond||planRespond||!process.env.OPENAI_API_KEY))throw Error("Paid mode requires a key and no stub");
   const budget=paid?allowance(paidCapPence):null;
   // Tests can replay a historical config without changing the live CLI guard.
   const vars=settings(testConfig);
+  if(engineeringTrial){
+    if(vars.HOURLY_PLANNER_MODEL!=="meta/muse-ember-1.1"||vars.HOURLY_PURSUIT_ENABLED!=="true")throw Error("Production planner settings changed");
+    vars.EXACT_ACTION_SCHEMA=vars.ADAPTIVE_PURSUIT_CONTEXT=engineeringTrial.candidate?"true":"false";
+  }
   if(arm==="recall-off")vars.ACTION_OUTCOME_RECALL="off";
   if(arm==="compact-spatial")vars.COMPACT_SPATIAL_CONTEXT="true";
   if(arm==="compact-spatial-off")vars.COMPACT_SPATIAL_CONTEXT="false";
@@ -192,6 +198,21 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
   const state=()=>JSON.parse(db.prepare("SELECT state FROM world WHERE id=1").get().state);
   const env={...vars,DB:sqliteAdapter(db),OPENAI_API_KEY:"offline",REPLAY_TRACE:"true",
     WORKSHOP_WRITER:{fetch:async()=>Response.json({status:"saved"})}};
+  if(engineeringTrial){
+    // Use the actual persisted live hourly planner. Only the provider and archive are replaced.
+    env.ARCHIVES={put:async(_key,body)=>{const a=JSON.parse(body);
+      if(a.format==="nimo-hourly-closure-v1")pursuitClosures.push({at:a.at,status:a.status,receiptCount:a.evidenceIds?.length??0});
+      if(a.format==="nimo-hourly-plan-v1"&&a.status!=="attempted")plans.push({at:a.at,status:a.status,hasProof:!!a.selected?.completionProof});
+    }};
+    env.AI={run:async(model,payload)=>{
+      if(model!==vars.HOURLY_PLANNER_MODEL||payload.reasoning?.effort!=="high"||payload.max_output_tokens!==6000||payload.text?.format?.name!=="hourly_pursuit"||!reservation||request)throw Error("Unexpected live planner request");
+      if(paid&&!budget.reserve(reservation.reserve)){stop="cap";throw Error("Insufficient allowance");}
+      const call={seconds:(ms-start)/1000,model,bytes:Buffer.byteLength(JSON.stringify(payload)),maxOutput:payload.max_output_tokens};
+      plannerCalls.push(call);
+      try{return await engineeringTrial.planner({model,...payload});}
+      catch(error){stop="planner_provider_error";throw error;}
+    }};
+  }
   busy=true;
   try{
     globalThis.Date=class extends RealDate{
@@ -225,7 +246,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
       }
       const payload=JSON.parse(init.body);
       if(String(url)!=="https://api.openai.com/v1/responses"||payload.model!==vars.OPENAI_MODEL||
-        payload.tools?.[0]?.name!=="decide_turn"||request||!reservation){
+        !(engineeringTrial?["decide_turn","resolve_action","choose_website_step"].includes(payload.tools?.[0]?.name):payload.tools?.[0]?.name==="decide_turn")||request||!reservation){
         stop="unsupported_request";
         throw Error("Replay only supports autonomous decisions");
       }
@@ -233,10 +254,12 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         stop="cap";throw Error("Insufficient allowance");
       }
       const userContent=Array.isArray(payload.input)?payload.input.findLast(message=>message.role==="user").content:null;
-      const context=JSON.parse(userContent===null?payload.input.slice(payload.input.indexOf("\n\n{")+2):
+      const specialized=engineeringTrial&&payload.tools?.[0]?.name!=="decide_turn";
+      const context=specialized&&userContent===null?JSON.parse(payload.input.slice(payload.input.indexOf("\n{")+1)):JSON.parse(userContent===null?payload.input.slice(payload.input.indexOf("\n\n{")+2):
         Array.isArray(userContent)?userContent.find(c=>c.type==="input_text").text:userContent);
       request={seconds:(ms-start)/1000,hash:sha256(init.body),bytes:Buffer.byteLength(init.body),
-        hasGoal:!!context.currentIntention,fullness:context.needsPercent.fullness,
+        hasGoal:!!(context.currentIntention??context.goal),fullness:context.needsPercent?.fullness??null,
+        ...(engineeringTrial?{tool:payload.tools[0].name,effort:payload.reasoning?.effort,maxOutput:payload.max_output_tokens,hasAdaptiveCondition:!!context.hourlyPursuit?.nextMilestone?.condition}:{}),
         memories:context.recentMemories?.length??0,projects:context.projects?.length??0};
       if(drawingReplay){
         request.imageCount=Array.isArray(userContent)?userContent.filter(c=>c.type==="input_image").length:0;
@@ -266,10 +289,10 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         return response;
       }
       // A transport probe only. Scripted decisions cannot establish behaviour.
-      const args=respond?await respond(payload,requests.length):{
+      const args=specialized?(payload.tools[0].name==="resolve_action"?{choice:"cancel"}:{choice:"exit",file:null,content:null,offset:null,date:null,files:null}):respond?await respond(payload,requests.length):{
         now:{action:"remember",text:"Offline replay probe",intentDisposition:"keep"},
         next:[],doneWhen:null,goalAssessment:null};
-      return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify(args)}],
+      return Response.json({output:[{type:"function_call",name:payload.tools[0].name,arguments:JSON.stringify(args)}],
         usage:{input_tokens:0,output_tokens:0}});
     };
     const initial=state();
@@ -280,24 +303,35 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     // Advance virtual time to the next scheduled wake.
     const ukHour=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",hour:"2-digit",hourCycle:"h23"});
     if(resumeAwake){
-      while(Number(ukHour.format(new Date(ms)))>=22||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
+      while(Number(ukHour.format(new Date(ms)))>=(engineeringTrial?19:22)||Number(ukHour.format(new Date(ms)))<6)ms=Math.floor(ms/60000)*60000+60000;
     }
     const resumedAt=new Date(ms).toISOString();
     if((resumeAwake||resumeCopy)&&(initiallyEnabled||resumeCopy))await resumeJourney(env.DB,new Date(ms));
     let waits=0;
-    while(!stop&&ms-start<86400000){
+    const deadline=engineeringTrial?ms+(engineeringTrial.seconds??10800)*1000:start+86400000;
+    while(!stop&&ms<deadline){
+      const plannerCount=plannerCalls.length;
       const before=state();
       // Drain the final decision's queued actions without buying another turn.
       if(requests.length>=decisions&&!before.actionSequence)break;
       request=step=outcome=reservation=charge=null;
       let result;
-      try{result=await tick(env,false,hourly);}catch(error){if(hourly){stop=stop??(String(error).includes("Hourly context exceeds maximum")?"planner_context_overflow":String(error).includes("Invalid hourly pursuit")?"invalid_hourly_pursuit":"planner_or_tick_error");break;}throw error;}
+      try{result=await tick(env,false,hourly);}catch(error){if(hourly||engineeringTrial){stop=stop??(String(error).includes("Hourly context exceeds maximum")?"planner_context_overflow":String(error).includes("Invalid hourly pursuit")?"invalid_hourly_pursuit":"planner_or_tick_error");break;}throw error;}
+      if(engineeringTrial&&plannerCalls.length>plannerCount){
+        const call=plannerCalls.at(-1);
+        if(paid){
+          if(!charge||charge.id!==reservation.id||charge.status!=="settled"){stop=stop??"planner_unsettled";break;}
+          budget.settle(charge.chargedMicropounds);
+          Object.assign(call,{input:charge.input,output:charge.output,microGBP:charge.chargedMicropounds});
+        }
+        call.status=plans.at(-1)?.status??"unknown";
+      }
       if(request&&paid){
         if(!charge||charge.id!==reservation.id||charge.status!=="settled"){
           stop="unsettled";break;
         }
         budget.settle(charge.chargedMicropounds);
-        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...((genericReplay||drawingReplay)?{output:charge.output}:{})});
+        Object.assign(request,{input:charge.input,cached:charge.cached,microGBP:charge.chargedMicropounds,...((genericReplay||drawingReplay||engineeringTrial)?{output:charge.output}:{})});
       }
       if(request)request.status=result.status;
       if(cognitiveTrial&&request?.trialMemoriesRecalled&&step?.accepted)recallAccepted++;
@@ -337,7 +371,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
         result.status==="action_in_progress"?0:Math.min(due||0,ms+60000));
     }
     const stats=metrics(steps);
-    const finished=!stop&&requests.length===decisions;
+    const finished=!stop&&(engineeringTrial?ms>=deadline||requests.length===decisions:requests.length===decisions);
     const measured=genericReplay?requests.filter(r=>Number.isSafeInteger(r.input)):[];
     const sum=(key)=>measured.reduce((total,r)=>total+(r[key]??0),0);
     const actionCache=genericReplay?{
@@ -380,7 +414,7 @@ export async function replay({sql,capturedAt,decisions=30,arm="control",respond,
     return {mode:paid?"model":"scripted",arm,snapshot:sha256(sql),capturedAt,
       settings:sha256(JSON.stringify(vars)),model:vars.OPENAI_MODEL,requested:decisions,
       initialGoal:!!initial.currentGoal,initialQueue:!!initial.actionSequence,resumedAt,initiallyEnabled,initialJourney,resumedManualCopy:resumeCopy&&!initiallyEnabled,
-      stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-start)/1000,
+      stop:stop??(finished?"complete":"time_limit"),waits,simulatedSeconds:(ms-(engineeringTrial?Date.parse(resumedAt):start))/1000,
       decisions:requests.length,rejected:requests.filter(r=>r.status==="model_error").length,
       ...stats,...editSummary(),...actionCache,...(trialSummary?{cognitiveTrial:trialSummary}:{}),...(drawing?{drawing}:{}),plans,plannerCalls,pursuitClosures,microGBP:budget?.total??null,
       microGBPPerOutput:paid&&stats.outputs&&finished?budget.total/stats.outputs:null,requests,steps};
