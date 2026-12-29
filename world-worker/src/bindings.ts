@@ -45,6 +45,7 @@ export type Env = BudgetEnv & {
   AGGREGATE_GOAL_PROGRESS?: string;
   ACTION_SEQUENCES?: string;
   INTEGRATED_ACTION_QUEUE?: string;
+  EXACT_ACTION_SCHEMA?: string;
   ACTION_OUTCOME_MEMORY?: string;
   ACTION_OUTCOME_RECORDING?: string;
   ACTION_OUTCOME_RECALL?: string;
@@ -62,4 +63,5 @@ export type Env = BudgetEnv & {
   WORLD_EDITING_ENABLED?: string;
   WORLD_INTERNAL_SECRET: string;
 };
+
 
