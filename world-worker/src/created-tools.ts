@@ -120,10 +120,10 @@ async function reserveRun(db:D1Database,now:Date){
 }
 async function saveUtility(db:D1Database,checked:ManageTool){
     const id=checked.toolId;
-    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0")
-      .bind(id,checked.description,checked.source,id).run();
-    if(!result.meta.changes)throw Error("Utility limit reached");
-    return "Saved utility draft "+id+".";
+    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0 RETURNING revision")
+      .bind(id,checked.description,checked.source,id).first<{revision:number}>();
+    if(!result)throw Error("Utility limit reached");
+    return "Saved utility draft "+id+" (revision "+result.revision+").";
 }
 export async function requestUtilityTest(db:D1Database,call:ManageTool|RunTool){
   const checked=validateCreatedTool(call);
