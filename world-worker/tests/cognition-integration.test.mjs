@@ -230,6 +230,7 @@ test("historical recall keeps journal and learned facts but excludes archived do
 });
 
 test("memory review receives filename mentions from journal entries but not archived note receipts",async t=>{
+ t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-22T13:00:00.000Z")});
  const {DB,sqlite}=isolatedWorld();t.after(()=>sqlite.close());
  sqlite.exec(`INSERT INTO events(kind,action,content,created_at) VALUES
  ('thought','WRITE_JOURNAL','I added robots.txt to the Crop Timer website','2026-12-22T12:10:00.000Z'),
