@@ -651,3 +651,22 @@ test("exact action schema trial hides spent reflection and off-terminal drafts",
  assert.deepEqual(variants(p).find(v=>v.properties.action.enum.includes("travel")&&v.properties.kind?.enum.includes("object")).properties.target.enum,offered);
  assert.equal(requests.length,1);
 });
+
+test("29 Dec regression: exact menu does not offer planting in an empty plot without seeds",async t=>{
+ const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",EXACT_ACTION_SCHEMA:"true"});
+ sqlite.exec("UPDATE world_position SET x=10,y=9; DELETE FROM garden_inventory WHERE kind IN ('seed_packet','carrot_seeds','tomato_seeds')");
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async(_url,req)=>{
+  const p=JSON.parse(req.body);requests.push(p);
+  const variants=p.tools[0].parameters.properties.now.anyOf.flatMap(n=>n.properties.choice?.anyOf??[]);
+  const plant=variants.find(v=>v.properties.action.enum.includes("plant")&&v.properties.kind?.enum.includes("plot"));
+  if(requests.length===1){assert.equal(plant,undefined);assert.match(JSON.parse(p.input[2].content).plantingBlocked,/No seed packets/);return reply(remember);}
+  assert.ok(plant.properties.target.enum.includes("plot_001"));
+  return reply({...remember,now:{choice:{action:"plant",kind:"plot",target:"plot_001"},goal:null,intentDisposition:"keep"}});
+ });
+ assert.equal((await tick(env,true)).status,"ok");
+ assert.equal(sqlite.prepare("SELECT planted_at FROM garden_plots WHERE id='plot_001'").get().planted_at,null);
+ sqlite.exec("INSERT INTO garden_inventory(kind) VALUES('carrot_seeds')");
+ assert.equal((await tick(env,true)).status,"ok");
+ assert.equal(sqlite.prepare("SELECT crop FROM garden_plots WHERE id='plot_001'").get().crop,"carrot");
+});

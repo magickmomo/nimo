@@ -1,3 +1,4 @@
+import {allotmentMenuTargets} from "./allotment-capabilities";
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 import type {ActionMenu} from "../action-menu";
 import {validateDecision,type Decision,type DecisionTool} from "../decision-schema";
@@ -31,9 +32,9 @@ function firstChoices(menu:ActionMenu){
   add("discard_fruit",menu.heldFruit);
   add("discard_wildflower",menu.heldFlowerKinds);
   add("buy_item",menu.vendingItemIds);
-  add("plant_seed",menu.plantPlotIds??menu.gardenPlotIds);
-  add("water_plot",menu.waterPlotIds);
-  add("harvest_crop",menu.harvestPlotIds??menu.gardenPlotIds);
+  add("plant_seed",allotmentMenuTargets(menu,"plant_seed"));
+  add("water_plot",allotmentMenuTargets(menu,"water_plot"));
+  add("harvest_crop",allotmentMenuTargets(menu,"harvest_crop"));
   add("sell_item",menu.saleItems);
   add("confirm_sale",Array.from({length:menu.saleQuote?.max??0},(_,i)=>String(i+1)));
   add("take_can",["well_001"]);
@@ -118,9 +119,9 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
     case "discard_fruit": return menu.heldFruit.includes(tool.fruit);
     case "eat_item": return !!menu.edibleItems?.includes(tool.item);
     case "buy_item": return menu.vendingItemIds.includes(tool.itemId);
-    case "plant_seed": return (menu.plantPlotIds??menu.gardenPlotIds).includes(tool.plotId);
-    case "water_plot": return !!menu.waterPlotIds?.includes(tool.plotId);
-    case "harvest_crop": return (menu.harvestPlotIds??menu.gardenPlotIds).includes(tool.plotId);
+    case "plant_seed": return (allotmentMenuTargets(menu,"plant_seed")).includes(tool.plotId);
+    case "water_plot": return allotmentMenuTargets(menu,"water_plot").includes(tool.plotId);
+    case "harvest_crop": return (allotmentMenuTargets(menu,"harvest_crop")).includes(tool.plotId);
     case "take_can":
     case "fill_can": return menu.gardenTools.includes(tool.name);
     case "confirm_sale": return !!menu.saleQuote&&tool.quantity>=1&&tool.quantity<=menu.saleQuote.max;

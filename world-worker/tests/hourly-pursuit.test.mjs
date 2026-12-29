@@ -271,3 +271,22 @@ test("full browser planner request fits conservative wire budget without hiding 
  assert.deepEqual(ctx.localMenu.tools,["inspect"]);
  assert.equal(ctx.websites.browser.remaining,3);
 });
+
+test("website publish/use requirements accept exact post-publish revision and reject unrelated releases",async()=>{
+ const {validatePlanForContext,pinReceipt}=await import("../src/decision/hourly-pursuit.mjs");
+ const slug="pollinator-snapshot-reflection",target="website:"+slug,release="a".repeat(40),other="b".repeat(40);
+ const events=[{action:"WEBSITE_RELEASE_COMMITTED",contains:target},{action:"WEBSITE_OPENED",contains:target}];
+ const plan={...answer,selected:{...answer.selected,goal:"Publish the reviewed site and open it",completionProof:{events,minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}};
+ const context={websites:{stableGoals:true,browser:{remaining:6},existing:[{id:slug,stage:"reviewed"}]}};
+ const selected=validatePlanForContext(plan,context);
+ const use={kind:"tool",action:"WEBSITE_OPENED",content:"Website browser WEBSITE_OPENED release proof "+"1".repeat(24)+".",websiteReceipt:{slug,revision:release,firstDraft:false}};
+ assert.equal(matchesCompletionEvent(selected.completionProof.events[1],use,{}),false);
+ const publish={kind:"tool",action:"WEBSITE_RELEASE_COMMITTED",content:"Website milestone WEBSITE_RELEASE_COMMITTED proof "+"2".repeat(24)+".",websiteReceipt:{slug,revision:release,firstDraft:false}};
+ const pinned=pinReceipt(selected.completionProof.events,0,publish);
+ assert.equal(matchesCompletionEvent(pinned[1],use,{}),true);
+ assert.equal(matchesCompletionEvent(pinned[1],{...use,websiteReceipt:{...use.websiteReceipt,revision:other}},{}),false);
+ assert.equal(matchesCompletionEvent(pinned[1],{...use,websiteReceipt:{...use.websiteReceipt,slug:"another-site"}},{}),false);
+ assert.equal(matchesCompletionEvent(pinned[1],{...use,websiteReceipt:undefined},{}),false);
+ assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,completionProof:{...plan.selected.completionProof,events:[events[1]]}}},context));
+ assert.throws(()=>validatePlanForContext({...plan,selected:{...plan.selected,completionProof:{...plan.selected.completionProof,events:[events[0],{...events[1],websiteRevision:release}]}}},context));
+});

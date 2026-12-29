@@ -1,3 +1,4 @@
+import {feasibleAllotmentTail} from "./allotment-capabilities";
 import {currentMilestoneCondition,type PursuitProgress} from "./hourly-pursuit.mjs";
 import {PROGRAM_GUIDANCE,programCard,programGroups} from "./drawing-program";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
@@ -345,7 +346,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
       .some(outcome=>outcome==="start_sketch"||outcome==="draw"||outcome==="finish_sketch"));
   const workingContext={
     ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
-    ...(menu.tools.includes("plant_seed")&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
+    ...(menu.gardenPlotIds.length>0&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:{...state.lastDecisionRejection,guidance:"Previous decision was rejected; no action ran. Correct the constraint using the live schema or choose a different offered action. Leave next empty for this recovery turn."}}:{}),
     ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
@@ -663,6 +664,10 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     const goalContract=boundedGoalEnabled?parseContract(decisionStage("tool_arguments_invalid",()=>JSON.parse(calls[0].arguments??"{}")).doneWhen,!menu.restDisabled):undefined;
     const bounded=boundedGoalEnabled?{boundedGoalEnabled:true as const,...(goalContract?{goalContract}:{})}:{};
     const queue=integratedSelection?integratedQueueTail(decision,integratedSelection.next):{};
+    if(env.EXACT_ACTION_SCHEMA==="true"&&queue.sequenceTail?.length){
+      const tail=feasibleAllotmentTail(decision.toolCall??null,queue.sequenceTail,garden);
+      if(tail.length!==queue.sequenceTail.length){queue.sequenceTail=tail;queue.sequenceTailDropped="plan_prerequisite_blocked";}
+    }
     if(decision.toolCall?.name===TERMINAL_ACTION||decision.toolCall?.name===WEBSITE_ACTION||decision.toolCall?.name==="manage_tool"||decision.toolCall?.name===DRAFT_ACTION||decision.toolCall?.name===PROPOSE_MARKER)return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),monologue:decision.toolCall.name,activity:decision.toolCall.name,
       goal:goalContract||assessment?.assessment?.status==="met"?decision.goal:state.currentGoal,identityUpdate:null,replyIntent:null,intentDisposition:"keep",...(intentionUpdate?{intentionUpdate}:{})};
     return {...decision,...queue,...bounded,...(assessment?{goalReview:assessment}:{}),...(structuredThought ? {structuredThought} : {}),

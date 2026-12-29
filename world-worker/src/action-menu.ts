@@ -1,3 +1,4 @@
+import {allotmentMenuTargets} from "./decision/allotment-capabilities";
 import {PROJECT_TEXT_LIMITS,PROJECT_NEXT_STEP_GUIDANCE,PROJECT_PROGRESS_GUIDANCE} from "./projects";
 import type { SaleQuote } from "./garden";
 import type { PriorityPolicy } from "./priority-policy";
@@ -238,7 +239,7 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     if(catalogue||menu.projectIds.length)variants.push(obj({name:{type:"string",enum:["update_project"]},projectId:{type:"integer",enum:menu.projectIds},
       nextStep:projectText("nextStep",PROJECT_NEXT_STEP_GUIDANCE),progressNote:projectText("progressNote",PROJECT_PROGRESS_GUIDANCE),status:{type:"string",enum:["active","paused","completed","abandoned"]}}));
     for(const name of ["take_can","fill_can"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]}}));}
-    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:name==="water_plot"?menu.waterPlotIds??[]:name==="harvest_crop"?remoteHarvestIds??menu.gardenPlotIds:menu.plantPlotIds??menu.gardenPlotIds}}));}
+    for(const name of ["plant_seed","water_plot","harvest_crop"]){if(catalogue||menu.tools.includes(name))variants.push(obj({name:{type:"string",enum:[name]},plotId:{type:"string",enum:catalogue?menu.gardenPlotIds:name==="harvest_crop"&&remoteHarvestIds?remoteHarvestIds:allotmentMenuTargets(menu,name as "plant_seed"|"water_plot"|"harvest_crop")}}));}
     if(catalogue||menu.tools.includes("sell_item"))variants.push(obj({name:{type:"string",enum:["sell_item"]},item:{type:"string",enum:menu.saleItems}}));
     if(catalogue||menu.saleQuote&&menu.tools.includes("confirm_sale"))variants.push(obj({name:{type:"string",enum:["confirm_sale"]},
       quantity:{type:"integer",enum:Array.from({length:menu.saleQuote?.max??0},(_,i)=>i+1)}}));

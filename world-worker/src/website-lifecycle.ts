@@ -1,17 +1,11 @@
 import type {Env} from "./bindings";
 import {prepareArtifactProfile,websiteMemoryEnabled,websiteStableGoalsEnabled,type ArtifactProfile,type WebsiteRecall} from "./memory/website-artifacts";
 import {websiteBrowserEnabled,websiteBrowserRemaining,websiteUseProof} from "./website-browser";
+import {validWebsiteSlug as validSlug,validWebsiteRevision as validRevision,websiteProofReference as proofRef} from "./decision/website-proof-contract";
 
 type Stage="empty"|"draft_saved"|"reviewed"|"validated"|"release_committed";
 type Row={slug:string;revision:string;stage:Stage;release_revision:string|null;released_draft_revision:string|null;updated_at:string};
-const validSlug=(v:unknown):v is string=>typeof v==="string"&&v.length<=34&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)&&v!=="nimo-workshop"&&!v.endsWith("-draft");
-const validRevision=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{40}$/.test(v);
 export const websiteLifecycleEnabled=(env:Env)=>env.WEBSITE_LIFECYCLE_ENABLED==="true"&&env.WEBSITE_PROJECTS_ENABLED==="true"&&env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER&&!!env.ARCHIVES;
-// Public journal sees only an opaque proof reference, not private slug/revision/source.
-async function proofRef(slug:string,revision:string){
- const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(slug+"@"+revision));
- return Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
-}
 function nextActions(stage:Stage,publishing:boolean){
  // The digest describes how to reopen the workspace and its next useful
  // milestones; the actual Terminal interaction provides the precise menu.
@@ -90,7 +84,7 @@ export async function recordWebsiteMilestone(env:Env,op:string,slug:unknown,resu
  // Keep last_insert_rowid() immediately after the event insert.
  const eventInsert=env.DB.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?)").bind("tool",message,event);
  const identity=stable?[env.DB.prepare("INSERT INTO website_receipt_identity(event_id,slug,revision,first_draft) VALUES(last_insert_rowid(),?,?,?)")
-   .bind(slug,revision,event==="WEBSITE_DRAFT_SAVED"&&firstDraft?1:0)]:[];
+   .bind(slug,event==="WEBSITE_RELEASE_COMMITTED"?release:revision,event==="WEBSITE_DRAFT_SAVED"&&firstDraft?1:0)]:[];
  const results=await env.DB.batch([update,eventInsert,...identity,...draftSeen,...profiles]);
  const id=results[1].meta.last_row_id;
  if(!Number.isSafeInteger(id)||id<=0)throw Error("Website receipt not confirmed");

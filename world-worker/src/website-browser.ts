@@ -1,6 +1,8 @@
 import type {Env} from "./bindings";
 import type {WebsiteAction} from "./website-projects";
 import type {WebsiteReceipt} from "./website-lifecycle";
+import {websiteStableGoalsEnabled} from "./memory/website-artifacts";
+import {validWebsiteRevision as revision,validWebsiteSlug as slugValid,websiteProofReference} from "./decision/website-proof-contract";
 
 export const websiteBrowserEnabled=(env:Env)=>env.WEBSITE_BROWSER_ENABLED==="true"&&!!env.WEBSITE_BROWSER&&!!env.ARCHIVES;
 export async function websiteBrowserRemaining(env:Env,now=new Date()){
@@ -10,8 +12,6 @@ export async function websiteBrowserRemaining(env:Env,now=new Date()){
 }
 export const browserActions=["browse","interact"] as const;
 type BrowserStep={op:"click"|"fill"|"select",target:number,value?:string};
-const revision=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{40}$/.test(v);
-const slugValid=(v:unknown):v is string=>typeof v==="string"&&v.length<=34&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)&&!v.endsWith("-draft")&&v!=="nimo-workshop";
 const bytes=(v:unknown)=>new TextEncoder().encode(JSON.stringify(v)).length;
 export function browserSteps(content:unknown):BrowserStep[]{
  if(typeof content!=="string"||content.length>1800)throw Error("Provide a bounded JSON array of website actions");
@@ -24,10 +24,7 @@ export function browserSteps(content:unknown):BrowserStep[]{
   return s as BrowserStep;
  });
 }
-export async function websiteUseProof(slug:string,release:string){
- const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(slug+"@"+release));
- return Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
-}
+export const websiteUseProof=websiteProofReference;
 type Control={target:number;tag:string;type:string;label:string;required?:boolean;hasValue?:boolean};
 function controls(v:unknown):v is Control[]{
  return Array.isArray(v)&&v.length<=12&&v.every(c=>c&&Number.isSafeInteger(c.target)&&c.target>=0&&c.target<=127&&typeof c.tag==="string"&&typeof c.type==="string"&&typeof c.label==="string"&&c.label.length<=100&&(c.required===undefined||typeof c.required==="boolean")&&(c.hasValue===undefined||typeof c.hasValue==="boolean"));
@@ -87,7 +84,8 @@ export async function executeWebsiteBrowser(env:Env,call:WebsiteAction,previous:
  let receipt:WebsiteReceipt|null=null;
  if(action){
   const message="Website browser "+action+" release proof "+proof+".";
-  const rows=await env.DB.batch([update,env.DB.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?)").bind("tool",message,action)]);
+  const identity=websiteStableGoalsEnabled(env)?[env.DB.prepare("INSERT INTO website_receipt_identity(event_id,slug,revision,first_draft) VALUES(last_insert_rowid(),?,?,0)").bind(call.slug,release)]:[];
+  const rows=await env.DB.batch([update,env.DB.prepare("INSERT INTO events(kind,content,action) VALUES(?,?,?)").bind("tool",message,action),...identity]);
   const id=rows[1].meta.last_row_id;if(!Number.isSafeInteger(id)||id<=0)throw Error("Browser receipt not confirmed");
   receipt={event:action,message,id};
  }else await update.run();

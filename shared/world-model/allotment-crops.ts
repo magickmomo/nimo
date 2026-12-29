@@ -1,4 +1,4 @@
-import {itemDefinition} from "./item-registry";
+import {itemDefinition} from "./item-registry.ts";
 
 /** Each packet plants one crop in an existing allotment plot. */
 export const ALLOTMENT_CROPS={
