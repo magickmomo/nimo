@@ -1,3 +1,4 @@
+import {allotmentBlocker} from "./allotment-capabilities";
 import {harvestResourceBlocker,purchaseResourceBlocker} from "../../../shared/world-model/interaction-resources";
 import {ORACLE_ID} from "../oracle";
 import {TERMINAL_ID} from "../../../shared/world-model/terminal";
@@ -53,7 +54,7 @@ export function travelOptions(context:TravelContext) {
     const visible=perception.visibleObjects.find(o=>o.id===plot.id);
     if(!visible||visible.position.x!==plot.x+1||visible.position.y!==plot.y+1)continue;
     offer("harvest_crop",plot.id,menu.gardenPlotIds.includes(plot.id),
-      plot.ready?describe(harvestResourceBlocker(plot.crop??"turnip",garden)):"crop "+plot.stage,plot.id);
+      allotmentBlocker("harvest_crop",plot,garden)?(plot.ready?describe(harvestResourceBlocker(plot.crop??"turnip",garden))??"crop "+plot.stage:"crop "+plot.stage):null,plot.id);
   }
   if(!vending.inspected)missing.push("buy_item needs vending inspection");
   for(const item of vending.items){

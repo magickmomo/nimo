@@ -1,3 +1,4 @@
+import {allotmentMenuTargets} from "../decision/allotment-capabilities";
 import {ProgramError} from "../decision/drawing-program";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {gardenSnapshot} from "../garden";
@@ -361,8 +362,7 @@ export async function executeAction(env: Env, {
         await recordToolEvent(env.DB,"tool",toolOutcome,call.reason==="unavailable"?"ACTION_RESOLUTION_BLOCKED":"ACTION_RESOLUTION_CANCELLED");
       } else if (call.name === "take_can" || call.name === "fill_can" || call.name === "plant_seed" || call.name === "water_plot" || call.name === "harvest_crop") {
         if(!menu.gardenTools.includes(call.name))throw Error("Garden or store action unavailable");
-        if("plotId" in call && !menu.gardenPlotIds.includes(call.plotId))throw Error("Plot not adjacent");
-        if(call.name==="water_plot"&&!menu.waterPlotIds?.includes(call.plotId))throw Error("Choose a planted, dry plot to water.");
+        if("plotId" in call && !allotmentMenuTargets(menu,call.name).includes(call.plotId))throw Error("Plot action prerequisites changed");
         if(call.name==="plant_seed"){
           const pending:PendingActionResolution={action:"plant_seed",target:call.plotId};
           const resolution=resolveAction(pending,menu);

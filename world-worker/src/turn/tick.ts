@@ -19,7 +19,7 @@ import {readMarker,withMarkerMenu} from "../world/discovery-marker";
 import {failureDiagnostic,failureReason} from "../decision/decision-failure";
 import {safeSketchRejectionMessage} from "../decision/sketch-rejection";
 import {actionDecision,beginActionSequence,canContinueSequence,alreadyWateredQueueTarget,type ActionSequence} from "../decision/action-sequence";
-import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
+import {allotmentOffers} from "../decision/allotment-capabilities";
 import {oracleBudgetAvailable,oracleLimit,ORACLE_RESERVATION} from "../oracle-budget";
 import { rememberActionOutcome, consolidatePersonalExperiences, objectMemory, recallMemories, selectRelevantMemories, recordExperience, isCriticalFullness, type NeedEffect, type UrgentNeed } from "../memory";
 import {travelOptions} from "../decision/travel-options";
@@ -243,10 +243,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const can=garden.inventory.find(i=>i.kind==="watering_can");
   const waterUnits=can?.water_units??0;
   const besideWell=nearObject(position,"well_001");
-  const localPlots=garden.plots.filter(p=>adjacent(position,p));
+  const localPlots=garden.plots.filter(p=>adjacentPlots.includes(p.id));
   const dryPlots=localPlots.filter(p=>p.stage==="dry");
-  const waterPlotIds=waterUnits>0?dryPlots.map(p=>p.id):[];
-  const seedIds=[...new Set(garden.inventory.map(i=>i.kind).filter(isAllotmentSeed))];
+  const {seedIds,plantPlotIds,waterPlotIds,harvestPlotIds}=allotmentOffers(garden,adjacentPlots,env.EXACT_ACTION_SCHEMA==="true");
   const gardenTools:string[]=[];
   const saleItems:string[]=[];
   const saleCounts=new Map<string,number>();
@@ -255,11 +254,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(!can)gardenTools.push("take_can");
     if(can&&waterUnits<3)gardenTools.push("fill_can");
   }
-  const plantPlotIds=garden.plots.filter(p=>p.stage==="empty"&&adjacent(position,p)).map(p=>p.id);
-  const harvestPlotIds=garden.plots.filter(p=>p.ready&&adjacent(position,p)).map(p=>p.id);
   if(plantPlotIds.length)gardenTools.push("plant_seed");
   if(waterPlotIds.length)gardenTools.push("water_plot");
-  // A ready crop is actionable; the harvest result explains a full bag without changing the crop.
   if(harvestPlotIds.length)gardenTools.push("harvest_crop");
   if(nearObject(position,"store_001")){
     const carried=[

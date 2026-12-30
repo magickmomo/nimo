@@ -1,3 +1,4 @@
+import {allotmentMenuTargets} from "./allotment-capabilities";
 import type {ActionMenu} from "../action-menu";
 import type {DecisionTool} from "../decision-schema";
 import {isAllotmentSeed} from "../../../shared/world-model/allotment-crops";
@@ -16,9 +17,9 @@ export function resolutionOptions(pending:PendingActionResolution,menu:ActionMen
   switch(pending.action){
     case "plant_seed":{
       const question="Which seed should I plant in "+pending.target+"?";
-      const valid=menu.tools.includes("plant_seed")&&(menu.plantPlotIds??menu.gardenPlotIds).includes(pending.target);
-      if(!valid)return {question,options:[],blocked:"The selected plot is no longer empty and adjacent."};
       const seeds=[...new Set(menu.gardenSeedIds??[])].filter(isAllotmentSeed);
+      if(!seeds.length)return {question,options:[],blocked:"You need seeds in your bag to plant. Seed packets can be bought at the vending machine."};
+      if(!menu.tools.includes("plant_seed")||!allotmentMenuTargets(menu,"plant_seed").includes(pending.target))return {question,options:[],blocked:"The selected plot is no longer empty and adjacent."};
       return {question,options:seeds.map(seed=>({id:seed,label:itemDefinition(seed).label,
         tool:{name:"plant_seed",plotId:pending.target,seed}})),
         blocked:seeds.length?null:"You need seeds in your bag to plant. Seed packets can be bought at the vending machine."};

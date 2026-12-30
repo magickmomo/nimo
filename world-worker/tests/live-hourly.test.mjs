@@ -95,6 +95,9 @@ test("planner failure falls back and is not retried within the hour",async t=>{
  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
  assert.equal(context(requests[1]).hourlyPursuit,undefined);
  assert.equal(requests.filter(isPlan).length,1);
+ f.advance(3600000);assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(context(requests.at(-1)).previousPlanningFailure,"provider_or_budget");
+ assert.equal(requests.filter(isPlan).length,2);
 });
 test("feature off and sleeping do not issue planner requests",async t=>{
  const f=fixture(t,"false"),requests=[];
@@ -604,4 +607,53 @@ test("matched offline pursuit trials capture complete routine and fuller request
  }
  // Heuristic only, not provider token usage; include the whole wire payload.
  console.log("NIMO_MATCHED_OFFLINE_REQUEST_SIZES "+JSON.stringify({estimate:"ceil(UTF-8 JSON bytes / 3); not provider token count",reports}));
+});
+
+test("29 Dec regression: planner publish then open accepts stable slug and binds actual new release",async t=>{
+ const f=fixture(t),{TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ const slug="pollinator-snapshot-reflection",target="website:"+slug,revision="a".repeat(40),release="b".repeat(40);
+ Object.assign(f.env,{TERMINAL_ENABLED:"true",WEBSITE_PROJECTS_ENABLED:"true",WEBSITE_LIFECYCLE_ENABLED:"true",WEBSITE_PUBLISH_ENABLED:"true",WEBSITE_BROWSER_ENABLED:"true",WEBSITE_ARTIFACT_MEMORY_ENABLED:"true",WEBSITE_STABLE_GOALS_ENABLED:"true",EXACT_ACTION_SCHEMA:"true",ADAPTIVE_PURSUIT_CONTEXT:"true"});
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ f.sqlite.prepare("INSERT INTO website_lifecycle(slug,revision,stage,updated_at) VALUES(?,?,'reviewed',?)").run(slug,revision,new Date().toISOString());
+ // Start inside existing workspace; no duplicate draft creation or live deployment.
+ f.sqlite.prepare("INSERT INTO website_interaction(id,slug,revision,files_json,updated_at) VALUES(1,?,?,?,?)").run(slug,revision,JSON.stringify(["index.html"]),new Date().toISOString());
+ let publishes=0,opens=0,plans=0,actors=0;
+ f.env.WORKSHOP_WRITER={fetch:async(_url,init)=>{
+  const a=JSON.parse(init.body);assert.equal(a.slug,slug);
+  if(a.operation==="inspect")return Response.json({status:"ok",slug,revision,hasIndex:true,files:[{name:"index.html",bytes:40}],nextOffset:null});
+  assert.equal(a.operation,"publish");publishes++;
+  return Response.json({status:"release_committed",slug,revision:release,draftRevision:revision,deploymentVerified:false});
+ }};
+ f.env.WEBSITE_BROWSER={fetch:async(_url,init)=>{
+  const a=JSON.parse(init.body);assert.equal(a.release,release);opens++;
+  return Response.json({slug,release,observed:true,controls:[],completed:0,text:"Garden notes",errors:[],storage:{}});
+ }};
+ const goal="Publish the reviewed pollinator-snapshot-reflection site at Terminal and verify that it opens in the private release browser.";
+ const modal=(choice,files=null)=>Response.json({output:[{type:"function_call",name:"choose_website_step",arguments:JSON.stringify({choice,file:null,content:null,offset:null,date:null,files})}],usage:{input_tokens:500,output_tokens:30}});
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body),c=context(p);
+  if(isPlan(p)){
+   plans++;assert.equal(c.websites.existing[0].stage,"reviewed");assert.equal(c.websites.existing[0].releaseProof,undefined);
+   const selected={...answer.selected,goal,why:"Complete existing work without a duplicate.",firstStep:"Inspect the reviewed site at Terminal.",successCriteria:["Release committed","Release opens"],completionProof:{events:[{action:"WEBSITE_RELEASE_COMMITTED",contains:target},{action:"WEBSITE_OPENED",contains:target}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+   return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:5000,output_tokens:150}});
+  }
+  actors++;
+  if(actors===1){assert.equal(c.hourlyPursuit.goal,goal);return modal("publish",["index.html"]);}
+  if(actors===2){
+   assert.equal(c.hourlyPursuit.verifiedMilestones.matched,1);assert.equal(f.state().hourlyPlanning.selected.completionProof.events[1].websiteRevision,release);
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"manage_website",operation:"inspect",slug,revision:null,file:null,content:null,offset:null,date:null,files:null},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+  }
+  if(actors===3){assert.equal(c.hourlyPursuit.verifiedMilestones.matched,1);return modal("browse");}
+  assert.equal(c.hourlyPursuit,undefined);return modal("exit");
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"active");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(publishes,1);
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_RELEASE_COMMITTED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(opens,0);
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(opens,1);
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='WEBSITE_OPENED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(plans,1);assert.equal(publishes,1);assert.equal(opens,1);assert.equal(f.state().hourlyPlanning.receipts.length,2);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WEBSITE_DRAFT_SAVED'").get().n,0);
 });

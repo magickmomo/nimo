@@ -1,5 +1,5 @@
-import { ALLOTMENT_CROPS, type AllotmentCrop } from "./allotment-crops";
-import { itemDefinition, type ItemKind } from "./item-registry";
+import { ALLOTMENT_CROPS, type AllotmentCrop } from "./allotment-crops.ts";
+import { itemDefinition, type ItemKind } from "./item-registry.ts";
 
 type Bag = { inventoryUsed:number; capacity:number };
 export type ResourceBlocker = { reason:"insufficient_coins"|"bag_full"; missing:number };

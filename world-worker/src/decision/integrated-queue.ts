@@ -55,7 +55,7 @@ export function unpackQueueDecision(raw:string|undefined,choices:readonly Native
 
 export type QueueTailSelection={
   sequenceTail?:DecisionTool[];
-  sequenceTailDropped?:"plan_length_invalid"|"plan_step_invalid";
+  sequenceTailDropped?:"plan_length_invalid"|"plan_step_invalid"|"plan_prerequisite_blocked";
 };
 
 /** A malformed optional continuation must not discard an already validated

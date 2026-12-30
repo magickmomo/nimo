@@ -12,7 +12,7 @@ import {withReceiptEntities} from "./receipt-identity-store";
 import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlanForContext,successEvents,matchesCompletionEvent,projectPursuitProgress,type PursuitProgress,type Selected} from "./hourly-pursuit.mjs";
 
 type PursuitMemory={startedAt:number;status:HourlyState["status"];goal:string;type:Selected["type"]};
-export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";selected?:Selected;baselineId:number;receipts:number[]};
+export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";failure?: "invalid_plan"|"invalid_proof"|"provider_or_budget";selected?:Selected;baselineId:number;receipts:number[]};
 /** Deliberately exclude raw prompts, candidates, and evidence identifiers. */
 export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntentionView|null {
  if(!state)return null;
@@ -136,7 +136,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
    const recalled=await recallWebsiteArtifacts(env,artifactFocus(raw.priorGoal,previous?.goal,raw.history,raw.projects,true)).catch(()=>[]);
    const websites=await websitePlannerCard(env,now,recalled).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
-   const context=planningContext({...raw,websites,utilities,previousPursuit:previous,
+   const context=planningContext({...raw,websites,utilities,previousPursuit:previous,...(prior?.failure?{previousPlanningFailure:prior.failure}:{}),
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}});
@@ -162,7 +162,8 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const reason=error instanceof BudgetBlocked?"budget_blocked":"planning_failed";
    try{await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:reason,request,response,diagnostic:error instanceof Error?error.message.slice(0,160):"planning_failed"}));}
    catch{console.warn("Hourly plan archive unavailable");}
-   if(!await save(env,world,lease,{...record,status:"failed"}))return {rotated:false,lostLease:true};
+   const failure=error instanceof Error&&error.message.includes("completion proof")?"invalid_proof":error instanceof Error&&error.message.startsWith("Invalid hourly pursuit")?"invalid_plan":"provider_or_budget";
+   if(!await save(env,world,lease,{...record,status:"failed",failure}))return {rotated:false,lostLease:true};
    return {rotated,completed,attempted:true};
  }
 }
