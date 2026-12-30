@@ -117,13 +117,13 @@ export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute
       stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved")}))};
 }
 async function reserveRun(db:D1Database,now:Date){
-  const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<20")
+  const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<"+DAILY_RUN_LIMIT)
     .bind(now.toISOString().slice(0,10)).run();
   if(!result.meta.changes)throw Error("Daily utility execution limit reached");
 }
 async function saveUtility(db:D1Database,checked:ManageTool){
     const id=checked.toolId;
-    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0 RETURNING revision")
+    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<"+MAX_TOOLS+" ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0 RETURNING revision")
       .bind(id,checked.description,checked.source,id).first<{revision:number}>();
     if(!result)throw Error("Utility limit reached");
     return "Saved utility draft "+id+" (revision "+result.revision+").";
@@ -157,7 +157,7 @@ export async function operateUtility(db:D1Database,loader:UtilityLoader,call:Man
       return utilityReceipt("unregister",id,row.revision);
     }
     if(checked.operation==="register"){
-      const result=await db.prepare("UPDATE created_tools SET registered=1 WHERE id=? AND revision=? AND tested=1").bind(id,row.revision).run();
+      const result=await db.prepare("UPDATE created_tools SET registered=1 WHERE id=? AND revision=? AND tested=1 AND registered=0").bind(id,row.revision).run();
       if(!result.meta.changes)throw Error("Test the current revision successfully before registering");
       return utilityReceipt("register",id,row.revision);
     }

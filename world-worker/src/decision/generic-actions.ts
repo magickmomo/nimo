@@ -125,11 +125,11 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
 // actions in the real menu; include all restricted values, including artwork
 // IDs, sale quantities and permitted website/utility operations.
 export function genericLocalOffers(menu:ActionMenu){
-  return variants(menu,false).flatMap<string|Record<string,unknown>>(({name,fields})=>{
+  return variants(menu,false).flatMap<unknown>(({name,fields})=>{
     if(name==="eat_item"&&!fields.item?.enum?.length)return [];
     if(name==="manage_tool"&&menu.utilityObservation){
       const offer=utilityOffers(menu.utilityObservation);
-      return [...(offer.newId||offer.save.length?[{action:name,operation:"save",toolId:offer.newId?"new or existing ID":offer.save}]:[]),
+      return [...(offer.newId||offer.save.length?[{action:name,operation:"save",toolId:offer.save,...(offer.newId?{newId:true}:{})}]:[]),
         ...(["test","register","unregister"] as const).filter(op=>offer[op].length).map(op=>({action:name,operation:op,toolId:offer[op]}))];
     }
     const generic=genericFields(name,fields,false);
