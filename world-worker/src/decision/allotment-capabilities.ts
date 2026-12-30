@@ -1,3 +1,4 @@
+import type {CapabilityPreflight,ConformsTo} from "./capability-contract";
 import {isAllotmentSeed,type AllotmentCrop} from "../../../shared/world-model/allotment-crops.ts";
 import {harvestResourceBlocker} from "../../../shared/world-model/interaction-resources.ts";
 import type {ActionMenu} from "../action-menu";
@@ -72,3 +73,5 @@ export function feasibleAllotmentTail(first:DecisionTool|null,tail:readonly Deci
  }
  return kept;
 }
+
+type AllotmentPreflightContract = ConformsTo<CapabilityPreflight<AllotmentAction,Plot,Garden>,typeof allotmentBlocker>;

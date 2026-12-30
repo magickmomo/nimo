@@ -1,3 +1,4 @@
+import type {CapabilityEvidenceMatcher,CapabilityReceiptBinding,ConformsTo} from "./capability-contract";
 /** One identity contract for planner targets, committed release receipts and
  * browser use. A planned site is stable; a browser observation is release-specific.
  * Model output may never supply the pinned revision itself. */
@@ -43,7 +44,7 @@ export function pinWebsiteReceipt<T extends Requirement>(requirements:readonly T
  const target="website:"+slug;
  return requirements.map((r,i)=>i>index&&isBrowserEvent(r.action)&&r.contains===target?{...r,websiteRevision:revision}:r);
 }
-export function matchesWebsiteReceipt(requirement:Requirement,event:Receipt,stable:boolean){
+export function matchesWebsiteReceipt(requirement:Requirement,event:Receipt,stable:boolean):boolean {
  const wanted=requirement.contains?.trim().toLowerCase()??null;
  const browser=isBrowserEvent(event.action);
  const match=(browser?/^Website browser (WEBSITE_[A-Z_]+) release proof ([a-f0-9]{24})\.$/:/^Website milestone (WEBSITE_[A-Z_]+) proof ([a-f0-9]{24})\.$/).exec(event.content);
@@ -57,3 +58,7 @@ export function matchesWebsiteReceipt(requirement:Requirement,event:Receipt,stab
  if(!browser&&event.action==="WEBSITE_DRAFT_SAVED"&&wanted===null)return stable?event.websiteReceipt?.firstDraft===true:true;
  return wanted===match[2];
 }
+
+// Compile-time checks: a binding preserves the concrete requirement subtype.
+type WebsiteBindingContract = ConformsTo<CapabilityReceiptBinding<Requirement,Receipt>,typeof pinWebsiteReceipt>;
+type WebsiteEvidenceContract = ConformsTo<CapabilityEvidenceMatcher<Requirement,Receipt,boolean>,typeof matchesWebsiteReceipt>;
