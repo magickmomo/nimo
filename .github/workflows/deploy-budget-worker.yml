@@ -24,6 +24,15 @@ jobs:
       - run: npm install --prefix world-worker --no-audit --no-fund
       - run: npm run typecheck --prefix world-worker
       - run: npm test --prefix world-worker
+      - name: Verify private utility sandbox on Cloudflare
+        working-directory: world-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if grep -Fqx 'binding = "UTILITY_LOADER"' wrangler.toml; then
+            bash scripts/run-utility-sandbox-smoke.sh
+          fi
       - name: Prepare the production database
         working-directory: world-worker
         env:
@@ -80,7 +89,7 @@ jobs:
           fi
           npx wrangler d1 execute nimo-world --remote --file=migrations/048_action_outcomes.sql
           npx wrangler d1 execute nimo-world --remote --file=migrations/049_action_effects.sql
-          if grep -Fqx 'CREATED_TOOLS_DRY_RUN = "true"' wrangler.toml; then
+          if grep -Fqx 'CREATED_TOOLS_DRY_RUN = "true"' wrangler.toml || grep -Fqx 'CREATED_TOOLS_ENABLED = "true"' wrangler.toml; then
             npx wrangler d1 execute nimo-world --remote --file=migrations/099_created_tools.sql
             npx wrangler d1 execute nimo-world --remote --command="SELECT id,revision,tested,registered FROM created_tools LIMIT 0; SELECT day,runs FROM created_tool_daily LIMIT 0"
           fi

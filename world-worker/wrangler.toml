@@ -27,11 +27,15 @@ service = "nimo-workshop-test"
 binding = "WEBSITE_BROWSER"
 service = "nimo-website-browser"
 
+# Private dynamic isolates; no production bindings are forwarded to their code.
+[[worker_loaders]]
+binding = "UTILITY_LOADER"
+
 [ai]
 binding = "AI"
 
 [vars]
-# Requires reviewed Worker Loader binding and migration 099 before activation.
+# Loader is bound for rollout verification; keep execution off until the remote smoke passes.
 CREATED_TOOLS_ENABLED = "false"
 CREATED_TOOLS_DRY_RUN = "true"
 TERMINAL_ENABLED = "true"

@@ -1,0 +1,9 @@
+# Remote preview only. Never deploy this configuration.
+name = "nimo-utility-smoke"
+main = "scripts/utility-sandbox-smoke.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[[worker_loaders]]
+binding = "UTILITY_LOADER"
