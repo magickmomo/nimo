@@ -22,3 +22,18 @@ Rollback via the same reviewed deployment: set enabled=false and dry-run=true.
 Keep data and revision history; do not reset D1. The seven fixed smoke isolates
 are outside Nimo's daily ledger and consume a small part of the account's
 Dynamic Workers allowance on each deployment. No model calls are made by the smoke.
+
+## Activation
+
+The utility capability contract uses exact ID/operation/revision evidence:
+CREATED_TOOL_OK with ID means save; test:ID, register:ID, run:ID, unregister:ID
+mean distinct committed operations. Existing revisions are pinned at plan
+selection; a new draft binds later requirements only through its committed
+save. Legacy review requests remain review-only evidence.
+
+Terminal management options and anywhere registered invocations derive
+from current observed rows and the remaining daily ledger. The decoder and
+authoritative executor reject unavailable operations. Single-step utilities
+are not eligible for integrated queue tails; no future invocation is
+inferred from a planned test or registration. The stable cached catalogue
+is intentionally broader; immediate offers and runtime validation constrain it.

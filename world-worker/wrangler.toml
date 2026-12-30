@@ -35,9 +35,9 @@ binding = "UTILITY_LOADER"
 binding = "AI"
 
 [vars]
-# Loader is bound for rollout verification; keep execution off until the remote smoke passes.
-CREATED_TOOLS_ENABLED = "false"
-CREATED_TOOLS_DRY_RUN = "true"
+# Remote Worker Loader isolation verified; private utility execution with existing limits.
+CREATED_TOOLS_ENABLED = "true"
+CREATED_TOOLS_DRY_RUN = "false"
 TERMINAL_ENABLED = "true"
 # Owner-approved private website projects and selected public Pages releases.
 WEBSITE_PROJECTS_ENABLED = "true"

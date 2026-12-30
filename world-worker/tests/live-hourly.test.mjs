@@ -657,3 +657,50 @@ test("29 Dec regression: planner publish then open accepts stable slug and binds
  assert.equal(plans,1);assert.equal(publishes,1);assert.equal(opens,1);assert.equal(f.state().hourlyPlanning.receipts.length,2);
  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='WEBSITE_DRAFT_SAVED'").get().n,0);
 });
+
+test("live utility lifecycle uses actual committed revision, exact offers and verified progress",async t=>{
+ const f=fixture(t),requests=[];
+ const {TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ Object.assign(f.env,{CREATED_TOOLS_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"false",EXACT_ACTION_SCHEMA:"true"});
+ let executions=0;
+ // Known fixed synthetic code only; remote Worker isolation is separately tested in deployment.
+ f.env.UTILITY_LOADER={load(options){
+  executions++;assert.equal(options.globalOutbound,null);assert.deepEqual(options.limits,{cpuMs:10,subRequests:0});
+  return {getEntrypoint:()=>({fetch:async request=>{
+   const snapshot=await request.json();assert.equal(snapshot.version,1);
+   return Response.json({visible:snapshot.garden.length});
+  }})};
+ }};
+ const selected={...answer.selected,goal:"Create and reuse a private garden utility",firstStep:"Save garden-check at Terminal",
+  successCriteria:["Save, test, register and run the same revision"],completionProof:{events:["garden-check","test:garden-check","register:garden-check","run:garden-check"].map(contains=>({action:"CREATED_TOOL_OK",contains})),minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+ let actors=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body);requests.push(p);
+   if(isPlan(p)){assert.equal(context(p).utilities.mode,"execution");return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:5000,output_tokens:200}});}
+   const c=context(p),n=actors++;
+   if(n>=4)return actorReply();
+   const operations=c.availability.availableHere.filter(x=>x?.action==="manage_tool").flatMap(x=>x.operation);
+   assert.ok(operations.includes("save"));assert.equal(operations.includes("register"),n===2);
+   assert.equal(c.availability.availableHere.some(x=>x?.action==="run_tool"),n===3);
+   const operation=["save","test","register"][n];
+   const choice=n===3?{action:"run_tool",toolId:"garden-check"}:{action:"manage_tool",operation,toolId:"garden-check",description:n===0?"Count visible beds":null,source:n===0?"export default world => ({visible:world.garden().length})":null};
+   return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice,goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ for(let n=0;n<4;n++){
+   f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+   f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='CREATED_TOOL_OK'").run(new Date().toISOString());
+ }
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(f.state().hourlyPlanning.status,"completed");
+ assert.equal(executions,2);
+ assert.deepEqual({...f.sqlite.prepare("SELECT revision,tested,registered FROM created_tools").get()},{revision:1,tested:1,registered:1});
+ assert.equal(f.sqlite.prepare("SELECT runs FROM created_tool_daily").get().runs,2);
+ const outcomes=f.sqlite.prepare("SELECT content FROM events WHERE action='CREATED_TOOL_OK' ORDER BY id").all().map(r=>r.content);
+ assert.equal(outcomes.length,4);
+ assert.match(outcomes[1],/^Test result garden-check \(revision 1\)/);
+ assert.equal(outcomes[2],"Registered garden-check (revision 1).");
+ assert.match(outcomes[3],/^Utility result garden-check \(revision 1\)/);
+ console.log("Live utility actor request bytes",requests.filter(p=>!isPlan(p)).map(p=>Buffer.byteLength(JSON.stringify(p))));
+});

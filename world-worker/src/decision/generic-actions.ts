@@ -1,6 +1,7 @@
 // The model-facing vocabulary is deliberately separate from persisted action IDs.
 // Every alias resolves to exactly one existing action; execution and receipts
 // continue to use the original IDs (including queued actions in older saves).
+import {utilityOffers} from "./utility-capabilities";
 import {decisionResponseFormat,type ActionMenu} from "../action-menu";
 import {integratedQueueTool,type NativeAction} from "./integrated-queue";
 import {integratedActions} from "./action-sequence";
@@ -124,8 +125,13 @@ export function genericQueueTool(menu:ActionMenu,mental:NativeAction[],options:C
 // actions in the real menu; include all restricted values, including artwork
 // IDs, sale quantities and permitted website/utility operations.
 export function genericLocalOffers(menu:ActionMenu){
-  return variants(menu,false).flatMap(({name,fields})=>{
+  return variants(menu,false).flatMap<string|Record<string,unknown>>(({name,fields})=>{
     if(name==="eat_item"&&!fields.item?.enum?.length)return [];
+    if(name==="manage_tool"&&menu.utilityObservation){
+      const offer=utilityOffers(menu.utilityObservation);
+      return [...(offer.newId||offer.save.length?[{action:name,operation:"save",toolId:offer.newId?"new or existing ID":offer.save}]:[]),
+        ...(["test","register","unregister"] as const).filter(op=>offer[op].length).map(op=>({action:name,operation:op,toolId:offer[op]}))];
+    }
     const generic=genericFields(name,fields,false);
     if(Object.values(generic).some(field=>field.enum?.length===0))return [];
     const result:Record<string,unknown>={action:generic.action.enum![0]};
