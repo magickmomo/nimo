@@ -1,3 +1,5 @@
+import {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId,utilityBlocker,utilityReceipt,utilityOperation} from "./decision/utility-capabilities";
+export {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId};
 // World API v1: a projection of Nimo's own knowledge, never raw D1 or secrets.
 export type WorldApiInput = {
   fullness:number; position:{x:number;y:number}; now:Date;
@@ -24,11 +26,8 @@ export function worldApiSnapshot(input:WorldApiInput){
 }
 export type WorldApiSnapshot=ReturnType<typeof worldApiSnapshot>;
 export const WORLD_API_GUIDE="Use JavaScript: export default function run(world) { return ...; }. Read world.self(), world.inventory(), world.garden(), world.trees(), world.coins(), world.time(). Garden only includes visible plots; trees are last inspected observations. Return compact JSON. No network, writes, imports, or async work.";
-export const MAX_SOURCE_BYTES=4000, MAX_OUTPUT_BYTES=900, MAX_TOOLS=5, DAILY_RUN_LIMIT=20;
+export const MAX_SOURCE_BYTES=4000, MAX_OUTPUT_BYTES=900;
 const bytes=(s:string)=>new TextEncoder().encode(s).length;
-export function validToolId(id:unknown):id is string {
-  return typeof id==="string"&&/^[a-z][a-z0-9-]{0,31}$/.test(id);
-}
 export type ToolOperation="save"|"test"|"register"|"unregister";
 export type ManageTool={name:"manage_tool";operation:ToolOperation;toolId:string;description:string|null;source:string|null};
 export type RunTool={name:"run_tool";toolId:string};
@@ -92,8 +91,12 @@ export async function sandboxRun(loader:UtilityLoader,source:string,snapshot:Wor
 export type UtilitySummary={id:string;description:string;registered:number;tested:number;revision?:number;reviewRequested?:boolean};
 type UtilityRow=UtilitySummary&{source:string;revision:number};
 export async function listUtilities(db:D1Database,includeDrafts=false){
-  return (await db.prepare("SELECT id,description,registered,tested FROM created_tools WHERE registered=1 OR ?=1 ORDER BY id LIMIT 5")
+  return (await db.prepare("SELECT id,description,registered,tested,revision FROM created_tools WHERE registered=1 OR ?=1 ORDER BY id LIMIT 5")
     .bind(includeDrafts?1:0).all<UtilitySummary>()).results;
+}
+export async function remainingUtilityRuns(db:D1Database,now:Date){
+ const row=await db.prepare("SELECT runs FROM created_tool_daily WHERE day=?").bind(now.toISOString().slice(0,10)).first<{runs:number}>();
+ return Math.max(0,DAILY_RUN_LIMIT-(row?.runs??0));
 }
 // The registry is the durable draft ledger. A committed dry-run receipt for
 // the *current revision* is evidence of a review request, never of a passed test.
@@ -105,22 +108,22 @@ export async function listDryRunDrafts(db:D1Database):Promise<UtilitySummary[]>{
     FROM created_tools ORDER BY id LIMIT 5`).all<UtilitySummary&{requested:number}>()).results;
   return drafts.map(({requested,...draft})=>({...draft,reviewRequested:!!requested}));
 }
-export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean){
+export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean,now=new Date()){
   if(!dryRun&&!canExecute)return undefined;
   const rows=dryRun?await listDryRunDrafts(db):await listUtilities(db,true);
   return {mode:dryRun?"draft_only":"execution",location:"terminal_001",api:["self","inventory","garden","trees","coins","time"],
-    readOnly:true,maxTools:MAX_TOOLS,existing:rows.map(r=>({id:r.id,purpose:r.description,
+    readOnly:true,maxTools:MAX_TOOLS,...(!dryRun?{remaining:await remainingUtilityRuns(db,now)}:{}),existing:rows.map(r=>({id:r.id,purpose:r.description,
       ...(r.revision!==undefined?{revision:r.revision}:{}),
       stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved")}))};
 }
 async function reserveRun(db:D1Database,now:Date){
-  const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<20")
+  const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<"+DAILY_RUN_LIMIT)
     .bind(now.toISOString().slice(0,10)).run();
   if(!result.meta.changes)throw Error("Daily utility execution limit reached");
 }
 async function saveUtility(db:D1Database,checked:ManageTool){
     const id=checked.toolId;
-    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<5 ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0 RETURNING revision")
+    const result=await db.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) SELECT ?,?,?,1,0,0 WHERE EXISTS(SELECT 1 FROM created_tools WHERE id=?) OR (SELECT count(*) FROM created_tools)<"+MAX_TOOLS+" ON CONFLICT(id) DO UPDATE SET description=excluded.description,source=excluded.source,revision=revision+1,tested=0,registered=0 RETURNING revision")
       .bind(id,checked.description,checked.source,id).first<{revision:number}>();
     if(!result)throw Error("Utility limit reached");
     return "Saved utility draft "+id+" (revision "+result.revision+").";
@@ -143,25 +146,35 @@ export async function operateUtility(db:D1Database,loader:UtilityLoader,call:Man
   if(checked.name==="manage_tool"&&checked.operation==="save")return await saveUtility(db,checked)+" Test this revision before registering.";
   const row=await db.prepare("SELECT id,description,source,revision,tested,registered FROM created_tools WHERE id=?").bind(id).first<UtilityRow>();
   if(!row)throw Error("Utility not found");
+  const operation=utilityOperation(checked);
+  const blocker=utilityBlocker(operation,id,{rows:[row],atTerminal:true,remaining:await remainingUtilityRuns(db,now)});
+  if(blocker)throw Error(blocker);
   if(checked.name==="manage_tool"){
     if(checked.operation==="unregister"){
       // Keep the source, so Nimo can revise and register it again.
-      await db.prepare("UPDATE created_tools SET registered=0 WHERE id=?").bind(id).run();
-      return "Unregistered "+id;
+      const result=await db.prepare("UPDATE created_tools SET registered=0 WHERE id=? AND revision=? AND registered=1").bind(id,row.revision).run();
+      if(!result.meta.changes)throw Error("Utility changed during unregister");
+      return utilityReceipt("unregister",id,row.revision);
     }
     if(checked.operation==="register"){
-      const result=await db.prepare("UPDATE created_tools SET registered=1 WHERE id=? AND revision=? AND tested=1").bind(id,row.revision).run();
+      const result=await db.prepare("UPDATE created_tools SET registered=1 WHERE id=? AND revision=? AND tested=1 AND registered=0").bind(id,row.revision).run();
       if(!result.meta.changes)throw Error("Test the current revision successfully before registering");
-      return "Registered "+id;
+      return utilityReceipt("register",id,row.revision);
     }
-  }else if(!row.registered)throw Error("Utility is not registered");
+  }
   await reserveRun(db,now);
   // A failed retest invalidates the old approval; a new revision can never inherit it.
-  if(checked.name==="manage_tool")await db.prepare("UPDATE created_tools SET tested=0,registered=0 WHERE id=? AND revision=?").bind(id,row.revision).run();
+  if(checked.name==="manage_tool"){
+    const result=await db.prepare("UPDATE created_tools SET tested=0,registered=0 WHERE id=? AND revision=?").bind(id,row.revision).run();
+    if(!result.meta.changes)throw Error("Utility changed before test");
+  }
   const output=await sandboxRun(loader,row.source,snapshot);
   if(checked.name==="manage_tool"){
     const result=await db.prepare("UPDATE created_tools SET tested=1 WHERE id=? AND revision=?").bind(id,row.revision).run();
     if(!result.meta.changes)throw Error("Utility changed during test");
+  }else{
+    const current=await db.prepare("SELECT revision FROM created_tools WHERE id=? AND revision=? AND registered=1 AND tested=1").bind(id,row.revision).first();
+    if(!current)throw Error("Utility changed during invocation");
   }
-  return (checked.name==="manage_tool"?"Test result ":"Utility result ")+id+" (untrusted data): "+output;
+  return utilityReceipt(checked.name==="manage_tool"?"test":"run",id,row.revision,output);
 }

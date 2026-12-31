@@ -1,3 +1,4 @@
+import {validToolId,utilityTarget,matchesUtilityReceipt,pinUtilityReceipt,bindUtilityRequirements} from "./utility-capabilities.ts";
 import {allotmentBlocker,cropReceiptActions} from "./allotment-capabilities.ts";
 import {websiteEvents,browserEvents,validWebsiteRequirement,matchesWebsiteReceipt,bindBrowserTargets,pinWebsiteReceipt} from "./website-proof-contract.ts";
 import {bindRequirements,entityTarget,matchesEntityTarget,pinCreatedEntity} from "./entity-identity.ts";
@@ -7,8 +8,6 @@ import {documentAction,documentText,documentMemory,withoutDocumentEvents} from "
 import {SALEABLE_ITEMS,itemDefinition,ITEM_REGISTRY as itemRegistryForProof} from "../../../shared/world-model/item-registry.ts";
 export const HOUR_MS=3600000;
 const MAX_SUCCESS_CRITERIA=6, MAX_GOAL_LENGTH=240;
-const utilityId=/^[a-z][a-z0-9-]{0,31}$/;
-const utilitySave=/^Saved utility draft ([a-z][a-z0-9-]{0,31})(?: \(revision ([1-9]\d*)\))?\.(?: Test this revision before registering\.)?$/;
 export const INSTRUCTIONS=`You are Nimo, living in a persistent digital garden. Decide what is worth pursuing over the coming hour.
 Use world state, capabilities, memories and projects together. Choose actions by their measured effects on the goal; repeating unchanged outcomes is not progress unless testing something new.
 Consider both problems you could improve and interests you could investigate or create around. You may combine capabilities creatively.
@@ -125,7 +124,7 @@ export function plannerRequest(context,allowDocuments=true){
  const browser=Number(context.websites?.browser?.remaining)>0;
  const utilityGuidance=!context.utilities?"":dryRun
    ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. Use lowercase utility IDs (letters, digits, hyphens; start with a letter, max 32). Visible plot data contains id, stage and crop only. Use CREATED_TOOL_OK for a saved draft and CREATED_TOOL_TEST_REQUESTED for review, both with the exact ID."
-   :" Consider a read-only utility when repeated information needs are observed, and prefer reuse or improvement over duplicates. A saved draft alone does not prove successful execution.";
+   :" For repeated information needs, reuse or improve private read-only utilities. At Terminal save, test, then register a tested revision; run registered utilities anywhere. For CREATED_TOOL_OK use exact contains: ID for save, test:ID, register:ID, run:ID or unregister:ID. Existing revisions are pinned; a planned save binds later milestones to its committed revision. A save or review request is not execution.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
  input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. "+(context.websites.stableGoals?"For website draft/review/validation/release milestones use contains=website:<exact slug>, including planned new slugs. This follows the same site across verified revisions. For an unspecified first draft only, WEBSITE_DRAFT_SAVED may have null contains.":"For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains.")+" Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. "+(context.websites.stableGoals?"For a site published in this goal, use website:<slug> for release and browser milestones; bound to the new release. Otherwise match releaseProof exactly.":"Match releaseProof exactly."):"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
  text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser,!!context.worldEditing)}}}}};
@@ -157,7 +156,7 @@ export function validatePlanForContext(plan,context,allowDocuments=true){
    if(saves.length===1&&reviews.length===1&&typeof old==="string"&&old.includes("_")&&reviews[0].contains===old&&
       proof.events.indexOf(saves[0])<proof.events.indexOf(reviews[0])&&/^[a-z][a-z0-9_-]{0,31}$/.test(old)){
      const id=old.replaceAll("_","-");
-     if(utilityId.test(id)&&!utilities.existing.some(x=>x.id===old||x.id===id)){
+     if(validToolId(id)&&!utilities.existing.some(x=>x.id===old||x.id===id)){
        const source=JSON.stringify(plan);
        // Replace exact identifier tokens only. If the normalized spelling already
        // occurs, the references may name two distinct tools: leave it for validation.
@@ -172,7 +171,8 @@ export function validatePlanForContext(plan,context,allowDocuments=true){
    plan={...plan,selected:{...plan.selected,completionProof:{...p,events:bindBrowserTargets(p.events,context.websites)}}};
  }
  const selected=validatePlan(plan,allowDocuments,utilities?.mode==="draft_only",!!context.websites,Number(context.websites?.browser?.remaining)>0,!!context.worldEditing,!!context.websites?.stableGoals);
- if(utilities?.mode==="draft_only"&&selected.completionProof?.events.some(e=>e.action==="CREATED_TOOL_OK"&&!utilityId.test(e.contains??"")))throw Error("Invalid hourly pursuit: utility ID");
+ if(selected.completionProof&&utilities)return {...selected,completionProof:{...selected.completionProof,
+   events:bindUtilityRequirements(selected.completionProof.events,utilities.existing??[],utilities.mode==="execution")}};
  return selected;
 }
 // Match committed event facts, not incidental words. The sale journal renders
@@ -193,14 +193,7 @@ export function matchesCompletionEvent(requirement,event,raw){
    return (move?current?.x+1===Number(match[2])&&current?.y+1===Number(match[3]):!current)&&
      (wanted===null||matchesEntityTarget(event.action,wanted,["patch:"+match[1]],[]));
  }
- if(event.action==="CREATED_TOOL_OK"){
-   const match=utilitySave.exec(content);
-   return !!match&&wanted===match[1];
- }
- if(event.action==="CREATED_TOOL_TEST_REQUESTED"){
-   const match=/^Test requested for ([a-z][a-z0-9-]{0,31}) \(revision ([1-9]\d*)\)\. Code execution is disabled; nothing ran or passed\.$/.exec(content);
-   return !!match&&wanted===match[1]&&(requirement.revision===undefined||requirement.revision===Number(match[2]));
- }
+ if(event.action==="CREATED_TOOL_OK"||event.action==="CREATED_TOOL_TEST_REQUESTED")return matchesUtilityReceipt(requirement,event);
  if(event.action==="SELL_ITEM_OK"){
    const sale=/^SELL_ITEM OK: Sold ([1-9]\d*) × (.+?) for (\d+) coin\(s\); freed (\d+) bag slot\(s\)\.$/i.exec(content);
    if(!sale)return false;
@@ -267,13 +260,7 @@ export function bindSelectedEntities(selected,raw){
 }
 export function pinReceipt(requirements,index,event){
  if(event.action==="WEBSITE_RELEASE_COMMITTED")return pinWebsiteReceipt(requirements,index,event);
- if(event.action==="CREATED_TOOL_OK"){
-   const match=utilitySave.exec(event.content);
-   if(match){
-     // A legacy save can be displayed, but cannot establish a matching revision.
-     return requirements.map((r,i)=>i>index&&r.action==="CREATED_TOOL_TEST_REQUESTED"&&r.contains===match[1]?{...r,revision:match[2]?Number(match[2]):0}:r);
-   }
- }
+ if(event.action==="CREATED_TOOL_OK")return pinUtilityReceipt(requirements,index,event);
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
  const title=event.action==="SKETCH_STARTED"?/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(event.content)?.[1]:undefined;
  const target=requirements[index]?.contains;
@@ -284,6 +271,12 @@ export function pinReceipt(requirements,index,event){
 // blockers describe current resources. Neither alters Nimo's goal or completion proof.
 export function currentMilestoneCondition(requirement,raw){
  if(!requirement?.contains)return undefined;
+ const utility=utilityTarget(requirement);
+ if(utility&&raw.utilities?.mode==="execution"){
+   const current=raw.utilities.existing?.find(x=>x.id===utility.id);
+   if(requirement.revision!==undefined&&current?.revision!==requirement.revision)return "The planned utility revision is no longer current.";
+   if(["test","run"].includes(utility.operation)&&raw.utilities.remaining===0)return "Daily utility execution limit reached.";
+ }
  const target=requirement.contains.toLowerCase().replace(/^item:|^plot:/,"");
  const local=raw.garden;
  if(requirement.action==="SELL_ITEM_OK"){

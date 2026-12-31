@@ -37,8 +37,17 @@ jobs:
         run: npm run typecheck --prefix world-worker
       - name: Verify capability contracts
         run: npm run test:capabilities --prefix world-worker
+      - name: Run utility and planner integration regressions
+        working-directory: world-worker
+        run: node --test --test-reporter=spec tests/created-tools.test.mjs tests/hourly-pursuit.test.mjs tests/live-hourly.test.mjs
       - name: Run Worker test suite
-        run: npm test --prefix world-worker
+        run: |
+          # Keep the full suite and exit code; compact CI output to make failures readable.
+          npm test --prefix world-worker > /tmp/nimo-worker-tests.log 2>&1 || {
+            grep -A 25 -E '^not ok|^✖|^ℹ fail|^# fail' /tmp/nimo-worker-tests.log | tail -200 || true
+            exit 1
+          }
+          tail -20 /tmp/nimo-worker-tests.log
       - name: Run Workshop writer tests
         run: node --test workshop-writer/*.test.mjs
       - name: Exercise isolated website browser

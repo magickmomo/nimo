@@ -5,6 +5,7 @@ import {itemDefinition} from "../../../shared/world-model/item-registry";
 import {documentsEnabled,documentText,documentMemory,withoutDocumentEvents,documentAction} from "../workspace/document-policy";
 import {decideActionResolution} from "./action-resolution-decision";
 import {decideWebsiteInteraction} from "./website-interaction-decision";
+import {utilityBlocker,utilityOperation} from "./utility-capabilities";
 import {WORLD_API_GUIDE} from "../created-tools";
 import {restEnabled,energyEnabled,energyPercent,isWellRested,WELL_RESTED_MESSAGE} from "../turn/rest-energy";
 import {boundedGoalSchema,boundedGoalGuidance,parseContract,milestones,type GoalContract} from "./bounded-goal";
@@ -352,7 +353,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>artifactRecall?.length?{id:entry.id,stage:entry.stage,hasPriorRelease:entry.hasPriorRelease,...(entry.purpose?{purpose:entry.purpose}:{}),...(entry.relatedProjectId!==undefined?{relatedProjectId:entry.relatedProjectId}:{})}:entry)}}:
       artifactRecall?.length?{recalledWebsites:artifactRecall.slice(0,2).map(({id,stage,hasPriorRelease,purpose,relatedProjectId})=>({id,stage,hasPriorRelease,...(purpose?{purpose:purpose.slice(0,72)}:{}),...(relatedProjectId!==undefined?{relatedProjectId}:{})}))}:{}),
-    ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,...(menu.utilityDryRun?{revision:t.revision,stage:t.reviewRequested?"awaiting_execution":"draft_saved"}:{registered:!!t.registered,tested:!!t.tested})})),
+    ...(menu.createdTools!==undefined?{createdTools:menu.createdTools.map(t=>({id:t.id,description:t.description,...(menu.utilityDryRun?{revision:t.revision,stage:t.reviewRequested?"awaiting_execution":"draft_saved"}:{revision:t.revision,registered:!!t.registered,tested:!!t.tested})})),
       ...(menu.tools.includes("manage_tool")?{utilityApi:WORLD_API_GUIDE}:{}),
       utilityActions:menu.tools.filter(t=>t==="manage_tool"||t==="run_tool")}:{}),
     ...(restEnabled(env)&&!leanContext?{rest:{durationMinutes:10,lastPause:state.lastRestRecap??null,availableHere:menu.tools.includes("rest"),
@@ -638,6 +639,15 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   };
   try {
     const decision=validateDecision(parsed, pendingMessage !== null);
+    const utility=decision.toolCall;
+    if(utility?.name==="manage_tool"||utility?.name==="run_tool"){
+      if(!menu.tools.includes(utility.name))throw Error("Utility action unavailable");
+      if(!menu.utilityDryRun){
+        if(!menu.utilityObservation)throw Error("Utility action unavailable");
+        const blocker=utilityBlocker(utilityOperation(utility),utility.toolId,menu.utilityObservation);
+        if(blocker)throw Error(blocker);
+      }
+    }
     if(pilot&&decision.toolCall&&pilot.destination(decision.toolCall)&&
       (!Array.isArray(integratedSelection?.next)||integratedSelection.next.length))
       throw new DecisionFailure("plan_length_invalid","Travel requires a single action");

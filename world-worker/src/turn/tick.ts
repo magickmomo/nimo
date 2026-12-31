@@ -1,6 +1,7 @@
 import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
-import {listDryRunDrafts,listUtilities,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
+import {utilityOffers} from "../decision/utility-capabilities";
+import {listDryRunDrafts,listUtilities,remainingUtilityRuns,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
 import {withReceiptEntities} from "../decision/receipt-identity-store";
@@ -392,8 +393,10 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   }else if(!menu.websiteInteraction&&env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
     const atTerminal=atUtilityTerminal;
     menu.createdTools=await listUtilities(env.DB,atTerminal);
-    if(atTerminal)menu.tools.push("manage_tool");
-    if(menu.createdTools.some(t=>t.registered))menu.tools.push("run_tool");
+    menu.utilityObservation={rows:menu.createdTools,atTerminal,remaining:await remainingUtilityRuns(env.DB,now)};
+    const offers=utilityOffers(menu.utilityObservation);
+    if(offers.newId||offers.save.length||offers.test.length||offers.register.length||offers.unregister.length)menu.tools.push("manage_tool");
+    if(offers.run.length)menu.tools.push("run_tool");
   }
   const allowTravel=pilot&&!menu.websiteInteraction&&!pendingMessage&&!urgentNeed&&env.ACTION_SEQUENCES==="true"&&
     env.INTEGRATED_ACTION_QUEUE==="true"&&env.COMPACT_CONTEXT==="true"&&

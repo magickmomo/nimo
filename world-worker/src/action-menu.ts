@@ -1,3 +1,4 @@
+import {utilityOffers,type UtilityObservation} from "./decision/utility-capabilities";
 import {allotmentMenuTargets} from "./decision/allotment-capabilities";
 import {PROJECT_TEXT_LIMITS,PROJECT_NEXT_STEP_GUIDANCE,PROJECT_PROGRESS_GUIDANCE} from "./projects";
 import type { SaleQuote } from "./garden";
@@ -22,6 +23,7 @@ export type ActionMenu = {
   websiteInteraction?:import("./website-interaction").WebsiteInteraction;
   createdTools?: readonly import('./created-tools').UtilitySummary[];
   utilityDryRun?: boolean;
+  utilityObservation?: UtilityObservation;
   inspectDirections: Direction[];
   noteObjectIds: string[];
   pickTreeIds: string[];
@@ -172,12 +174,14 @@ const drawingStrokesSchema = {
 export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,catalogue=false,remoteHarvestIds?:readonly string[]) {
   const variants:unknown[]=[{type:"null"}];
   if(!hasPendingVisitor) {
+    const utility=menu.utilityObservation&&!catalogue?utilityOffers(menu.utilityObservation):undefined;
+    const operations=utility?[(utility.newId||utility.save.length)?"save":null,...(["test","register","unregister"] as const).filter(op=>utility[op].length)].filter((op):op is "save"|"test"|"register"|"unregister"=>op!==null):undefined;
     if(menu.createdTools!==undefined&&(catalogue||menu.tools.includes("manage_tool")))variants.push(obj({
-      name:{type:"string",enum:["manage_tool"]},operation:{type:"string",enum:menu.utilityDryRun?(menu.createdTools.some(t=>!t.reviewRequested)?["save","test"]:["save"]):["save","test","register","unregister"]},
+      name:{type:"string",enum:["manage_tool"]},operation:{type:"string",enum:menu.utilityDryRun?(menu.createdTools.some(t=>!t.reviewRequested)?["save","test"]:["save"]):(operations??["save","test","register","unregister"])},
       toolId:string(32),description:nullableString(120),source:nullableString(4000),
     }));
     if(!menu.utilityDryRun&&menu.createdTools!==undefined&&(catalogue||menu.tools.includes("run_tool")))variants.push(obj({
-      name:{type:"string",enum:["run_tool"]},toolId:string(32),
+      name:{type:"string",enum:["run_tool"]},toolId:utility?{type:"string",enum:utility.run}:string(32),
     }));
     if(menu.websiteProjects&&(catalogue||menu.tools.includes(WEBSITE_ACTION)))variants.push(obj({
       name:{type:"string",enum:[WEBSITE_ACTION]},operation:{type:"string",enum:menu.websiteCard?["list","legacy","create","inspect"]:["list","legacy","create","inspect","read","write","delete","import",...(menu.websitePublishing?["publish","unpublish"]:[])]},
