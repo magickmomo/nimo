@@ -42,7 +42,7 @@ export default {
    assert.deepEqual(bindUtilityRequirements([req("test:draft")],existing,true),[req("test:draft",2)]);
    assert.deepEqual(bindUtilityRequirements([req("draft"),req("test:draft")],existing,true),[req("draft"),req("test:draft")]);
    assert.throws(()=>bindUtilityRequirements([req("test:missing")],existing,true),/revision unavailable/);
-   assert.throws(()=>bindUtilityRequirements([req("test:draft")],existing,false),/utility operation/);
+   assert.throws(()=>bindUtilityRequirements([req("test:draft")],existing,false),/utility ID or operation/);
   });
   test("full registry allows updates but no additional utility",()=>{
     const full=[...rows,{id:"four",registered:0,tested:0},{id:"five",registered:0,tested:0}];

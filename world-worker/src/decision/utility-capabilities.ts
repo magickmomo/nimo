@@ -74,7 +74,7 @@ export function bindUtilityRequirements<T extends Requirement>(events:readonly T
  return events.map((r,i)=>{
   if(r.action!=="CREATED_TOOL_OK"&&r.action!=="CREATED_TOOL_TEST_REQUESTED")return r;
   const target=utilityTarget(r);
-  if(!target||(!executionEnabled&&target.operation!=="save"&&target.operation!=="review")||(executionEnabled&&target.operation==="review"))throw Error("Invalid hourly pursuit: utility operation or ID");
+  if(!target||(!executionEnabled&&target.operation!=="save"&&target.operation!=="review")||(executionEnabled&&target.operation==="review"))throw Error("Invalid hourly pursuit: utility ID or operation");
   if(target.operation==="save"||target.operation==="review")return r;
   if(events.slice(0,i).some(e=>{const t=utilityTarget(e);return t?.operation==="save"&&t.id===target.id;}))return r;
   const current=existing.find(x=>x.id===target.id);
