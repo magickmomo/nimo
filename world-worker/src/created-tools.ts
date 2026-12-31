@@ -25,7 +25,10 @@ export function worldApiSnapshot(input:WorldApiInput){
   };
 }
 export type WorldApiSnapshot=ReturnType<typeof worldApiSnapshot>;
-export const WORLD_API_GUIDE="Use JavaScript: export default function run(world) { return ...; }. Read world.self(), world.inventory(), world.garden(), world.trees(), world.coins(), world.time(). Garden only includes visible plots; trees are last inspected observations. Return compact JSON. No network, writes, imports, or async work.";
+// One compact description for both the planner and the authoring actor. Arrays
+// are actual return values, not objects containing a second collection field.
+export const WORLD_API_SHAPES="self():{fullness,position:{x,y}}; inventory():{capacity,used,items:[{kind,waterUnits?}]}; garden():[{id,crop:string|null,stage:empty|dry|growing|ready}] visible only; trees():[{id,fruit,lastSeenStock,lastInspectedAt}]; coins():number|null; time():ISO";
+export const WORLD_API_GUIDE="export default world=>...; world methods: "+WORLD_API_SHAPES+"; sync JSON<=900B; no imports/network/writes.";
 export const MAX_SOURCE_BYTES=4000, MAX_OUTPUT_BYTES=900;
 const bytes=(s:string)=>new TextEncoder().encode(s).length;
 export type ToolOperation="save"|"test"|"register"|"unregister";
@@ -46,8 +49,31 @@ export function validateCreatedTool(raw:Record<string,unknown>):ManageTool|RunTo
 }
 // No utility source is evaluated in the world Worker. The isolated Worker receives
 // only an explicit snapshot, no host bindings and no outbound network access.
+// The isolated module is untrusted. Only a fixed diagnostic code crosses the
+// error channel; never return exception text, stacks, arbitrary property names,
+// source, response bodies, or host errors as instructions to the actor.
+const DIAGNOSTICS={
+  missing_map:"Cannot read map on undefined or null. Check the API return shape.",
+  missing_value:"Cannot access a property on undefined or null. Check the API return shape.",
+  not_callable:"A value is not a function. Check its type and the API return shape.",
+  type_error:"TypeError during execution. Check value types and API return shapes.",
+  reference_error:"ReferenceError during execution. Check variable names and scope.",
+  runtime_error:"JavaScript threw during execution. Check the code.",
+  async_result:"Return synchronous JSON, not a Promise.",
+  non_json:"Return a JSON-serializable value.",
+  oversized:"Return JSON within 900 bytes.",
+  unavailable:"Sandbox could not complete execution. Check syntax or retry later.",
+} as const;
+type DiagnosticCode=keyof typeof DIAGNOSTICS;
+export class UtilityExecutionError extends Error {
+  constructor(readonly code:DiagnosticCode){super("Utility execution failed: "+DIAGNOSTICS[code]);}
+}
+function diagnosticCode(value:string|null):DiagnosticCode{
+  return value!==null&&Object.prototype.hasOwnProperty.call(DIAGNOSTICS,value)?value as DiagnosticCode:"unavailable";
+}
 export const SANDBOX_WRAPPER=`
 import run from "./utility.js";
+const fail=code=>new Response(null,{status:422,headers:{"x-nimo-utility-error":code}});
 export default { async fetch(request) {
   try {
     const s=await request.json();
@@ -55,11 +81,24 @@ export default { async fetch(request) {
     const world=Object.freeze({self:read("self"),inventory:read("inventory"),garden:read("garden"),
       trees:read("trees"),coins:read("coins"),time:read("time")});
     const value=run(world);
-    if(value&&typeof value.then==="function")return new Response("invalid",{status:422});
-    const json=JSON.stringify(value);
-    if(typeof json!=="string"||new TextEncoder().encode(json).length>900)return new Response("invalid",{status:422});
+    if(value&&typeof value.then==="function")return fail("async_result");
+    let json;
+    try{json=JSON.stringify(value);}catch{return fail("non_json");}
+    if(typeof json!=="string")return fail("non_json");
+    if(new TextEncoder().encode(json).length>${MAX_OUTPUT_BYTES})return fail("oversized");
     return new Response(json,{headers:{"Content-Type":"application/json"}});
-  } catch {return new Response("invalid",{status:422});}
+  } catch(error) {
+    if(error instanceof TypeError){
+      const message=error.message;
+      if(typeof message==="string"){
+        if(/^Cannot read properties of (undefined|null) [(]reading 'map'[)]$/.test(message))return fail("missing_map");
+        if(message.startsWith("Cannot read properties of undefined")||message.startsWith("Cannot read properties of null"))return fail("missing_value");
+        if(message.endsWith("is not a function"))return fail("not_callable");
+      }
+      return fail("type_error");
+    }
+    return fail(error instanceof ReferenceError?"reference_error":"runtime_error");
+  }
 }};
 `;
 // Structural binding keeps this feature independent of Wrangler's generated types.
@@ -74,19 +113,25 @@ export async function sandboxRun(loader:UtilityLoader,source:string,snapshot:Wor
       modules:{"index.js":SANDBOX_WRAPPER,"utility.js":source},globalOutbound:null,limits:{cpuMs:10,subRequests:0}});
     const response=await worker.getEntrypoint().fetch(new Request("https://utility.internal/run",{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(snapshot)}));
-    if(!response.ok||!response.body)throw Error();
+    if(!response.ok) {
+      const code=response.status===422?diagnosticCode(response.headers.get("x-nimo-utility-error")):"unavailable";
+      void response.body?.cancel().catch(()=>{});
+      throw new UtilityExecutionError(code);
+    }
+    if(!response.body)throw new UtilityExecutionError("non_json");
     const reader=response.body.getReader();
     let length=0;const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:false});let output="";
     try{
       for(;;){const {done,value}=await reader.read();if(done)break;
-        length+=value.byteLength;if(length>MAX_OUTPUT_BYTES){void reader.cancel();throw Error();}
+        length+=value.byteLength;if(length>MAX_OUTPUT_BYTES){void reader.cancel();throw new UtilityExecutionError("oversized");}
         output+=decoder.decode(value,{stream:true});}
       output+=decoder.decode();
     }finally{reader.releaseLock();}
-    const canonical=JSON.stringify(JSON.parse(output));
-    if(bytes(canonical)>MAX_OUTPUT_BYTES)throw Error();
+    let canonical:string;
+    try{canonical=JSON.stringify(JSON.parse(output));}catch{throw new UtilityExecutionError("non_json");}
+    if(bytes(canonical)>MAX_OUTPUT_BYTES)throw new UtilityExecutionError("oversized");
     return canonical;
-  }catch{throw Error("Utility did not return valid bounded JSON");}
+  }catch(error){throw error instanceof UtilityExecutionError?error:new UtilityExecutionError("unavailable");}
 }
 export type UtilitySummary={id:string;description:string;registered:number;tested:number;revision?:number;reviewRequested?:boolean};
 type UtilityRow=UtilitySummary&{source:string;revision:number};
@@ -111,7 +156,7 @@ export async function listDryRunDrafts(db:D1Database):Promise<UtilitySummary[]>{
 export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean,now=new Date()){
   if(!dryRun&&!canExecute)return undefined;
   const rows=dryRun?await listDryRunDrafts(db):await listUtilities(db,true);
-  return {mode:dryRun?"draft_only":"execution",location:"terminal_001",api:["self","inventory","garden","trees","coins","time"],
+  return {mode:dryRun?"draft_only":"execution",location:"terminal_001",api:WORLD_API_SHAPES,
     readOnly:true,maxTools:MAX_TOOLS,...(!dryRun?{remaining:await remainingUtilityRuns(db,now)}:{}),existing:rows.map(r=>({id:r.id,purpose:r.description,
       ...(r.revision!==undefined?{revision:r.revision}:{}),
       stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved")}))};
@@ -168,7 +213,12 @@ export async function operateUtility(db:D1Database,loader:UtilityLoader,call:Man
     const result=await db.prepare("UPDATE created_tools SET tested=0,registered=0 WHERE id=? AND revision=?").bind(id,row.revision).run();
     if(!result.meta.changes)throw Error("Utility changed before test");
   }
-  const output=await sandboxRun(loader,row.source,snapshot);
+  let output:string;
+  try{output=await sandboxRun(loader,row.source,snapshot);}
+  catch(error){
+    const code=error instanceof UtilityExecutionError?error.code:"unavailable";
+    throw Error("Utility "+operation+" "+id+" (revision "+row.revision+"): "+DIAGNOSTICS[code]);
+  }
   if(checked.name==="manage_tool"){
     const result=await db.prepare("UPDATE created_tools SET tested=1 WHERE id=? AND revision=?").bind(id,row.revision).run();
     if(!result.meta.changes)throw Error("Utility changed during test");

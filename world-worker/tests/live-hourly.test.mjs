@@ -704,3 +704,51 @@ test("live utility lifecycle uses actual committed revision, exact offers and ve
  assert.match(outcomes[3],/^Utility result garden-check \(revision 1\)/);
  console.log("Live utility actor request bytes",requests.filter(p=>!isPlan(p)).map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
+
+test("utility failure reaches the next actor with revision and API shape, not raw exception text",async t=>{
+ const f=fixture(t),requests=[];
+ const {TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ Object.assign(f.env,{CREATED_TOOLS_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"false",EXACT_ACTION_SCHEMA:"true",ADAPTIVE_PURSUIT_CONTEXT:"true"});
+ // Reduced regression: the authored draft assumed garden() was an object.
+ const bad="export default world=>world.garden().plots.map(p=>p.stage)";
+ f.sqlite.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) VALUES(?,?,?,?,0,0)").run("garden-check","Check visible crops",bad,1);
+ const asModule=source=>"data:text/javascript;base64,"+Buffer.from(source).toString("base64");
+ let executions=0;
+ f.env.UTILITY_LOADER={load(options){
+   executions++;assert.equal(options.globalOutbound,null);assert.deepEqual(options.limits,{cpuMs:10,subRequests:0});
+   const wrapper=options.modules["index.js"].replace('"./utility.js"',JSON.stringify(asModule(options.modules["utility.js"])));
+   return {getEntrypoint:()=>({fetch:async request=>(await import(asModule(wrapper))).default.fetch(request)})};
+ }};
+ const selected={...answer.selected,goal:"Test a private garden utility",firstStep:"Test garden-check at Terminal",
+  successCriteria:["Test the current revision successfully"],completionProof:{events:[{action:"CREATED_TOOL_OK",contains:"test:garden-check"}],minimumFullness:null,minimumCoins:null,maximumBagUsed:null}};
+ let actors=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body);requests.push(p);
+   if(isPlan(p)){
+     assert.match(context(p).utilities.api,/garden\(\):\[/);
+     return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({...answer,selected})}]}],usage:{input_tokens:5000,output_tokens:200}});
+   }
+   const c=context(p);
+   if(actors++===0)return Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"manage_tool",operation:"test",toolId:"garden-check",description:null,source:null},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+   return actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='CREATED_TOOL_FAILED'").run(new Date().toISOString());
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ const c=context(requests.at(-1));
+   assert.match(c.utilityResult,/Utility test garden-check \(revision 1\): Cannot read map on undefined or null/);
+   assert.match(c.utilityApi,/garden\(\):\[/);
+   assert.equal(c.createdTools[0].tested,false);
+   assert.equal(c.createdTools[0].registered,false);
+   assert.equal(c.availability.availableHere.some(x=>x?.action==="run_tool"),false);
+   assert.equal(c.availability.availableHere.filter(x=>x?.action==="manage_tool").flatMap(x=>x.operation).includes("register"),false);
+   assert.equal(c.hourlyPursuit.verifiedMilestones.matched,0);
+ assert.equal(executions,1);
+ assert.equal(f.sqlite.prepare("SELECT runs FROM created_tool_daily").get().runs,1);
+ assert.equal(f.sqlite.prepare("SELECT count(*) n FROM events WHERE action='CREATED_TOOL_OK'").get().n,0);
+ assert.match(f.sqlite.prepare("SELECT content FROM events WHERE action='CREATED_TOOL_FAILED'").get().content,/Cannot read map on undefined or null/);
+ assert.deepEqual({...f.sqlite.prepare("SELECT revision,tested,registered,source FROM created_tools").get()},{revision:1,tested:0,registered:0,source:bad});
+ console.log("Utility failure actor request bytes",requests.filter(p=>!isPlan(p)).map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
