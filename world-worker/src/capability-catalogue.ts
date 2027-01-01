@@ -65,6 +65,8 @@ export function buildCapabilityCatalogue(
     ["travel_to","Travel to a reachable walkable location",["Destination must be reachable and unblocked"]],
     ["inspect","Examine an adjacent object",["Stand next to an inspectable object; repeated inspection may be restricted"]],
     ["remember_object","Record a label or note for a known object",["Object must be known and eligible for a note"]],
+    ["drop_item","Move a carried item to the ground without discarding it",["Carry the exact item ID"]],
+    ["pick_up_item","Collect a loose ground item",["Stand on or next to the exact item","Have a free bag slot"]],
     ["pick_fruit","Collect fruit from a tree",["Stand next to a stocked fruit tree","Have a free inventory slot"]],
     ["pick_flowers","Pick one wildflower from a blooming patch; each pick has a one-in-five chance to yield a seed",[
       "Stand on the patch or one tile north, south, east, or west",

@@ -1,3 +1,6 @@
+import {carriedPhysicalItems} from "../../../shared/world-model/physical-items";
+import {nearbyGroundItems,visibleGroundItems} from "../physical-items";
+import {physicalItemOffers,physicalItemActions} from "../decision/physical-item-capabilities";
 import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
 import {utilityOffers,utilityTarget} from "../decision/utility-capabilities";
@@ -181,7 +184,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const wildflowers=await wildflowerSnapshot(env.DB);
   const perception = modelPerception(position,WORLD_SIZE);
   const worldEditing=env.WORLD_EDITING_ENABLED==="true";
-  const flowerPerception = {...perception,
+  const looseItems=await nearbyGroundItems(env.DB,position);
+  const flowerPerception = {...perception,groundItems:visibleGroundItems(looseItems,perception.visibleTiles),
     wildflowers:visibleFlowerPatches(position,wildflowers.patches,perception.visibleTiles)};
   await refreshFood(env.DB,now.getTime());
   const food=await foodView(env.DB);
@@ -307,6 +311,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
+  if(!pendingMessage){
+    const physicalItems={position,canDrop:true,carried:carriedPhysicalItems(food.inventory,garden.inventory,wildflowers.inventory),
+      ground:looseItems.filter(i=>perception.visibleTiles.some(t=>t.x===i.x+1&&t.y===i.y+1)),inventoryUsed:garden.inventoryUsed,capacity:garden.capacity};
+    baseMenu.physicalItems=physicalItems;
+    const offers=physicalItemOffers(physicalItems);
+    for(const action of physicalItemActions)if(offers[action].length&&(!urgentNeed||action==="drop_item"))baseMenu.tools.push(action);
+  }
   if(env.DRAWING_PROGRAM_ENABLED==="true"&&baseMenu.tools.includes("draw_strokes")){
     baseMenu.drawingProgram=true;
     baseMenu.tools.push("draw_program");
@@ -633,7 +644,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,plantedSeed,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,projects,hourlyGoal:hourlySelection?.pursuit?.goal,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
-        ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,
+        ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,groundItems:flowerPerception.groundItems,
           visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");

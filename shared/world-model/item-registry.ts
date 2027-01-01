@@ -26,6 +26,7 @@ export type SaleableItem=Extract<{[K in ItemKind]:typeof ITEM_REGISTRY[K]["saleV
 export const itemDefinition=<K extends ItemKind>(kind:K):typeof ITEM_REGISTRY[K]=>ITEM_REGISTRY[kind];
 export const isItemKind=(kind:string):kind is ItemKind=>Object.prototype.hasOwnProperty.call(ITEM_REGISTRY,kind);
 export const isSaleableItem=(kind:string):kind is SaleableItem=>isItemKind(kind)&&ITEM_REGISTRY[kind].saleValue!==null;
+export const isPhysicalItem=(kind:ItemKind)=>ITEM_REGISTRY[kind].source!==null&&ITEM_REGISTRY[kind].slotCost>0;
 export const SALEABLE_ITEMS=(Object.keys(ITEM_REGISTRY) as ItemKind[]).filter(isSaleableItem);
 export const inventorySlotsUsed=(items:readonly {kind:ItemKind}[])=>items.reduce((sum,item)=>sum+ITEM_REGISTRY[item.kind].slotCost,0);
 export const saleableCarriedItems=(items:readonly ItemKind[])=>SALEABLE_ITEMS.filter(kind=>items.includes(kind));

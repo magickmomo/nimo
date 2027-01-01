@@ -1,3 +1,4 @@
+import {physicalItemOffers} from "./physical-item-capabilities";
 import {feasibleAllotmentTail} from "./allotment-capabilities";
 import {currentMilestoneCondition,type PursuitProgress} from "./hourly-pursuit.mjs";
 import {PROGRAM_GUIDANCE,programCard,programGroups} from "./drawing-program";
@@ -114,7 +115,7 @@ export type DecisionContext = {
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
-  perception: ReturnType<typeof modelPerception> & {wildflowers?:ReturnType<typeof visibleFlowerPatches>};
+  perception: ReturnType<typeof modelPerception> & {groundItems?: import("../../../shared/world-model/physical-items").GroundItem[];wildflowers?:ReturnType<typeof visibleFlowerPatches>};
   memory: Awaited<ReturnType<typeof environmentMemory>>;
   objects: Awaited<ReturnType<typeof objectMemory>>;
   pendingMessage: PendingVisitorMessage | null;
@@ -204,6 +205,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
     name==="remember_object"?{name,objectIds:menu.noteObjectIds}:
+    (name==="drop_item"||name==="pick_up_item")?{name,itemIds:menu.physicalItems?physicalItemOffers(menu.physicalItems)[name]:[]}:
     name==="pick_fruit"?{name,treeIds:menu.pickTreeIds}:
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
     name==="edit_wildflower_patch"?{name,patchIds:menu.editFlowerPatchIds,destinations:[...(menu.editFlowerDirections??[]),"clear"]}:
@@ -401,10 +403,12 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
+    ...(menu.physicalItems?.carried.length?{carriedItemIds:menu.physicalItems.carried.map(i=>[i.id,i.kind])}:{}),
     perception:{position:perception.position,...(compactSpatial?{
       otherVisibleObjectIds:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>o.id),
     }:{visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects}),
+      ...(perception.groundItems?.length?{groundItems:perception.groundItems.map(({id,kind,x,y})=>[id,kind,x,y]),groundItemFields:"id,kind,x,y (walkable)"}:{}),
       ...(perception.wildflowers?.length?compactGardenEdit?{
         flowerFields:"id,x,y,blooms,inReach",
         wildflowers:perception.wildflowers.map(({id,x,y,blooms,inReach})=>[id,x,y,blooms,inReach]),

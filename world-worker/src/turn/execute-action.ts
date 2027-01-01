@@ -1,3 +1,5 @@
+import {transferPhysicalItem} from "../physical-items";
+import {physicalItemBlocker} from "../decision/physical-item-capabilities";
 import {utilitySaveGuidance} from "../decision/utility-capabilities";
 import {allotmentMenuTargets} from "../decision/allotment-capabilities";
 import {ProgramError} from "../decision/drawing-program";
@@ -272,6 +274,11 @@ export async function executeAction(env: Env, {
           toolOutcome=menu.restAtNook?restAtGardenNook(position):"RESTED: Paused quietly where I am.";
           await recordToolEvent(env.DB,"tool",toolOutcome,RESTED_EVENT);
         }
+      } else if(call.name==="drop_item"||call.name==="pick_up_item"){
+        if(!menu.tools.includes(call.name)||!menu.physicalItems||physicalItemBlocker(call.name,call.itemId,menu.physicalItems))throw Error("Item transfer unavailable");
+        const moved=await transferPhysicalItem(env.DB,position,call.name,call.itemId,decisionKey);
+        toolOutcome=moved.message;
+        await recordToolEvent(env.DB,"tool",moved.message,moved.event,moved.eventId);
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);

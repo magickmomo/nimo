@@ -1,3 +1,4 @@
+import {groundSnapshot} from "../physical-items";
 import {documentAction} from "../workspace/document-policy";
 import {readMarker,visibleMarker} from "./discovery-marker";
 import { AVAILABLE_TOOLS } from "./available-tools";
@@ -40,7 +41,7 @@ export async function publicWorldSnapshot(db:D1Database,cached?:Record<string,un
     journey:await journeySnapshot(db),environmentMemory:cached?.environmentMemory??await environmentMemory(db),
     objects:await objectMemory(db),food:await foodView(db),
     vending:await vendingSnapshot(db),garden:await gardenSnapshot(db),
-    wildflowers:await wildflowerSnapshot(db),
+    wildflowers:await wildflowerSnapshot(db),groundItems:await groundSnapshot(db),
     autonomousEnabled:await autonomousEnabled(db),
     manualAutonomousEnabled:await manualAutonomousEnabled(db),
     scheduledAsleep:scheduledAsleep(new Date()),
