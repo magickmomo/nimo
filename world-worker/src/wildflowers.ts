@@ -57,9 +57,9 @@ export async function editWildflowerPatch(db:D1Database,pos:Point,patchId:string
  // Keep the same row on relocation; clear leaves a permanent transaction
  // receipt containing the original ID, position and growth state.
  const condition="EXISTS(SELECT 1 FROM garden_inventory WHERE kind='trowel') AND EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND x=? AND y=? AND blooms=? AND regrow_at IS ? AND planted_at=?)";
- const occupied=target?" AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?)":"";
+ const occupied=target?" AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM ground_items WHERE kind='plant_pot' AND x=? AND y=?)":"";
  const params:(string|number|null)[]=[patchId,patch.x,patch.y,patch.blooms,patch.regrow_at,patch.planted_at];
- if(target)params.push(target.x,target.y,target.x,target.y,target.x,target.y);
+ if(target)params.push(target.x,target.y,target.x,target.y,target.x,target.y,target.x,target.y);
  const receipt=JSON.stringify({patchId,from:{x:patch.x+1,y:patch.y+1},to:target?{x:target.x+1,y:target.y+1}:null,blooms:patch.blooms,plantedAt:patch.planted_at,regrowAt:patch.regrow_at});
  const event=target?"WILDFLOWER_PATCH_MOVED":"WILDFLOWER_PATCH_CLEARED";
  const message=target?"Moved "+patchId+" from "+coordinate(patch)+" to "+coordinate(target)+"; preserved "+patch.blooms+" blooms and regrowth.":
@@ -147,9 +147,9 @@ export async function plantFlowerSeed(db:D1Database,pos:Point,direction:Directio
   guard(db,key,"plant_wildflower_seed",id,
    "EXISTS(SELECT 1 FROM wildflower_inventory WHERE id=? AND kind='flower_seed') AND "+
    "NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND "+
-   "NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?) AND "+
+   "NOT EXISTS(SELECT 1 FROM garden_plots WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM ground_items WHERE kind='plant_pot' AND x=? AND y=?) AND "+
    "(SELECT COUNT(*) FROM wildflower_patches)<?",
-   [seed.id,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,FLOWER_PATCH_LIMIT]),
+   [seed.id,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,tile.x,tile.y,FLOWER_PATCH_LIMIT]),
   db.prepare("DELETE FROM wildflower_inventory WHERE id=? AND kind='flower_seed'").bind(seed.id),
   db.prepare("INSERT INTO wildflower_patches(id,x,y,blooms,regrow_at,planted_at) VALUES(?,?,?,0,?,?)")
    .bind(id,tile.x,tile.y,now+FLOWER_REGROW_MS,now),

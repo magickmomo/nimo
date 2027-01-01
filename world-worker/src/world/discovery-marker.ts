@@ -34,14 +34,16 @@ export async function proposeMarker(db:D1Database,at:Point,note:string,now:Date)
   const row=await db.prepare(`INSERT INTO discovery_marker(id,proposal_id,x,y,note,proposed_at)
     SELECT 1,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM world_visited WHERE x=? AND y=?)
     AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?)
+    AND NOT EXISTS(SELECT 1 FROM ground_items WHERE kind='plant_pot' AND x=? AND y=?)
     ON CONFLICT(id) DO NOTHING RETURNING id`)
-    .bind(crypto.randomUUID(),at.x,at.y,markerNote(note),now.toISOString(),at.x,at.y,at.x,at.y).first<{id:number}>();
+    .bind(crypto.randomUUID(),at.x,at.y,markerNote(note),now.toISOString(),at.x,at.y,at.x,at.y,at.x,at.y).first<{id:number}>();
   if(!row)throw Error("This tile is not available or a marker is already proposed or placed");
 }
 export async function reviewMarker(db:D1Database,id:string,approve:boolean,now:Date){
   const row=await (approve?db.prepare(`UPDATE discovery_marker SET approved_at=?
     WHERE id=1 AND proposal_id=? AND approved_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=discovery_marker.x AND y=discovery_marker.y)
+    AND NOT EXISTS(SELECT 1 FROM ground_items WHERE kind='plant_pot' AND x=discovery_marker.x AND y=discovery_marker.y)
     RETURNING id`).bind(now.toISOString(),id)
     :db.prepare("DELETE FROM discovery_marker WHERE id=1 AND proposal_id=? AND approved_at IS NULL RETURNING id").bind(id)).first<{id:number}>();
   return Boolean(row);

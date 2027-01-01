@@ -45,6 +45,8 @@ export type DecisionTool =
   | { name: "remember_object"; objectId: string; label: string; note: string }
   | { name: "pick_fruit"; treeId: string }
   | { name:"drop_item"|"pick_up_item";itemId:string }
+  | { name:"fill_pot"|"water_pot";potId:string }
+  | { name:"plant_pot_seed";potId:string;seedId:string }
   | { name: "rest" }
   | { name: "pick_flowers"; patchId:string }
   | { name: "edit_wildflower_patch"; patchId:string; destination:PatchEditDestination }
@@ -53,7 +55,7 @@ export type DecisionTool =
   | { name: "eat_item"; item: EdibleItem }
   | { name: "eat_fruit"; fruit: "amber"|"blue"|"red" }
   | { name: "discard_fruit"; fruit: "amber"|"blue"|"red" }
-  | { name: "buy_item"; itemId: VendingItemId|"trowel" }
+  | { name: "buy_item"; itemId: VendingItemId|"trowel"|"plant_pot" }
   | { name: "create_project"; title:string; objective:string; nextStep:string }
   | { name: "update_project"; projectId:number; nextStep:string; progressNote:string; status:"active"|"paused"|"completed"|"abandoned" }
   | { name:"take_can"|"fill_can" }
@@ -75,7 +77,7 @@ export type Decision = {
 };
 
 const ACTIONS: readonly string[] = ["OBSERVE", "THINK", "REMEMBER", "ACT", "REQUEST", "REPLY", "WRITE_JOURNAL"];
-const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","drop_item","pick_up_item","rest","pick_flowers","edit_wildflower_patch","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","draw_program","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
+const TOOLS: readonly string[] = ["manage_tool","run_tool",WEBSITE_ACTION,TERMINAL_ACTION,DRAFT_ACTION,PROPOSE_MARKER,INSPECT_MARKER,"read_document","search_memory","write_document", "travel_to", "travel_to_object", "inspect", "remember_object","pick_fruit","drop_item","pick_up_item","fill_pot","plant_pot_seed","water_pot","rest","pick_flowers","edit_wildflower_patch","plant_wildflower_seed","discard_wildflower","eat_item","eat_fruit","discard_fruit","buy_item","create_project","update_project","take_can","fill_can","plant_seed","water_plot","harvest_crop","sell_item","confirm_sale","cancel_sale","start_sketch","draw_strokes","draw_program","finish_sketch","set_sketch_paper","review_sketch","undo_sketch_stroke","hang_artwork","inspect_artwork","ask_oracle","expand_world"];
 const DIRECTIONS: readonly string[] = ["north", "south", "east", "west"];
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -163,6 +165,12 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
     } else if(tool.name==="drop_item"||tool.name==="pick_up_item"){
       if(!validPhysicalItemId(tool.itemId))fail("Invalid physical item ID");
       toolCall={name:tool.name,itemId:tool.itemId};
+    } else if(tool.name==="fill_pot"||tool.name==="plant_pot_seed"||tool.name==="water_pot"){
+      if(!validPhysicalItemId(tool.potId)||!tool.potId.startsWith("g:"))fail("Invalid pot ID");
+      if(tool.name==="plant_pot_seed"){
+        if(!validPhysicalItemId(tool.seedId)||!tool.seedId.startsWith("g:"))fail("Invalid seed ID");
+        toolCall={name:tool.name,potId:tool.potId,seedId:tool.seedId};
+      }else toolCall={name:tool.name,potId:tool.potId};
     } else if (tool.name === "rest") {
       toolCall={name:"rest"};
     } else if (tool.name === "pick_flowers") {
@@ -232,8 +240,8 @@ export function validateDecision(input: unknown, hasPendingVisitor: boolean): De
       toolCall={name:"update_project",projectId:tool.projectId as number,nextStep:tool.nextStep,progressNote:tool.progressNote,status:tool.status as "active"|"paused"|"completed"|"abandoned"};
     } else if (tool.name === "buy_item") {
       const item=typeof tool.itemId==="string"?vendingItem(tool.itemId):undefined;
-      if(!item&&tool.itemId!=="trowel")fail("Unknown vending item");
-      toolCall={name:"buy_item",itemId:item?.id??"trowel"};
+      if(!item&&tool.itemId!=="trowel"&&tool.itemId!=="plant_pot")fail("Unknown vending item");
+      toolCall={name:"buy_item",itemId:item?.id??(tool.itemId as "trowel"|"plant_pot")};
     } else if (tool.name === "take_can" || tool.name === "fill_can") {
       toolCall={name:tool.name};
     } else if (tool.name === "plant_seed" || tool.name === "water_plot" || tool.name === "harvest_crop") {

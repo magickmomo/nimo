@@ -16,3 +16,16 @@ export const harvestSeedRoll=(chance:number,value:number)=>{
  if(!Number.isFinite(value)||value<0||value>=1)throw Error("Invalid seed roll");
  return value<chance;
 };
+
+export type PlantContents={soil:boolean;species:TreeSpecies|null;seedId:string|null;plantedAt:number|null;wateredAt:number|null};
+export type PlantStage="empty"|"soil"|"dry"|"growing"|"sapling";
+export type PlantContainer=PlantContents&{id:string;position:{x:number;y:number}|null;stage:PlantStage;readyAt:number|null};
+export function plantStage(p:PlantContents,now:number):PlantStage{
+ if(!p.soil)return "empty";
+ if(!p.species)return "soil";
+ if(p.wateredAt===null)return "dry";
+ return now>=p.wateredAt+TREE_SPECIES[p.species].saplingMs?"sapling":"growing";
+}
+export function plantContainer(p:PlantContents&{id:string;position:PlantContainer["position"]},now:number):PlantContainer{
+ return {...p,stage:plantStage(p,now),readyAt:p.species&&p.wateredAt!==null?p.wateredAt+TREE_SPECIES[p.species].saplingMs:null};
+}

@@ -1,3 +1,5 @@
+import {buyPlantPot,operateNursery} from "../plant-containers";
+import {nurseryBlocker} from "../decision/nursery-capabilities";
 import {transferPhysicalItem} from "../physical-items";
 import {physicalItemBlocker} from "../decision/physical-item-capabilities";
 import {utilitySaveGuidance} from "../decision/utility-capabilities";
@@ -279,6 +281,11 @@ export async function executeAction(env: Env, {
         const moved=await transferPhysicalItem(env.DB,position,call.name,call.itemId,decisionKey);
         toolOutcome=moved.message;
         await recordToolEvent(env.DB,"tool",moved.message,moved.event,moved.eventId);
+      } else if(call.name==="fill_pot"||call.name==="plant_pot_seed"||call.name==="water_pot"){
+        if(!menu.tools.includes(call.name)||!menu.nursery||nurseryBlocker(call.name,call,menu.nursery))throw Error("Nursery operation unavailable");
+        const result=await operateNursery(env.DB,position,call.name,call,decisionKey,now.getTime());
+        toolOutcome=result.message;
+        await recordToolEvent(env.DB,"tool",result.message,result.event,result.eventId);
       } else if (call.name === "pick_flowers") {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
@@ -476,6 +483,10 @@ export async function executeAction(env: Env, {
         if(!menu.vendingItemIds.includes(call.itemId))throw Error("Purchase not available at this position");
         const itemId=call.itemId;
         const purchase=await traced(env.DB,"vending",`Attempt to buy ${itemId}`,async()=>{
+          if(itemId==="plant_pot"){
+            const result=await buyPlantPot(env.DB,position,decisionKey);
+            return {...result,item:{id:itemId,price:itemDefinition(itemId).buyPrice},coins:vending.coins-itemDefinition(itemId).buyPrice,success:true,firstAttempt:true};
+          }
           if(itemId==="trowel"){
             const result=await buyTrowel(env.DB,position,decisionKey);
             return {...result,item:{id:itemId,price:itemDefinition(itemId).buyPrice},coins:vending.coins-itemDefinition(itemId).buyPrice,success:true,firstAttempt:true};
@@ -493,7 +504,7 @@ export async function executeAction(env: Env, {
         actionOutcome="outcome" in purchase?purchase.outcome??null:null;
         toolOutcome=purchase.message;
         if(!purchase.success)toolFailed=true;
-        await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,purchase.success?"PURCHASE_OK":"PURCHASE_FAILED","eventId" in purchase?purchase.eventId:undefined);
         if(purchase.success)noveltyEvidence=verifiedActivityEvidence(call.name,{subject:call.itemId,completed:true});
         if(!purchase.success)verifiedExperience={type:"purchase_blocked",subject:purchase.item.id,
           price:purchase.item.price,coins:purchase.coins,firstAttempt:purchase.firstAttempt};

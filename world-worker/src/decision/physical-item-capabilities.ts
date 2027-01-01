@@ -4,11 +4,13 @@ import type {Point} from "../../../shared/world-model/world-map";
 import type {CapabilityPreflight,ConformsTo,CapabilityEvidenceMatcher} from "./capability-contract";
 export const physicalItemActions=["drop_item","pick_up_item"] as const;
 export type PhysicalItemAction=typeof physicalItemActions[number];
-export type PhysicalObservation={position:Point;canDrop:boolean;carried:readonly PhysicalItem[];ground:readonly GroundItem[];inventoryUsed:number;capacity:number};
+export type PhysicalObservation={position:Point;canDrop:boolean;canPlacePot?:boolean;carried:readonly PhysicalItem[];ground:readonly GroundItem[];inventoryUsed:number;capacity:number};
 export function physicalItemBlocker(action:PhysicalItemAction,id:string,o:PhysicalObservation):string|null{
  if(!validPhysicalItemId(id))return "Invalid item ID";
  if(action==="drop_item"){
-  if(!o.carried.some(i=>i.id===id))return "Item is no longer carried";
+  const item=o.carried.find(i=>i.id===id);
+  if(!item)return "Item is no longer carried";
+  if(item.kind==="plant_pot"&&!o.canPlacePot)return "Place the pot on an empty walkable tile";
   return o.canDrop?null:"No accessible ground here";
  }
  const item=o.ground.find(i=>i.id===id);

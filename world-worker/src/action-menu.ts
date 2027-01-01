@@ -1,3 +1,4 @@
+import {nurseryActions,nurseryOffers,type NurseryObservation} from "./decision/nursery-capabilities";
 import {physicalItemOffers,physicalItemActions,type PhysicalObservation} from "./decision/physical-item-capabilities";
 import {utilityOffers,type UtilityObservation} from "./decision/utility-capabilities";
 import {allotmentMenuTargets} from "./decision/allotment-capabilities";
@@ -18,6 +19,7 @@ type MemObject = {id:string};
 export type ActionMenu = {
   tools: string[];
   physicalItems?: PhysicalObservation;
+  nursery?: NurseryObservation;
   websiteProjects?:boolean;
   websitePublishing?:boolean;
   websiteResult?:Record<string,unknown>;
@@ -215,6 +217,15 @@ export function decisionResponseFormat(menu:ActionMenu, hasPendingVisitor=false,
     for(const name of physicalItemActions){
       const targets=menu.physicalItems?physicalItemOffers(menu.physicalItems)[name]:[];
       if(catalogue||menu.tools.includes(name)&&targets.length)variants.push(obj({name:{type:"string",enum:[name]},itemId:catalogue?{type:"string"}:{type:"string",enum:targets}}));
+    }
+    if(catalogue||menu.nursery){
+      const offers=menu.nursery?nurseryOffers(menu.nursery):{fill_pot:[],plant_pot_seed:[],water_pot:[]};
+      for(const name of nurseryActions){
+        if(!catalogue&&(!menu.tools.includes(name)||!offers[name].length))continue;
+        const ids=[...new Set(offers[name].map(t=>t.potId))];
+        const seedIds=[...new Set(offers[name].flatMap(t=>t.seedId?[t.seedId]:[]))];
+        variants.push(obj({name:{type:"string",enum:[name]},potId:catalogue?{type:"string"}:{type:"string",enum:ids},...(name==="plant_pot_seed"?{seedId:catalogue?{type:"string"}:{type:"string",enum:seedIds}}:{})}));
+      }
     }
     if(catalogue||menu.flowerPatchIds.length)variants.push(obj({name:{type:"string",enum:["pick_flowers"]},patchId:{type:"string",enum:menu.flowerPatchIds}}));
     if(menu.tools.includes("edit_wildflower_patch"))variants.push(obj({name:{type:"string",enum:["edit_wildflower_patch"]},patchId:{type:"string",enum:menu.editFlowerPatchIds},destination:{type:"string",enum:[...(menu.editFlowerDirections??[]),"clear"]}}));
