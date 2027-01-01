@@ -2,7 +2,7 @@
 export type HourlyIntentionView = {
   startedAt: number;
   expiresAt: number;
-  status: "attempted" | "active" | "completed" | "expired" | "failed";
+  status: "attempted" | "active" | "completed" | "expired" | "failed" | "deferred";
   goal: string | null;
   type: "problem" | "interest" | null;
   why: string | null;

@@ -1,7 +1,7 @@
 import {importTypeScript} from "../import-typescript.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-const {utilityOffers,utilityBlocker,matchesUtilityReceipt,pinUtilityReceipt,bindUtilityRequirements}=await importTypeScript(new URL("../../src/decision/utility-capabilities.ts",import.meta.url));
+const {utilityOffers,utilityBlocker,utilityAvailability,utilityPlannerOperations,utilityResetAt,utilityRequirementAvailability,deferredUtility,retainDeferredUtilities,rememberDeferredUtility,projectDeferredUtilities,utilitySaveGuidance,matchesUtilityReceipt,pinUtilityReceipt,bindUtilityRequirements}=await importTypeScript(new URL("../../src/decision/utility-capabilities.ts",import.meta.url));
 const rows=[{id:"draft",tested:0,registered:0,revision:2},{id:"tested",tested:1,registered:0,revision:3},{id:"active",tested:1,registered:1,revision:4}];
 const ids=rows.map(r=>r.id);
 const fixtures=[
@@ -37,6 +37,36 @@ export default {
   {name:"unrelated save cannot bind",requirements,index:0,receipt:receipt("Saved utility draft other (revision 3)."),expected:requirements},
  ]},
  extra(){
+  test("structured availability, planner targets and live offers agree across rollover and dry-run",()=>{
+   const resetAt=utilityResetAt(new Date("2027-01-01T23:59:59Z"));
+   const exhausted={rows,atTerminal:true,remaining:0,resetAt};
+   const temporary={status:"temporarily_unavailable",reason:"Daily utility execution limit reached",resetAt:"2027-01-02T00:00:00.000Z"};
+   assert.deepEqual(utilityAvailability("test","draft",exhausted),temporary);
+   assert.deepEqual(utilityAvailability("run","active",exhausted),temporary);
+   assert.deepEqual(utilityPlannerOperations("draft",exhausted),["save"]);
+   assert.deepEqual(utilityPlannerOperations("tested",exhausted),["save","register"]);
+   assert.deepEqual(utilityPlannerOperations("active",exhausted),["save","unregister"]);
+   assert.equal(utilityAvailability("register","draft",exhausted).status,"blocked");
+   assert.equal(utilityAvailability("test","draft",{...exhausted,remaining:20}).status,"available");
+   assert.equal(utilityAvailability("test","draft",{...exhausted,remaining:20,mode:"draft_only"}).status,"blocked");
+   assert.equal(utilityAvailability("test","draft",{...exhausted,remaining:20,mode:"disabled"}).status,"blocked");
+   assert.deepEqual(utilityPlannerOperations("draft",{...exhausted,mode:"draft_only"}),["save","review"]);
+   const card={mode:"execution",remaining:0,resetAt,existing:rows.map(r=>({id:r.id,revision:r.revision,stage:r.registered?"registered":r.tested?"tested":"draft_saved"}))};
+   const requirement=req("test:draft",2);
+   assert.deepEqual(utilityRequirementAvailability(requirement,card),temporary);
+   assert.match(utilitySaveGuidance("Saved utility draft draft (revision 2).",exhausted),/2027-01-02T00:00:00/);
+   const deferred=deferredUtility("Test draft",requirement,card,7);
+   assert.deepEqual(deferred,{goal:"Test draft",id:"draft",revision:2,operation:"test",afterId:7,resetAt});
+   assert.equal(deferredUtility("Unknown revision",req("test:draft"),card,7),undefined);
+   assert.deepEqual(rememberDeferredUtility([deferred],deferred),[deferred]);
+   const rollover={...card,remaining:20};
+   assert.equal(projectDeferredUtilities([deferred],rollover)[0].availability.status,"available");
+   assert.deepEqual(retainDeferredUtilities([deferred],card,[{...testResult,id:7}]),[deferred]);
+   assert.deepEqual(retainDeferredUtilities([deferred],card,[{...testResult,id:8}]),[]);
+   const edited={...card,existing:card.existing.map(r=>r.id==="draft"?{...r,revision:3}:r)};
+   assert.deepEqual(retainDeferredUtilities([deferred],edited,[]),[]);
+   assert.equal(utilityRequirementAvailability(requirement,edited).status,"blocked");
+  });
   test("utility plan binds existing revision, defers new revision, rejects absent utility",()=>{
    const existing=[{id:"draft",revision:2,stage:"draft_saved"}];
    assert.deepEqual(bindUtilityRequirements([req("test:draft")],existing,true),[req("test:draft",2)]);

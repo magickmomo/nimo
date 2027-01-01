@@ -121,3 +121,20 @@ test("review stage survives time and is invalidated by a new revision",async()=>
   assert.equal(await utilityPlannerCard(DB,false,false),undefined);
  }finally{sqlite.close();}
 });
+
+test("last daily reservation is atomic across competing executions and resets UTC day",async()=>{
+ const {DB,sqlite}=isolatedWorld();try{
+  const at=new Date("2027-01-01T21:00:00Z"),next=new Date("2027-01-02T00:00:00Z");
+  await operateUtility(DB,loader,save(source),snapshot,at);
+  sqlite.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,19)").run("2027-01-01");
+  const results=await Promise.allSettled([operateUtility(DB,loader,manage("test"),snapshot,at),operateUtility(DB,loader,manage("test"),snapshot,at)]);
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  assert.match(results.find(r=>r.status==="rejected").reason.message,/limit/);
+  assert.equal(sqlite.prepare("SELECT runs FROM created_tool_daily WHERE day='2027-01-01'").get().runs,20);
+  const receipt=await operateUtility(DB,loader,save(source),snapshot,at);
+  assert.equal(receipt,"Saved utility draft garden-check (revision 2).");
+  await assert.rejects(operateUtility(DB,loader,manage("register"),snapshot,next),/Test/);
+  await operateUtility(DB,loader,manage("test"),snapshot,next);
+  assert.equal(sqlite.prepare("SELECT runs FROM created_tool_daily WHERE day='2027-01-02'").get().runs,1);
+ }finally{sqlite.close();}
+});
