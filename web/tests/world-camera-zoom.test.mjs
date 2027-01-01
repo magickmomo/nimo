@@ -9,7 +9,7 @@ async function load(path,replace){
   return import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
 }
 const {nextZoom,pinchCenter,THREE_OPENING_ZOOM}=await load("../app/world/world-camera-zoom.ts");
-const {meadowEdgeCoverage,meadowEdgeDistance,meadowBackdrop}=await load("../app/world/three-meadow-edge.ts",
+const {meadowEdgeCoverage,meadowEdgeDistance,meadowBackdrop,meadowOutline}=await load("../app/world/three-meadow-edge.ts",
   source=>source.replace('import {WORLD_SIZE} from "../../lib/world-map";','const WORLD_SIZE=16;'));
 
 test("zoom buttons bracket any pinch zoom, including the closer 3D opening",()=>{
@@ -28,12 +28,29 @@ test("pinch keeps the same world point under the moving gesture midpoint",()=>{
   assert.ok(Math.abs((center+oldOffset/oldScale)-(next+newOffset/newScale))<1e-10);
 });
 
-test("meadow blends across the old tile boundary without an abrupt coverage step",()=>{
+test("meadow stops at the playable boundary and never extends bright grass onto locked terrain",()=>{
   assert.equal(meadowEdgeCoverage(7.5,7.5),1);
   assert.equal(meadowEdgeCoverage(-3,7.5),0);
-  assert.ok(Math.abs(meadowEdgeCoverage(-.51,7.5)-meadowEdgeCoverage(-.49,7.5))<.03);
-  assert.ok(meadowEdgeDistance(-1,7.5)<meadowEdgeDistance(-1,-1),"corners are softer than straight sides");
-  const markup=meadowBackdrop({halfTileWidth:29,halfTileHeight:16,originX:484,originY:80,width:968,height:632});
-  assert.match(markup,/feGaussianBlur/);
-  assert.equal(markup.match(/<polygon /g)?.length,2);
+  assert.equal(meadowEdgeCoverage(-.51,7.5),0);
+  assert.equal(meadowEdgeCoverage(15.51,7.5),0);
+  assert.ok(meadowEdgeCoverage(-.25,7.5)>0);
+  assert.equal(meadowEdgeDistance(-.5,7.5),0);
+  assert.equal(meadowEdgeDistance(7.5,15.5),0);
+  const map={halfTileWidth:29,halfTileHeight:16,originX:484,originY:80,width:968,height:632};
+  assert.equal(meadowOutline(map),"484.00,64.00 948.00,320.00 484.00,576.00 20.00,320.00");
+  assert.match(meadowBackdrop(map),/fill="url\(#three-meadow-floor\)"/);
+});
+
+const {lockedTerrainStyle,LOCKED_GRASS_COLOR}=await load("../app/world/locked-terrain.ts");
+test("locked grass repeats at any camera position and scales with zoom",()=>{
+  const a=lockedTerrainStyle(-300,120,.5);
+  const b=lockedTerrainStyle(100,-50,2);
+  assert.equal(a.backgroundColor,LOCKED_GRASS_COLOR);
+  assert.equal(a.backgroundRepeat,"repeat");
+  assert.equal(a.backgroundSize,"116px 64px");
+  assert.equal(a.backgroundPosition,"150px -60px");
+  assert.equal(b.backgroundSize,"464px 256px");
+  assert.equal(b.backgroundPosition,"-200px 100px");
+  assert.equal(a.backgroundImage,b.backgroundImage);
+  assert.match(decodeURIComponent(a.backgroundImage),/<svg.*<path/);
 });
