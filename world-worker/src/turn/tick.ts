@@ -1,7 +1,7 @@
 import {interactionLook} from "./interaction-look";
 import {documentsEnabled,documentAction,documentText,documentMemory,withoutDocumentEvents} from "../workspace/document-policy";
-import {utilityOffers} from "../decision/utility-capabilities";
-import {listDryRunDrafts,listUtilities,remainingUtilityRuns,utilityPlannerCard,worldApiSnapshot} from "../created-tools";
+import {utilityOffers,utilityTarget} from "../decision/utility-capabilities";
+import {observeUtilities,utilityPlannerCardFromObservation,worldApiSnapshot} from "../created-tools";
 import {isByTerminal as isByUtilityTerminal} from "../../../shared/world-model/terminal";
 import {energyEnabled,finishRest,hasRestTime,restEnabled,startRest,workCost} from "./rest-energy";
 import {withReceiptEntities} from "../decision/receipt-identity-store";
@@ -386,15 +386,25 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     }
   }
   const atUtilityTerminal=isByUtilityTerminal(position);
-  if(!menu.websiteInteraction&&env.CREATED_TOOLS_DRY_RUN==="true"&&atUtilityTerminal&&!pendingMessage&&!urgentNeed){
-    menu.createdTools=await listDryRunDrafts(env.DB);
+  const livePlanner=!experiment&&(env.HOURLY_PURSUIT_ENABLED==="true"||state.hourlyPlanning?.status==="active"||state.hourlyPlanning?.status==="deferred");
+  const utilityActor=!menu.websiteInteraction&&!pendingMessage&&!urgentNeed;
+  // Read the bounded registry/allowance once for both the planner and actor.
+  // The execution preflight still rechecks authoritative state and reserves atomically.
+  const priorHourly=state.hourlyPlanning;
+  const liveUtilityProjection=livePlanner&&(!priorHourly||now.getTime()>=priorHourly.expiresAt||
+    priorHourly.status==="active"&&priorHourly.selected?.completionProof?.events.slice(priorHourly.receipts.length).some(utilityTarget));
+  const utilityObservation=(!pendingMessage&&(utilityActor&&(env.CREATED_TOOLS_DRY_RUN!=="true"||atUtilityTerminal)||hourly||liveUtilityProjection))
+    ?await observeUtilities(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER,atUtilityTerminal,now)
+      .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;}):undefined;
+  const utilities=utilityPlannerCardFromObservation(utilityObservation);
+  if(utilityObservation?.mode==="draft_only"&&utilityActor&&atUtilityTerminal){
+    menu.createdTools=utilityObservation.rows;
     menu.utilityDryRun=true;
     menu.tools.push("manage_tool");
-  }else if(!menu.websiteInteraction&&env.CREATED_TOOLS_DRY_RUN!=="true"&&env.CREATED_TOOLS_ENABLED==="true"&&env.UTILITY_LOADER&&!pendingMessage&&!urgentNeed){
-    const atTerminal=atUtilityTerminal;
-    menu.createdTools=await listUtilities(env.DB,atTerminal);
-    menu.utilityObservation={rows:menu.createdTools,atTerminal,remaining:await remainingUtilityRuns(env.DB,now)};
-    const offers=utilityOffers(menu.utilityObservation);
+  }else if(utilityObservation?.mode==="execution"&&utilityActor){
+    menu.createdTools=atUtilityTerminal?utilityObservation.rows:utilityObservation.rows.filter(r=>r.registered);
+    menu.utilityObservation=utilityObservation;
+    const offers=utilityOffers(utilityObservation);
     if(offers.newId||offers.save.length||offers.test.length||offers.register.length||offers.unregister.length)menu.tools.push("manage_tool");
     if(offers.run.length)menu.tools.push("run_tool");
   }
@@ -416,9 +426,8 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   let modelTrace:number|undefined;
   let carrySequence:ActionSequence|undefined;
   let pickedFruitToEat:number|undefined;
-  const livePlanner=!experiment&&(env.HOURLY_PURSUIT_ENABLED==="true"||state.hourlyPlanning?.status==="active");
   const hourlyContext=()=>({
-    at:now.toISOString(),adaptivePursuitContext:env.ADAPTIVE_PURSUIT_CONTEXT==="true",websiteStableGoals:websiteStableGoalsEnabled(env),priorGoal:state.currentGoal,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
+    at:now.toISOString(),adaptivePursuitContext:env.ADAPTIVE_PURSUIT_CONTEXT==="true",websiteStableGoals:websiteStableGoalsEnabled(env),priorGoal:state.currentGoal,utilities,fullness:Math.round(100*fullnessFromHunger(state.emotions.hunger)),
     position:displayPoint(position),objects,perception:flowerPerception,tools:state.tools,menu,
     food,garden,vending,wildflowers,projects,workspace,documentsDisabled:!allowDocuments,
     sketchbook:{owned:sketchbook.owned,displayedId:sketchbook.displayedId,active:sketchbook.active?{id:sketchbook.active.id,title:sketchbook.active.title,intention:sketchbook.active.intention,marks:sketchbook.active.stroke_count}:null,
@@ -433,7 +442,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     },12),history,
   });
   const hourlySelection:HourlyResult|undefined=!pendingMessage
-    ? hourly?await hourly({...hourlyContext(),history:await withReceiptEntities(env.DB,history,websiteStableGoalsEnabled(env)),utilities:await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER),websites:await websitePlannerCard(env,now,await recallArtifacts(previousHourlyGoal,true))},now)
+    ? hourly?await hourly({...hourlyContext(),history:await withReceiptEntities(env.DB,history,websiteStableGoalsEnabled(env)),websites:await websitePlannerCard(env,now,await recallArtifacts(previousHourlyGoal,true))},now)
       : livePlanner?await liveHourly(env,state,leaseUntil,hourlyContext(),now):undefined
     :undefined;
   if(hourlySelection?.lostLease)return {status:"already_claimed"};
@@ -470,7 +479,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     carrySequence={...queued,nextPickedFruitId:undefined,remaining:queued.remaining.slice(1)};
   } else {
     if(queued&&env.ACTION_SEQUENCES==="true"&&!pendingMessage){
-      const content=hourlySelection?.rotated?(hourlySelection.completed?"Plan stopped: hourly pursuit completed.":"Plan stopped: hourly pursuit renewed."):queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
+      const content=hourlySelection?.rotated?(hourlySelection.completed?"Plan stopped: hourly pursuit completed.":hourlySelection.deferred?"Plan stopped: hourly pursuit temporarily unavailable.":"Plan stopped: hourly pursuit renewed."):queued.integrated&&env.INTEGRATED_ACTION_QUEUE!=="true"?"Plan stopped: integrated queue is disabled."
         :urgentNeed&&!queued.criticalAtStart?"Plan stopped: a need became critical."
         :now.getTime()>queued.expiresAt?"Plan stopped: the remaining steps expired."
         :wateredQueueTarget?"Plan stopped: "+wateredQueueTarget+" is already watered."
@@ -518,7 +527,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
       // lean. A queued action does not need a recall lookup.
       if(!pendingMessage&&!urgentNeed&&!menu.websiteCard&&!sketchbook.active)
         artifactRecall=await recallArtifacts(hourlySelection?.pursuit?.goal);
-      d=await decide(env,{artifactRecall,experimentalGoalReview,hourlyPursuit:hourlySelection?.pursuit,
+      d=await decide(env,{artifactRecall,experimentalGoalReview,hourlyPursuit:hourlySelection?.pursuit,deferredUtilities:hourlySelection?.deferredUtilities,
         travel,state,history,workspace,perception:flowerPerception,memory,objects,pendingMessage,priority,menu,
         food,rate,vending,garden,knownObjectIds:seenObjectIds,longTermMemories,urgentNeed,projects,creatorRequests,
         sketchbook,oracleHistory,oracleEncounter,socialDraftInvitation:Boolean(invitation),

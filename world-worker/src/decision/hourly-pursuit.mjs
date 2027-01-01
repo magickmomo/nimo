@@ -1,4 +1,4 @@
-import {validToolId,utilityTarget,matchesUtilityReceipt,pinUtilityReceipt,bindUtilityRequirements} from "./utility-capabilities.ts";
+import {validToolId,utilityTarget,matchesUtilityReceipt,pinUtilityReceipt,bindUtilityRequirements,utilityRequirementAvailability,deferredUtility,retainDeferredUtilities,rememberDeferredUtility,projectDeferredUtilities} from "./utility-capabilities.ts";
 import {allotmentBlocker,cropReceiptActions} from "./allotment-capabilities.ts";
 import {websiteEvents,browserEvents,validWebsiteRequirement,matchesWebsiteReceipt,bindBrowserTargets,pinWebsiteReceipt} from "./website-proof-contract.ts";
 import {bindRequirements,entityTarget,matchesEntityTarget,pinCreatedEntity} from "./entity-identity.ts";
@@ -41,6 +41,7 @@ export function planningContext(c){
  const history=(allowDocuments?c.history:withoutDocumentEvents(c.history)).filter(e=>!["visitor","reply"].includes(e.kind)&&!String(e.action??"").startsWith("REPLY_TO:"));
  const counts={};for(const e of history)if(e.action&&Date.parse(e.created_at)>=Date.parse(c.at)-HOUR_MS)counts[e.action]=(counts[e.action]??0)+1;
  const context={...(c.websites?{websites:{...c.websites,...(!c.utilities?{repeatedNeeds:repeatedUtilityNeeds(history,c.at)}:{})}}:{}),...(c.utilities?{utilities:{...c.utilities,repeatedNeeds:repeatedUtilityNeeds(history,c.at)}}:{}),guide:allowDocuments?guide:guide.replace("documents and projects persist","projects persist; write_journal adds a separate journal entry wherever offered"),...(c.settings?{settings:c.settings}:{}),at:c.at,priorGoal:allowDocuments||!documentText(c.priorGoal)?c.priorGoal:null,previousPursuit:allowDocuments||!documentText(JSON.stringify(c.previousPursuit))?c.previousPursuit??null:null,fullness:c.fullness,position:c.position,
+  ...(c.deferredUtilities?.length?{deferredUtilities:projectDeferredUtilities(c.deferredUtilities,c.utilities).filter(d=>allowDocuments||!documentText(d.goal)).slice(0,5)}:{}),
   ...(c.previousPlanningFailure?{previousPlanningFailure:c.previousPlanningFailure}:{}),
   ...(c.recentPursuits?.length?{recentPursuits:c.recentPursuits.filter(p=>allowDocuments||!documentText(p.goal)).slice(0,2)}:{}),
   ...(c.observedActionHistory?.length?{observedActionHistory:c.observedActionHistory.filter(f=>allowDocuments||!documentText(f)).slice(0,4)}:{}),
@@ -124,7 +125,7 @@ export function plannerRequest(context,allowDocuments=true){
  const browser=Number(context.websites?.browser?.remaining)>0;
  const utilityGuidance=!context.utilities?"":dryRun
    ?" Utilities are PRIVATE draft-only projects. At Terminal, manage_tool save creates JavaScript, test requests review for that exact revision; it does not execute or pass. Consider a utility only when it solves an observed repeated information need; checks may be useful and a utility sees only known data. Prefer continuing an existing draft over duplicates. A draft_saved project can request review; awaiting_execution is waiting on the owner and is not actionable. Do other things until execution becomes available. A suitable finish line now is a private draft and a review request, never successful execution, registration or reuse. Use lowercase utility IDs (letters, digits, hyphens; start with a letter, max 32). Visible plot data contains id, stage and crop only. Use CREATED_TOOL_OK for a saved draft and CREATED_TOOL_TEST_REQUESTED for review, both with the exact ID."
-   :" For repeated information needs, reuse or improve private read-only utilities. At Terminal save, test, then register a tested revision; run registered utilities anywhere. For CREATED_TOOL_OK use exact contains: ID for save, test:ID, register:ID, run:ID or unregister:ID. Existing revisions are pinned; a planned save binds later milestones to its committed revision. A save or review request is not execution.";
+   :" For repeated information needs, reuse or improve private read-only utilities. At Terminal save, test when allowance permits, then register tested revisions; run registered utilities anywhere when offered. For CREATED_TOOL_OK use exact contains: ID for save, test:ID, register:ID, run:ID or unregister:ID. Existing revisions are pinned; a planned save binds later milestones to its committed revision. A save or review request is not execution. Use the available operations; when allowance is exhausted choose feasible work. Deferred milestones are optional, not completed.";
  return {model:"gpt-6-luna",reasoning:{effort:"high"},max_output_tokens:6000,
  input:[{role:"developer",content:INSTRUCTIONS+utilityGuidance+(context.websites?" Website projects persist independently of the hour. Prefer a useful next milestone over duplicate drafts. Reopen an existing project by inspecting it at Terminal; its workspace offers the relevant review/edit/publish/exit choices. Publishing validates selected files internally; do not make separate validation an hourly goal. Review and validation are static checks, not execution. A release commit is not a verified live site. "+(context.websites.stableGoals?"For website draft/review/validation/release milestones use contains=website:<exact slug>, including planned new slugs. This follows the same site across verified revisions. For an unspecified first draft only, WEBSITE_DRAFT_SAVED may have null contains.":"For website milestones use the exact proof value shown for the current draft; for a new draft only, WEBSITE_DRAFT_SAVED may have null contains.")+" Never use generic information retrieval as completion.":"")+(browser?" Use or repair existing sites at Terminal when relevant; private storage persists. WEBSITE_OPENED verifies rendering, WEBSITE_INTERACTED verifies controls operated, neither proves functionality. "+(context.websites.stableGoals?"For a site published in this goal, use website:<slug> for release and browser milestones; bound to the new release. Otherwise match releaseProof exactly.":"Match releaseProof exactly."):"")+(allowDocuments?"":" Writing in the journal is optional and does not require Terminal. A committed WRITE_JOURNAL entry proves that an entry was added, not that external work described in it occurred.")},{role:"user",content:JSON.stringify(context)}],
  text:{format:{type:"json_schema",name:"hourly_pursuit",strict:true,schema:{type:"object",additionalProperties:false,required:["candidates","selected"],properties:{candidates:{type:"array",items:candidate},selected:selected(allowDocuments,dryRun,!!context.websites,browser,!!context.worldEditing)}}}}};
@@ -271,12 +272,8 @@ export function pinReceipt(requirements,index,event){
 // blockers describe current resources. Neither alters Nimo's goal or completion proof.
 export function currentMilestoneCondition(requirement,raw){
  if(!requirement?.contains)return undefined;
- const utility=utilityTarget(requirement);
- if(utility&&raw.utilities?.mode==="execution"){
-   const current=raw.utilities.existing?.find(x=>x.id===utility.id);
-   if(requirement.revision!==undefined&&current?.revision!==requirement.revision)return "The planned utility revision is no longer current.";
-   if(["test","run"].includes(utility.operation)&&raw.utilities.remaining===0)return "Daily utility execution limit reached.";
- }
+ const availability=utilityRequirementAvailability(requirement,raw.utilities);
+ if(availability&&availability.status!=="available")return availability.reason;
  const target=requirement.contains.toLowerCase().replace(/^item:|^plot:/,"");
  const local=raw.garden;
  if(requirement.action==="SELL_ITEM_OK"){
@@ -304,10 +301,12 @@ export function projectPursuitProgress(proof,matched,raw,requirements=proof?.eve
    ...(matched>0||condition?{firstStep:next?"Reassess the next unmet milestone against current observations.":"Review the remaining world counters."}:{})};
 }
 export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
- let current=null, status=null, baselineId=0, evidence=new Map();
+ let current=null, status=null, baselineId=0, evidence=new Map(), deferredUtilities=[];
  return async (raw,now)=>{
   const ms=now.getTime();
-  let closedNow=false, progress;
+  let closedNow=false, progress, deferredNow=false;
+  deferredUtilities=retainDeferredUtilities(deferredUtilities,raw.utilities,raw.history);
+  const deferredView=()=>{const entries=projectDeferredUtilities(deferredUtilities,raw.utilities).filter(d=>!raw.documentsDisabled||!documentText(d.goal)).slice(0,3);return entries.length?{deferredUtilities:entries}:{};};
   if(current&&status==="active"){
     for(const e of raw.history){
       if((e.kind==="tool"||e.kind==="thought"&&e.action==="WRITE_JOURNAL")&&successEvents.includes(e.action)&&Number.isSafeInteger(e.id)&&
@@ -315,21 +314,27 @@ export function hourlyController({choose,onPlan=()=>{},onClose=()=>{}}){
     }
     progress=proofProgress(current.completionProof,evidence,{...raw,websiteStableGoals:raw.websiteStableGoals??raw.websites?.stableGoals});
     if(progress.complete){status="completed";closedNow=true;onClose({at:now.toISOString(),status,evidenceIds:progress.ids});}
-    else if(ms>=current.expiresAt){status="expired";onClose({at:now.toISOString(),status,evidenceIds:[]});}
+    else {
+      const blocked=deferredUtility(current.goal,progress.requirements[progress.ids.length],raw.utilities,Math.max(baselineId,...raw.history.map(e=>e.id).filter(Number.isSafeInteger)));
+      if(blocked){status="deferred";deferredNow=true;deferredUtilities=rememberDeferredUtility(deferredUtilities,blocked);onClose({at:now.toISOString(),status,evidenceIds:progress.ids});}
+      else if(ms>=current.expiresAt){status="expired";onClose({at:now.toISOString(),status,evidenceIds:[]});}
+    }
   }
   if(current&&ms<current.expiresAt){
-    if(status!=="active")return {pursuit:undefined,rotated:closedNow,completed:closedNow};
+    if(status!=="active")return {pursuit:undefined,...deferredView(),rotated:closedNow||deferredNow,completed:closedNow,...(deferredNow?{deferred:true}:{})};
     const {completionProof,startedAt,...pursuit}=current;
     const utilityDraftReview=completionProof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
-    return {pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(completionProof,progress?.ids.length??0,raw,progress?.requirements):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
+    return {...deferredView(),pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(completionProof,progress?.ids.length??0,raw,progress?.requirements):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:false};
   }
-  const ctx=planningContext({...raw,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
+  const ctx=planningContext({...raw,deferredUtilities,previousPursuit:current?{...current,status}:null}), result=await choose(plannerRequest(ctx,!raw.documentsDisabled));
   const plan=bindSelectedEntities(validatePlanForContext(result,ctx,!raw.documentsDisabled),raw);
   current={...plan,startedAt:ms,expiresAt:ms+HOUR_MS};status="active";
   baselineId=Math.max(0,...raw.history.filter(e=>Number.isSafeInteger(e.id)).map(e=>e.id));evidence=new Map();
   onPlan({at:now.toISOString(),type:plan.type,candidates:result.candidates.map(c=>c.type),criteria:plan.successCriteria.length});
+  const blocked=deferredUtility(plan.goal,plan.completionProof?.events[0],raw.utilities,baselineId);
+  if(blocked){status="deferred";deferredUtilities=rememberDeferredUtility(deferredUtilities,blocked);onClose({at:now.toISOString(),status,evidenceIds:[]});return {rotated:true,deferred:true,...deferredView()};}
   const {completionProof:proof,startedAt:__,...pursuit}=current;
   const utilityDraftReview=proof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
-  return {pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(proof,0,raw):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:true};
+  return {...deferredView(),pursuit:{...pursuit,...(raw.adaptivePursuitContext?projectPursuitProgress(proof,0,raw):{}),...(utilityDraftReview?{utilityDraftReview}:{})},rotated:true};
 };
 }

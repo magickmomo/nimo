@@ -1,4 +1,4 @@
-import {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId,utilityBlocker,utilityReceipt,utilityOperation} from "./decision/utility-capabilities";
+import {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId,utilityAvailability,utilityExecutionAvailability,utilityPlannerOperations,utilityReceipt,utilityOperation,utilityResetAt,type UtilityObservation} from "./decision/utility-capabilities";
 export {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId};
 // World API v1: a projection of Nimo's own knowledge, never raw D1 or secrets.
 export type WorldApiInput = {
@@ -153,13 +153,22 @@ export async function listDryRunDrafts(db:D1Database):Promise<UtilitySummary[]>{
     FROM created_tools ORDER BY id LIMIT 5`).all<UtilitySummary&{requested:number}>()).results;
   return drafts.map(({requested,...draft})=>({...draft,reviewRequested:!!requested}));
 }
-export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean,now=new Date()){
+export async function observeUtilities(db:D1Database,dryRun:boolean,canExecute:boolean,atTerminal:boolean,now:Date){
   if(!dryRun&&!canExecute)return undefined;
   const rows=dryRun?await listDryRunDrafts(db):await listUtilities(db,true);
-  return {mode:dryRun?"draft_only":"execution",location:"terminal_001",api:WORLD_API_SHAPES,
-    readOnly:true,maxTools:MAX_TOOLS,...(!dryRun?{remaining:await remainingUtilityRuns(db,now)}:{}),existing:rows.map(r=>({id:r.id,purpose:r.description,
+  return {rows,mode:dryRun?"draft_only" as const:"execution" as const,atTerminal,remaining:dryRun?0:await remainingUtilityRuns(db,now),resetAt:utilityResetAt(now)};
+}
+export function utilityPlannerCardFromObservation(observation:UtilityObservation|undefined){
+  if(!observation||observation.mode==="disabled")return undefined;
+  const dryRun=observation.mode==="draft_only";
+  const quota=utilityExecutionAvailability(observation);
+  return {mode:dryRun?"draft_only" as const:"execution" as const,location:"terminal_001",api:WORLD_API_SHAPES,
+    readOnly:true,maxTools:MAX_TOOLS,...(!dryRun?{remaining:observation.remaining,resetAt:observation.resetAt,executionAvailability:quota}:{}),existing:observation.rows.map(r=>({id:r.id,purpose:r.description,
       ...(r.revision!==undefined?{revision:r.revision}:{}),
-      stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved")}))};
+      stage:dryRun?(r.reviewRequested?"awaiting_execution":"draft_saved"):(r.registered?"registered":r.tested?"tested":"draft_saved"),available:utilityPlannerOperations(r.id,observation)}))};
+}
+export async function utilityPlannerCard(db:D1Database,dryRun:boolean,canExecute:boolean,now=new Date()){
+  return utilityPlannerCardFromObservation(await observeUtilities(db,dryRun,canExecute,true,now));
 }
 async function reserveRun(db:D1Database,now:Date){
   const result=await db.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET runs=runs+1 WHERE runs<"+DAILY_RUN_LIMIT)
@@ -188,12 +197,12 @@ export async function requestUtilityTest(db:D1Database,call:ManageTool|RunTool){
 export async function operateUtility(db:D1Database,loader:UtilityLoader,call:ManageTool|RunTool,snapshot:WorldApiSnapshot,now:Date){
   const checked=validateCreatedTool(call);
   const id=checked.toolId;
-  if(checked.name==="manage_tool"&&checked.operation==="save")return await saveUtility(db,checked)+" Test this revision before registering.";
+  if(checked.name==="manage_tool"&&checked.operation==="save")return await saveUtility(db,checked);
   const row=await db.prepare("SELECT id,description,source,revision,tested,registered FROM created_tools WHERE id=?").bind(id).first<UtilityRow>();
   if(!row)throw Error("Utility not found");
   const operation=utilityOperation(checked);
-  const blocker=utilityBlocker(operation,id,{rows:[row],atTerminal:true,remaining:await remainingUtilityRuns(db,now)});
-  if(blocker)throw Error(blocker);
+  const availability=utilityAvailability(operation,id,{rows:[row],atTerminal:true,remaining:await remainingUtilityRuns(db,now),resetAt:utilityResetAt(now)});
+  if(availability.status!=="available")throw Error(availability.reason);
   if(checked.name==="manage_tool"){
     if(checked.operation==="unregister"){
       // Keep the source, so Nimo can revise and register it again.

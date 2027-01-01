@@ -1,6 +1,6 @@
 import {websitePlannerCard,websiteLifecycleEnabled} from "../website-lifecycle";
 import {artifactFocus,recallWebsiteArtifacts,websiteStableGoalsEnabled} from "../memory/website-artifacts";
-import {utilityPlannerCard} from "../created-tools";
+import {deferredUtility,retainDeferredUtilities,rememberDeferredUtility,projectDeferredUtilities,type UtilityCatalogue,type DeferredUtility,type DeferredUtilityView} from "./utility-capabilities";
 import {documentsEnabled,documentText} from "../workspace/document-policy";
 import type {Env} from "../bindings";
 import type {HourlyIntentionView} from "../../../shared/world-model/hourly-intention";
@@ -12,32 +12,35 @@ import {withReceiptEntities} from "./receipt-identity-store";
 import {HOUR_MS,bindSelectedEntities,pinReceipt,planningContext,plannerRequest,validatePlanForContext,successEvents,matchesCompletionEvent,projectPursuitProgress,type PursuitProgress,type Selected} from "./hourly-pursuit.mjs";
 
 type PursuitMemory={startedAt:number;status:HourlyState["status"];goal:string;type:Selected["type"]};
-export type HourlyState={recentPursuits?:PursuitMemory[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed";failure?: "invalid_plan"|"invalid_proof"|"provider_or_budget";selected?:Selected;baselineId:number;receipts:number[]};
+export type HourlyState={recentPursuits?:PursuitMemory[];deferredUtilities?:DeferredUtility[];startedAt:number;expiresAt:number;status:"attempted"|"active"|"completed"|"expired"|"failed"|"deferred";failure?: "invalid_plan"|"invalid_proof"|"provider_or_budget";selected?:Selected;baselineId:number;receipts:number[]};
 /** Deliberately exclude raw prompts, candidates, and evidence identifiers. */
 export function hourlyIntentionView(state:HourlyState|undefined):HourlyIntentionView|null {
  if(!state)return null;
  const selected=state.selected;
  return {startedAt:state.startedAt,expiresAt:state.expiresAt,status:state.status,
    goal:selected?.goal??null,type:selected?.type??null,why:selected?.why??null,
-   successCriteria:selected?.successCriteria??[],firstStep:selected?.firstStep??null,
+   successCriteria:selected?.successCriteria??[],firstStep:state.status==="deferred"?null:selected?.firstStep??null,
    matchedEvents:state.receipts.length,requiredEvents:selected?.completionProof?.events.length??null};
 }
 type Event={websiteReceipt?:import("./receipt-identity-store").WebsiteReceiptIdentity;id:number;kind:string;action:string|null;content:string;created_at:string;entities?:EntityRef[];sketchTitleAliases?:string[]};
 type Raw=Record<string,unknown>&Pick<OutcomeRecallContext,"menu"|"garden"|"vending">&{
   history:Event[];
+  utilities?:UtilityCatalogue;
   fullness:number;
   priorGoal:string|null;
   food:{trees:NonNullable<OutcomeRecallContext["foodTrees"]>};
   projects:readonly {id:number;title:string;status:"active"|"paused"|"completed"|"abandoned";objective:string;next_step:string|null}[];
 };
 type ActorPursuit=Omit<Selected,"completionProof"|"type">&Omit<PursuitProgress,"firstStep">&{type?:Selected["type"];expiresAt:number;utilityDraftReview?:string};
-export type HourlyResult={pursuit?:ActorPursuit;rotated:boolean;completed?:boolean;attempted?:boolean;lostLease?:boolean};
+export type HourlyResult={pursuit?:ActorPursuit;deferredUtilities?:DeferredUtilityView[];rotated:boolean;completed?:boolean;deferred?:boolean;attempted?:boolean;lostLease?:boolean};
 const auditKey=(start:number)=>"hourly-pursuit/"+new Date(start).toISOString().slice(0,10)+"/"+start;
 const active=(state:HourlyState,raw:Raw):HourlyResult=>{
- if(state.status!=="active"||!state.selected)return {rotated:false};
+ const deferredUtilities=projectDeferredUtilities(state.deferredUtilities??[],raw.utilities).filter(d=>!raw.documentsDisabled||!documentText(d.goal)).slice(0,3);
+ const deferredView=deferredUtilities.length?{deferredUtilities}:{};
+ if(state.status!=="active"||!state.selected)return {rotated:false,...deferredView};
  const {completionProof,...pursuit}=state.selected;
  const utilityReview=completionProof?.events.find(e=>e.action==="CREATED_TOOL_TEST_REQUESTED")?.contains;
- return {rotated:false,pursuit:{...pursuit,...(raw.adaptivePursuitContext===true?projectPursuitProgress(completionProof,state.receipts.length,raw):{}),expiresAt:state.expiresAt,...(utilityReview?{utilityDraftReview:utilityReview}: {})}};
+ return {rotated:false,...deferredView,pursuit:{...pursuit,...(raw.adaptivePursuitContext===true?projectPursuitProgress(completionProof,state.receipts.length,raw):{}),expiresAt:state.expiresAt,...(utilityReview?{utilityDraftReview:utilityReview}: {})}};
 };
 
 async function save(env:Env,world:WorldState,lease:string,value:HourlyState,reset=false){
@@ -95,24 +98,32 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    return {rotated:true};
  }
  const ms=now.getTime();
- let prior=world.hourlyPlanning,rotated=false,completed=false;
+ let prior=world.hourlyPlanning,rotated=false,completed=false,deferred=false;
  const allowDocuments=documentsEnabled(env);
+ let deferredUtilities=retainDeferredUtilities(prior?.deferredUtilities??[],raw.utilities,raw.history);
+ const changed=deferredUtilities.length!==(prior?.deferredUtilities?.length??0);
+ const afterId=Math.max(0,...raw.history.map(e=>e.id).filter(Number.isSafeInteger));
  if(prior?.status==="active"){
    const {ids,complete,selected}=await advanceReceipt(env.DB,prior,raw,websiteStableGoalsEnabled(env));
    const unavailable=(!websiteLifecycleEnabled(env)&&prior.selected?.completionProof?.events.some(e=>/^WEBSITE_(DRAFT_SAVED|REVIEWED|VALIDATED|RELEASE_COMMITTED)$/.test(e.action)))||(env.CREATED_TOOLS_DRY_RUN!=="true"&&prior.selected?.completionProof?.events.some(e=>e.action==="CREATED_TOOL_TEST_REQUESTED"))||!allowDocuments&&(documentText(JSON.stringify(prior.selected))||prior.selected?.completionProof?.events.some(e=>e.action==="WRITE_OK"));
-   const status=complete?"completed":ms>=prior.expiresAt||unavailable?"expired":"active";
-   if(status!=="active"||ids.length!==prior.receipts.length){
-     prior={...prior,receipts:ids,status,selected};
-     rotated=status!=="active";completed=status==="completed";
+   const blocked=!complete&&!unavailable&&selected?deferredUtility(selected.goal,selected.completionProof?.events[ids.length],raw.utilities,afterId):undefined;
+   if(blocked)deferredUtilities=rememberDeferredUtility(deferredUtilities,blocked);
+   const status=complete?"completed":blocked?"deferred":ms>=prior.expiresAt||unavailable?"expired":"active";
+   if(status!=="active"||ids.length!==prior.receipts.length||changed){
+     prior={...prior,receipts:ids,status,selected,...(deferredUtilities.length||prior.deferredUtilities?{deferredUtilities}:{})};
+     rotated=status!=="active";completed=status==="completed";deferred=status==="deferred";
      if(!await save(env,world,lease,prior,rotated))return {rotated:false,lostLease:true};
      if(rotated)await closure(env,prior,now);
    }
+ }else if(prior&&changed){
+   prior={...prior,deferredUtilities};
+   if(!await save(env,world,lease,prior))return {rotated:false,lostLease:true};
  }
- if(prior&&ms<prior.expiresAt)return {...active(prior,raw),rotated,completed};
- if(env.API_BUDGET_ENABLED!=="true"||!env.ARCHIVES)return {rotated,completed};
+ if(prior&&ms<prior.expiresAt)return {...active(prior,raw),rotated,completed,...(deferred?{deferred:true}:{})};
+ if(env.API_BUDGET_ENABLED!=="true"||!env.ARCHIVES)return {...(prior?active(prior,raw):{}),rotated,completed,...(deferred?{deferred:true}:{})};
  const previous=prior?.selected&&(allowDocuments||!documentText(JSON.stringify(prior.selected))&&!prior.selected.completionProof?.events.some(e=>e.action==="WRITE_OK"))?{...prior.selected,startedAt:prior.startedAt,expiresAt:prior.expiresAt,status:prior.status}:null;
  const recentPursuits:PursuitMemory[]=[...(prior?.selected?[{startedAt:prior.startedAt,status:prior.status,goal:prior.selected.goal,type:prior.selected.type}]:[]),...(prior?.recentPursuits??[])].slice(0,3);
- const record:HourlyState={recentPursuits,startedAt:ms,expiresAt:ms+HOUR_MS,status:"attempted",
+ const record:HourlyState={recentPursuits,...(deferredUtilities.length?{deferredUtilities}:{}),startedAt:ms,expiresAt:ms+HOUR_MS,status:"attempted",
    baselineId:Math.max(0,...raw.history.map(e=>e.id).filter(Number.isSafeInteger)),receipts:[]};
  // Persist the claim before any paid request; no repeated calls after crash or failure.
  if(!await save(env,world,lease,record))return {rotated:false,lostLease:true};
@@ -122,7 +133,7 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    let observedActionHistory:string[]=[];
    const scope=env.ACTION_OUTCOME_RECALL;
    if(scope==="contextual"||scope==="meals"){
-     const currentGoal=previous?.status==="completed"||previous?.status==="expired"?null:raw.priorGoal;
+     const currentGoal=previous?.status==="completed"||previous?.status==="expired"||previous?.status==="deferred"?null:raw.priorGoal;
      const nextSteps=raw.projects.filter(p=>p.status==="active").slice(0,3).map(p=>p.next_step??p.objective);
      try{
        observedActionHistory=await recallActionOutcomes(env.DB,{
@@ -132,11 +143,9 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
        });
      }catch{console.warn("NIMO_HOURLY_OUTCOME_READ_FAILED");}
    }
-   const utilities=await utilityPlannerCard(env.DB,env.CREATED_TOOLS_DRY_RUN==="true",env.CREATED_TOOLS_ENABLED==="true"&&!!env.UTILITY_LOADER)
-     .catch(()=>{console.warn("NIMO_UTILITY_CATALOGUE_UNAVAILABLE");return undefined;});
    const recalled=await recallWebsiteArtifacts(env,artifactFocus(raw.priorGoal,previous?.goal,raw.history,raw.projects,true)).catch(()=>[]);
    const websites=await websitePlannerCard(env,now,recalled).catch(()=>{console.warn("NIMO_WEBSITE_CATALOGUE_UNAVAILABLE");return undefined;});
-   const context=planningContext({...raw,websites,utilities,previousPursuit:previous,...(prior?.failure?{previousPlanningFailure:prior.failure}:{}),
+   const context=planningContext({...raw,websites,deferredUtilities,previousPursuit:previous,...(prior?.failure?{previousPlanningFailure:prior.failure}:{}),
      recentPursuits:recentPursuits.slice(prior?.selected?1:0,prior?.selected?3:2).filter(p=>allowDocuments||!documentText(p.goal)),observedActionHistory,documentsDisabled:!allowDocuments,
      settings:{rest:env.REST_ACTION_ENABLED!=="false",energy:env.WORK_ENERGY==="true",curiosity:env.CURIOSITY_ENABLED!=="false",
        terminal:env.TERMINAL_ENABLED==="true"&&!!env.WORKSHOP_WRITER,website:env.WEBSITE_PROJECTS_ENABLED==="true"}});
@@ -155,9 +164,12 @@ export async function liveHourly(env:Env,world:WorldState,lease:string,raw:Raw,n
    const texts=body.output?.filter(o=>o.type==="message").flatMap(o=>o.content??[]).filter(c=>c.type==="output_text").map(c=>c.text??"")??[];
    const selected=bindSelectedEntities(validatePlanForContext(JSON.parse(texts.join("")),context,allowDocuments),raw);
    if(!allowDocuments&&documentText(selected.goal))throw Error("Unavailable pursuit");
-   await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:"selected",request,response,selected}));
-   if(!await save(env,world,lease,{...record,status:"active",selected},true))return {rotated:false,lostLease:true};
-   return {rotated:true,attempted:true};
+   const blocked=deferredUtility(selected.goal,selected.completionProof?.events[0],raw.utilities,record.baselineId);
+   const next:HourlyState={...record,status:blocked?"deferred":"active",selected,...(blocked?{deferredUtilities:rememberDeferredUtility(deferredUtilities,blocked)}:{})};
+   await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:blocked?"deferred":"selected",request,response,selected,...(blocked?{blocker:blocked}:{})}));
+   if(!await save(env,world,lease,next,true))return {rotated:false,lostLease:true};
+   if(blocked)await closure(env,next,now);
+   return {rotated:true,attempted:true,...(blocked?{deferred:true}:{})};
  }catch(error){
    const reason=error instanceof BudgetBlocked?"budget_blocked":"planning_failed";
    try{await env.ARCHIVES.put(key,JSON.stringify({format:"nimo-hourly-plan-v1",at:now.toISOString(),status:reason,request,response,diagnostic:error instanceof Error?error.message.slice(0,160):"planning_failed"}));}

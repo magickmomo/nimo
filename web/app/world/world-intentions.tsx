@@ -6,6 +6,7 @@ function statusLabel(hourly:HourlyIntentionView,clock:number) {
     case "active":return clock>=hourly.expiresAt?"Hour elapsed": "In progress";
     case "completed":return "Completed";
     case "expired":return "Hour elapsed";
+    case "deferred":return "Temporarily deferred";
     case "failed":return "No intention selected";
   }
 }

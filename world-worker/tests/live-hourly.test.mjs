@@ -752,3 +752,134 @@ test("utility failure reaches the next actor with revision and API shape, not ra
  assert.deepEqual({...f.sqlite.prepare("SELECT revision,tested,registered,source FROM created_tools").get()},{revision:1,tested:0,registered:0,source:bad});
  console.log("Utility failure actor request bytes",requests.filter(p=>!isPlan(p)).map(p=>Buffer.byteLength(JSON.stringify(p))));
 });
+
+// Reduced reconstruction of Jan 1's reported 20/20 allowance failure. The
+// original private archived request/snapshot was not supplied to this fixture.
+const utilityPlan=(events)=>({...answer,selected:{...answer.selected,goal:"Prepare and test garden-snapshot",firstStep:"Work on garden-snapshot at Terminal",successCriteria:["Test current revision"],completionProof:{events:events.map(contains=>({action:"CREATED_TOOL_OK",contains})),minimumFullness:null,minimumCoins:null,maximumBagUsed:null}}});
+const utilityReply=(operation,id="garden-snapshot")=>Response.json({output:[{type:"function_call",name:"decide_turn",arguments:JSON.stringify({now:{choice:{action:"manage_tool",operation,toolId:id,description:operation==="save"?"Garden status":null,source:operation==="save"?"export default world=>world.garden()":null},goal:null,intentDisposition:"keep"},next:[],doneWhen:null})}],usage:{input_tokens:5000,output_tokens:100}});
+async function allowanceFixture(t,runs){
+ const f=fixture(t);
+ const start=new Date("2027-01-01T12:00:00Z");
+ f.advance(start.getTime()-Date.now());
+ const {TERMINAL}=await importTypeScriptForHourly(new URL("../../shared/world-model/terminal.ts",import.meta.url));
+ f.sqlite.prepare("UPDATE world_position SET x=?,y=?").run(TERMINAL.x,TERMINAL.y-1);
+ f.sqlite.prepare("UPDATE world SET next_tick=?,state=json_set(state,'$.lastTick',?)").run("2027-01-01T11:00:00Z","2027-01-01T11:00:00Z");
+ f.sqlite.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) VALUES(?,?,?,?,0,0)").run("garden-snapshot","Garden status","export default world=>world.garden()",4);
+ f.sqlite.prepare("INSERT INTO created_tool_daily(day,runs) VALUES(?,?)").run("2027-01-01",runs);
+ Object.assign(f.env,{CREATED_TOOLS_ENABLED:"true",CREATED_TOOLS_DRY_RUN:"false",EXACT_ACTION_SCHEMA:"true",ADAPTIVE_PURSUIT_CONTEXT:"true"});
+ let executions=0;
+ f.env.UTILITY_LOADER={load(){executions++;return {getEntrypoint:()=>({fetch:async()=>Response.json({ok:true})})};}};
+ return {...f,executions:()=>executions};
+}
+const planResponse=plan=>Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(plan)}]}],usage:{input_tokens:5000,output_tokens:200}});
+const operations=c=>c.availability.availableHere.filter(x=>x?.action==="manage_tool").flatMap(x=>x.operation);
+const markReceipts=f=>f.sqlite.prepare("UPDATE events SET created_at=? WHERE action='CREATED_TOOL_OK'").run(new Date().toISOString());
+
+test("20/20: saving stays possible, source receipt is separate, exact next milestone deferred, reset optional",async t=>{
+ const f=await allowanceFixture(t,20),requests=[];
+ let actors=0,plans=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  if(isPlan(p)){
+   if(plans++===0){assert.equal(context(p).utilities.remaining,0);return planResponse(utilityPlan(["garden-snapshot","test:garden-snapshot"]));}
+   const c=context(p);
+   assert.equal(c.utilities.remaining,20);
+   assert.equal(c.deferredUtilities[0].revision,5);assert.equal(c.deferredUtilities[0].availability.status,"available");
+   return planResponse({...answer,selected:{...answer.selected,completionProof:null,goal:"Explore the garden"}});
+  }
+  const c=context(p);
+  if(actors++===0){
+   assert.ok(operations(c).includes("save"));assert.ok(!operations(c).includes("test"));
+   assert.ok(!c.availability.availableHere.some(x=>x?.action==="run_tool"));
+   return utilityReply("save");
+  }
+  return actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);const saved=await tick(f.env);assert.equal(saved.status,"ok");assert.match(saved.toolOutcome,/Testing is unavailable until 2027-01-02T00:00:00/);
+ assert.equal(f.sqlite.prepare("SELECT content FROM events WHERE action='CREATED_TOOL_OK'").get().content,"Saved utility draft garden-snapshot (revision 5).");
+ markReceipts(f);f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ let c=context(requests.at(-1)),state=f.state().hourlyPlanning;
+ assert.equal(state.status,"deferred");assert.equal(state.receipts.length,1);assert.equal(state.selected.completionProof.events[1].revision,5);
+ assert.equal(c.hourlyPursuit,undefined);assert.equal(c.utilityExecution.status,"temporarily_unavailable");assert.match(c.utilityGuidance,/draft is preserved/);
+ assert.equal(c.deferredUtilities[0].revision,5);assert.equal(c.deferredUtilities[0].availability.status,"temporarily_unavailable");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.state().hourlyPlanning.status,"deferred");assert.equal(plans,1);
+ assert.equal(f.executions(),0);assert.equal(f.sqlite.prepare("SELECT runs FROM created_tool_daily").get().runs,20);
+ f.advance(Date.parse("2027-01-02T08:00:00Z")-Date.now());assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.selected.goal,"Explore the garden");assert.equal(f.state().hourlyPlanning.status,"active");assert.equal(plans,2);
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");c=context(requests.at(-1));
+ assert.ok(operations(c).includes("test"));assert.ok(!operations(c).includes("register"));assert.equal(c.hourlyPursuit.goal,"Explore the garden");
+ assert.equal(f.executions(),0);
+ console.log("Allowance regression request bytes",requests.map(p=>Buffer.byteLength(JSON.stringify(p))));
+});
+
+test("20/20: newly selected blocked test is deferred before any actor call; editing invalidates it",async t=>{
+ const f=await allowanceFixture(t,20),requests=[];let actors=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  if(isPlan(p))return planResponse(utilityPlan(["test:garden-snapshot"]));
+  return actors++===0?utilityReply("save"):actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ assert.equal(f.state().hourlyPlanning.status,"deferred");assert.equal(f.state().hourlyPlanning.deferredUtilities[0].revision,4);
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.equal(context(requests.at(-1)).hourlyPursuit,undefined);
+ markReceipts(f);f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ assert.deepEqual(f.state().hourlyPlanning.deferredUtilities,[]);assert.equal(f.state().hourlyPlanning.receipts.length,0);
+ assert.equal(f.sqlite.prepare("SELECT revision,tested FROM created_tools").get().revision,5);
+ assert.equal(f.executions(),0);
+});
+
+test("19/20: one real test consumes the allowance; the next exact test defers before a queued execution",async t=>{
+ const f=await allowanceFixture(t,19),requests=[];
+ f.sqlite.prepare("INSERT INTO created_tools(id,description,source,revision,tested,registered) VALUES(?,?,?,?,0,0)").run("second-check","Another draft","export default ()=>1",2);
+ let actors=0;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{
+  const p=JSON.parse(init.body);requests.push(p);
+  if(isPlan(p))return planResponse(utilityPlan(["test:garden-snapshot","test:second-check"]));
+  return actors++===0?utilityReply("test"):actorReply();
+ });
+ assert.equal((await tick(f.env)).status,"hourly_planned");
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");markReceipts(f);
+ assert.equal(f.executions(),1);
+ // Even a stale persisted attempted utility tail cannot bypass current eligibility.
+ const state=f.state();state.actionSequence={remaining:[{name:"manage_tool",operation:"test",toolId:"second-check",description:null,source:null}],length:2,expiresAt:Date.now()+300000,criticalAtStart:false};
+ f.sqlite.prepare("UPDATE world SET state=?").run(JSON.stringify(state));
+ f.advance(120000);assert.equal((await tick(f.env)).status,"ok");
+ const c=context(requests.at(-1)),hourly=f.state().hourlyPlanning;
+ assert.equal(hourly.status,"deferred");assert.equal(hourly.receipts.length,1);assert.equal(hourly.deferredUtilities[0].id,"second-check");assert.equal(hourly.deferredUtilities[0].revision,2);
+ assert.equal(c.hourlyPursuit,undefined);assert.ok(!operations(c).includes("test"));
+ assert.equal(f.state().actionSequence,undefined);assert.equal(f.executions(),1);
+ assert.equal(f.sqlite.prepare("SELECT runs FROM created_tool_daily").get().runs,20);
+ assert.equal(requests.filter(isPlan).length,1);
+});
+
+test("live and replay ticks consume identical utility cards and defer the same blocked exact revision",async t=>{
+ let liveCard,replayCard,liveDeferred,replayDeferred;
+ await t.test("live",async t=>{
+  const f=await allowanceFixture(t,20);
+  const db=f.env.DB,reads={rows:0,quota:0};
+  f.env.DB={...db,prepare(sql){if(sql.startsWith("SELECT id,description,registered,tested,revision FROM created_tools"))reads.rows++;if(sql.startsWith("SELECT runs FROM created_tool_daily"))reads.quota++;return db.prepare(sql);}};
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+   const p=JSON.parse(init.body);
+   if(isPlan(p)){liveCard=context(p).utilities;return planResponse(utilityPlan(["test:garden-snapshot"]));}
+   assert.equal(context(p).hourlyPursuit,undefined);liveDeferred=context(p).deferredUtilities;return actorReply();
+  });
+  assert.equal((await tick(f.env)).status,"hourly_planned");assert.deepEqual(reads,{rows:1,quota:1});
+  assert.equal(f.state().hourlyPlanning.status,"deferred");assert.equal(f.state().hourlyPlanning.deferredUtilities[0].revision,4);
+  f.advance(120000);assert.equal((await tick(f.env)).status,"ok");assert.equal(f.executions(),0);assert.deepEqual(reads,{rows:2,quota:2});
+ });
+ await t.test("replay",async t=>{
+  const f=await allowanceFixture(t,20);
+  const {hourlyController}=await importTypeScriptForHourly(new URL("../src/decision/hourly-pursuit.mjs",import.meta.url));
+  const closures=[];
+  const controller=hourlyController({choose:async p=>{replayCard=context(p).utilities;return utilityPlan(["test:garden-snapshot"]);},onClose:c=>closures.push(c)});
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{const c=context(JSON.parse(init.body));assert.equal(c.hourlyPursuit,undefined);replayDeferred=c.deferredUtilities;return actorReply();});
+  assert.equal((await tick(f.env,true,controller)).status,"ok");
+  assert.equal(closures[0].status,"deferred");assert.deepEqual(closures[0].evidenceIds,[]);
+  f.advance(120000);assert.equal((await tick(f.env,true,controller)).status,"ok");assert.equal(closures.length,1);assert.equal(f.executions(),0);
+ });
+ assert.deepEqual(replayCard,liveCard);assert.deepEqual(replayDeferred,liveDeferred);assert.equal(liveDeferred[0].revision,4);
+ assert.equal(liveCard.executionAvailability.status,"temporarily_unavailable");
+ assert.deepEqual(liveCard.existing[0].available,["save"]);
+});

@@ -1,3 +1,4 @@
+import {utilitySaveGuidance} from "../decision/utility-capabilities";
 import {allotmentMenuTargets} from "../decision/allotment-capabilities";
 import {ProgramError} from "../decision/drawing-program";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
@@ -120,6 +121,8 @@ export async function executeAction(env: Env, {
             (call.name==="run_tool"&&!menu.createdTools?.some(t=>t.id===call.toolId&&t.registered)))throw Error("Utility action unavailable");
           toolOutcome=await operateUtility(env.DB,env.UTILITY_LOADER,call,utilitySnapshot,now);
           await recordToolEvent(env.DB,"tool",toolOutcome,"CREATED_TOOL_OK");
+          const guidance=menu.utilityObservation&&utilitySaveGuidance(toolOutcome,menu.utilityObservation);
+          if(guidance)toolOutcome+=" "+guidance;
         }
       } else if(call.name===WEBSITE_ACTION){
         const lifecycle=websiteLifecycleEnabled(env);

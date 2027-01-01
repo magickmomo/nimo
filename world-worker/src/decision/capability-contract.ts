@@ -3,6 +3,11 @@
  * dispatcher: use only the facets a domain needs and keep state/identity typed.
  * A null blocker means feasible from the supplied observation, NOT committed.
  */
+/** Structured observation for capabilities with temporary resource limits. */
+export type CapabilityAvailability =
+  | {status:"available"}
+  | {status:"blocked";reason:string}
+  | {status:"temporarily_unavailable";reason:string;resetAt?:string};
 export type CapabilityBlocker = string | null;
 export type CapabilityPreflight<Action, Target, Observation> =
   (action: Action, target: Target, observation: Observation) => CapabilityBlocker;
