@@ -61,3 +61,11 @@ test("real actor tick transfers a carried item and sees the exact ground target"
  assert.equal(sqlite.prepare("SELECT water_units FROM garden_inventory WHERE id=42").get().water_units,2);
  console.log("NIMO_PHYSICAL_ITEM_ACTOR_WIRE_BYTES",requests.map(r=>Buffer.byteLength(JSON.stringify(r))));
 });
+test("hourly pursuit keeps exact item proof after a committed transfer",async()=>{
+ const {pinReceipt,matchesCompletionEvent}=await importTypeScript(new URL("../src/decision/hourly-pursuit.mjs",import.meta.url));
+ const requirements=[{action:"ITEM_DROPPED",contains:"g:42"},{action:"ITEM_PICKED_UP",contains:"g:42"}];
+ const event={kind:"tool",action:"ITEM_DROPPED",content:"Dropped g:42 (watering_can) at (3, 2)."};
+ assert.equal(matchesCompletionEvent(requirements[0],event,{}),true);
+ assert.equal(pinReceipt(requirements,0,event),requirements);
+ assert.equal(matchesCompletionEvent({...requirements[0],contains:"g:43"},event,{}),false);
+});

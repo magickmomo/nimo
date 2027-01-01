@@ -263,7 +263,6 @@ export function bindSelectedEntities(selected,raw){
 }
 export function pinReceipt(requirements,index,event){
  if(event.action==="WEBSITE_RELEASE_COMMITTED")return pinWebsiteReceipt(requirements,index,event);
- if(event.action==="ITEM_DROPPED"||event.action==="ITEM_PICKED_UP")return matchesPhysicalItemReceipt(requirement,event);
  if(event.action==="CREATED_TOOL_OK")return pinUtilityReceipt(requirements,index,event);
  const ref=event.entities?.find(e=>e.startsWith("sketch:"));
  const title=event.action==="SKETCH_STARTED"?/^Started sketch: (.+)\. Paper [^.]+\. Intention: /i.exec(event.content)?.[1]:undefined;
