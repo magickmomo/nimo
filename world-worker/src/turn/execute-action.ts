@@ -283,9 +283,9 @@ export async function executeAction(env: Env, {
         if(!menu.flowerPatchIds.includes(call.patchId))throw Error("No pickable flowers adjacent");
         const picked=await pickFlowers(env.DB,position,call.patchId,decisionKey);
         toolOutcome=picked.message;
-        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED");
+        await recordToolEvent(env.DB,"tool",toolOutcome,"FLOWERS_PICKED",picked.eventId);
         // A committed pick proves its source and the items actually collected.
-        flowerGoalTargets=[picked.patchId,"wildflower",...(picked.seed?["flower_seed"]:[])];
+        flowerGoalTargets=[picked.patchId,"wildflower",...(picked.bonus&&!picked.bonus.ground?["flower_seed"]:[])];
         noveltyEvidence=verifiedActivityEvidence(call.name,{
           subject:picked.patchId,
           seedFound:picked.seed && !(state.curiosityNoveltyKeys??[]).includes("wildflowers:first_seed"),
@@ -313,10 +313,10 @@ export async function executeAction(env: Env, {
       } else if (call.name === "pick_fruit") {
         if(!menu.pickTreeIds.includes(call.treeId))throw Error("Fruit picking was not available");
         const picked=await traced(env.DB,"inspect",`Pick fruit from ${call.treeId}`,
-          ()=>pickFruit(env.DB,call.treeId,position),v=>`Picked ${v.fruit} from ${v.treeId}`);
+          ()=>pickFruit(env.DB,call.treeId,position,decisionKey,Math.random,now.getTime()),v=>`Picked ${v.fruit} from ${v.treeId}`);
         pickedFruit=picked;
-        toolOutcome=`PICK OK: ${picked.fruit} from ${picked.treeId} (inventory capacity 9).`;
-        await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK");
+        toolOutcome=picked.message;
+        await recordToolEvent(env.DB,"tool",toolOutcome,"PICK_OK",picked.eventId);
         verifiedExperience={type:"picking",subject:picked.treeId,fruit:picked.fruit,inventoryBefore:food.inventory.length,inventoryAfter:food.inventory.length+1};
         noveltyEvidence=verifiedActivityEvidence(call.name,{subject:picked.treeId});
       } else if (call.name === "eat_fruit" || call.name === "eat_item") {

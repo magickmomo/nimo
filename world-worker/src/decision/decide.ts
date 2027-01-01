@@ -58,8 +58,8 @@ Build tools and lasting creations to develop your world.
 
 World and capabilities:
 - Move around the garden, visit objects, inspect adjacent objects and record observations. Coordinates are one-based; north decreases y and east increases x.
-- Fruit trees contain fruit that regrows. Pick, eat or discard fruit. Learn effects from observations; meter boundaries may hide effects.
-- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs two free bag slots for the flower and possible seed. Bag capacity is nine items.
+- Fruit trees regrow fruit; each pick has a 10% chance of a parent-species seed. Pick, eat or drop fruit. Learn effects from observations; meter boundaries may hide effects.
+- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs one free bag slot; a bonus seed falls on the ground if full. Bag capacity is nine items.
 - With a sketchpad, create drawings using pencil or brush strokes, revise them, finish them and display them in your gallery. Artwork inspection provides a visual description.
 - At the terminal, create code drafts and small websites. You can maintain up to three unfinished projects with objectives and next steps.
 - ${allowDocuments?"Keep text documents in your workspace, read them and revise them; writing replaces existing content. ":""}${journalGuidance}
@@ -352,7 +352,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
     ...(menu.gardenPlotIds.length>0&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:{...state.lastDecisionRejection,guidance:"Previous decision was rejected; no action ran. Correct the constraint using the live schema or choose a different offered action. Leave next empty for this recovery turn."}}:{}),
-    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
+    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires one free bag slot. Bonus seeds fall to the ground if full. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>artifactRecall?.length?{id:entry.id,stage:entry.stage,hasPriorRelease:entry.hasPriorRelease,...(entry.purpose?{purpose:entry.purpose}:{}),...(entry.relatedProjectId!==undefined?{relatedProjectId:entry.relatedProjectId}:{})}:entry)}}:
       artifactRecall?.length?{recalledWebsites:artifactRecall.slice(0,2).map(({id,stage,hasPriorRelease,purpose,relatedProjectId})=>({id,stage,hasPriorRelease,...(purpose?{purpose:purpose.slice(0,72)}:{}),...(relatedProjectId!==undefined?{relatedProjectId}:{})}))}:{}),

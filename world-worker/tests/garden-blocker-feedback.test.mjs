@@ -26,12 +26,13 @@ const removeFlower="DELETE FROM wildflower_inventory WHERE id=(SELECT min(id) FR
 const count=(db,table)=>db.prepare("SELECT count(*) n FROM "+table).get().n;
 
 test("fruit picking reports shared bag capacity, then succeeds at the same tree when space opens",async t=>{
+ let first=true;
  const f=fixture(t,"pick_fruit",{treeId:"tree_003"},`
   UPDATE world_position SET x=7,y=5;
   UPDATE world_food_trees SET last_seen_stock=2,seen_fruit='red',last_inspected_at='2026-12-07T08:00:00Z' WHERE id='tree_003';
   INSERT INTO world_food_inventory(fruit) VALUES('amber');
   INSERT INTO garden_inventory(kind) VALUES('watering_can');
-  ${flowers(7)}`);
+  ${flowers(6)}`,db=>{if(first){first=false;db.exec(flowers(1));}});
  const stock=()=>f.sqlite.prepare("SELECT stock FROM world_food_trees WHERE id='tree_003'").get().stock;
  const before=stock();
  assert.match((await f.run()).toolOutcome,/bag is full. Free one slot to pick fruit/);
@@ -48,24 +49,24 @@ test("fruit picking reports shared bag capacity, then succeeds at the same tree 
  assert.equal(f.tool(2),undefined);
 });
 
-test("standing on a visible wildflower patch permits picking without bypassing the two-slot rule",async t=>{
+test("standing on a visible wildflower patch permits picking with one slot and stale full-bag protection",async t=>{
  let first=true;
  const f=fixture(t,"pick_flowers",{patchId:"wildflowers_001"},`
    UPDATE world_position SET x=13,y=11;
-   ${flowers(7)}`,db=>{if(first){first=false;db.exec(flowers(1));}});
+   ${flowers(8)}`,db=>{if(first){first=false;db.exec(flowers(1));}});
  const blooms=()=>f.sqlite.prepare("SELECT blooms FROM wildflower_patches WHERE id='wildflowers_001'").get().blooms;
- assert.match((await f.run()).toolOutcome,/two free bag slots/);
+ assert.match((await f.run()).toolOutcome,/one free bag slot/);
  assert.deepEqual(f.tool(0).parameters.properties.patchId.enum,["wildflowers_001"]);
  const view=i=>JSON.parse(f.requests[i].input.split("\n\n")[1]).perception;
  assert.deepEqual(view(0).position,{x:14,y:12});
  assert.deepEqual(view(0).wildflowers.find(p=>p.id==="wildflowers_001"),
   {id:"wildflowers_001",x:14,y:12,blooms:3,inReach:true});
  assert.equal(blooms(),3);
- assert.equal(count(f.sqlite,"wildflower_inventory"),8);
+ assert.equal(count(f.sqlite,"wildflower_inventory"),9);
  f.sqlite.exec(removeFlower);
  assert.match((await f.run()).toolOutcome,/Picked a wildflower/);
  assert.equal(blooms(),2);
- assert.ok(f.saw(1,"two free bag slots"));
+ assert.ok(f.saw(1,"one free bag slot"));
  f.sqlite.exec("UPDATE wildflower_patches SET blooms=0,regrow_at=NULL WHERE id='wildflowers_001'");
  await f.run();
  assert.deepEqual(view(2).wildflowers.find(p=>p.id==="wildflowers_001"),
@@ -79,7 +80,7 @@ test("standing on a visible wildflower patch permits picking without bypassing t
  assert.equal(blooms(),3);
 });
 
-test("flower prerequisite is visible before any failure and reopens at two free slots",async t=>{
+test("flower prerequisite is visible before any failure and reopens at one free slot",async t=>{
  const {DB,sqlite}=isolatedWorld();
  t.after(()=>sqlite.close());
  sqlite.exec(`
@@ -93,8 +94,8 @@ test("flower prerequisite is visible before any failure and reopens at two free 
  t.mock.method(Math,"random",()=>0.5);
  const actions=[
   ["discard_wildflower",{kind:"wildflower"}],
-  ["discard_wildflower",{kind:"wildflower"}],
   ["pick_flowers",{patchId:"wildflowers_test"}],
+  ["discard_wildflower",{kind:"wildflower"}],
   ["discard_wildflower",{kind:"wildflower"}],
  ];
  const requests=[];
@@ -108,21 +109,20 @@ test("flower prerequisite is visible before any failure and reopens at two free 
  const ctx=i=>JSON.parse(requests[i].input.split("\n\n")[1]);
  await run();
  assert.equal(ctx(0).garden.bagSlotsFree,0);
- assert.match(ctx(0).flowerPickingBlocked,/Free 2 more slot/);
+ assert.match(ctx(0).flowerPickingBlocked,/Free 1 more slot/);
  assert.equal(tool(0,"pick_flowers"),undefined);
  assert.ok(tool(0,"discard_wildflower"));
  sqlite.exec("UPDATE world_position SET x=0,y=0");
- await run();
- assert.equal(ctx(1).garden.bagSlotsFree,1);
- assert.match(ctx(1).flowerPickingBlocked,/Free 1 more slot/);
- assert.equal(tool(1,"pick_flowers"),undefined);
  assert.match((await run()).toolOutcome,/Picked a wildflower/);
- assert.equal(ctx(2).garden.bagSlotsFree,2);
- assert.equal(ctx(2).flowerPickingBlocked,undefined);
- assert.deepEqual(tool(2,"pick_flowers").parameters.properties.patchId.enum,["wildflowers_test"]);
+ assert.equal(ctx(1).garden.bagSlotsFree,1);
+ assert.equal(ctx(1).flowerPickingBlocked,undefined);
+ assert.deepEqual(tool(1,"pick_flowers").parameters.properties.patchId.enum,["wildflowers_test"]);
  await run();
- assert.match(ctx(3).flowerPickingBlocked,/Free 1 more slot/);
- assert.equal(tool(3,"pick_flowers"),undefined);
+ assert.match(ctx(2).flowerPickingBlocked,/Free 1 more slot/);
+ assert.equal(tool(2,"pick_flowers"),undefined);
+ await run();
+ assert.equal(ctx(3).garden.bagSlotsFree,1);
+ assert.ok(tool(3,"pick_flowers"));
  assert.equal(sqlite.prepare("SELECT count(*) n FROM events WHERE action='FLOWERS_PICKED'").get().n,1);
 });
 

@@ -2,6 +2,7 @@ import {physicalItemSource,validPhysicalItemId,type GroundItem,type LegacyItemSo
 import {isItemKind,itemDefinition,type ItemKind} from "../../shared/world-model/item-registry";
 import {isWalkable,type Point} from "../../shared/world-model/world-map";
 import {physicalItemBlocker,physicalItemEvent,physicalItemReceipt,type PhysicalItemAction} from "./decision/physical-item-capabilities";
+import {INVENTORY_COUNT_SQL as inventoryCount} from "./inventory-capacity";
 import {INVENTORY_CAPACITY,transactionGuardSql} from "./garden";
 type Row={id:string;kind:ItemKind;legacy_id:number;x:number;y:number;water_units:number;acquired_at:string};
 export const groundItem=(r:Row):GroundItem=>({id:r.id,kind:r.kind,x:r.x,y:r.y,waterUnits:r.water_units});
@@ -10,7 +11,6 @@ const prefixSources={f:"world_food_inventory",g:"garden_inventory",w:"wildflower
 const timeField=(s:LegacyItemSource)=>s==="world_food_inventory"?"picked_at":"created_at";
 const kindField=(s:LegacyItemSource)=>s==="world_food_inventory"?"fruit":"kind";
 const waterField=(s:LegacyItemSource)=>s==="garden_inventory"?"water_units":"0";
-const inventoryCount="((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory))";
 export function visibleGroundItems(items:readonly GroundItem[],visibleTiles:readonly Point[]){
  return items.filter(i=>visibleTiles.some(p=>p.x===i.x+1&&p.y===i.y+1)).map(i=>({...i,x:i.x+1,y:i.y+1}));
 }

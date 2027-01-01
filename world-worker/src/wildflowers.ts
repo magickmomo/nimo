@@ -1,3 +1,7 @@
+import {harvestBlocker,harvestOffers,type HarvestTarget} from "./decision/harvest-capabilities";
+import {HARVEST_YIELDS,harvestSeedRoll} from "../../shared/world-model/plant-species";
+import {harvestBonus,bonusMessage} from "./harvest-yields";
+import {INVENTORY_COUNT_SQL as ROOM_SQL,inventoryUsed} from "./inventory-capacity";
 import {isWalkable,destination,type Direction,type Point,WORLD_SIZE} from "../../shared/world-model/world-map";
 import {INVENTORY_CAPACITY} from "./garden";
 import {ActionBlocked} from "./turn/action-outcome";
@@ -7,19 +11,18 @@ import {ActionBlocked} from "./turn/action-outcome";
 export const FLOWER_START={id:"wildflowers_001",x:13,y:11} as const;
 export const FLOWER_REGROW_MS=5*60*1000;
 export const FLOWER_PATCH_LIMIT=12;
-export const FLOWER_PICK_REQUIRED_SLOTS=2;
+export const FLOWER_PICK_REQUIRED_SLOTS=1;
 export type FlowerPatch={id:string;x:number;y:number;blooms:number;regrow_at:number|null;planted_at:number};
 export type FlowerItem={id:number;kind:"wildflower"|"flower_seed";created_at:string};
 export type WildflowerState={patches:FlowerPatch[];inventory:FlowerItem[]};
 export function flowerSeedDrop(randomValue:number):boolean {
- if(!Number.isFinite(randomValue)||randomValue<0||randomValue>=1)throw Error("Invalid seed roll");
- return randomValue<0.2; // Exactly one-in-five over uniform rolls.
+ return harvestSeedRoll(HARVEST_YIELDS.wildflower.chance,randomValue);
 }
 function flowerInReach(position:Point,patch:Point):boolean {
  return Math.abs(position.x-patch.x)+Math.abs(position.y-patch.y)<=1;
 }
 export function pickableFlowerPatches(position:Point,patches:readonly FlowerPatch[]):string[]{
- return patches.filter(p=>p.blooms>0&&flowerInReach(position,p)).map(p=>p.id);
+ return harvestOffers({position,freeSlots:1,targets:patches.map(p=>({id:p.id,kind:"flowers",x:p.x,y:p.y,stock:p.blooms}))}).pick_flowers;
 }
 export function visibleFlowerPatches(position:Point,patches:readonly FlowerPatch[],visibleTiles:readonly Point[]){
  return patches.flatMap(p=>{
@@ -100,41 +103,33 @@ export async function wildflowerSnapshot(db:D1Database):Promise<WildflowerState>
  return {patches:patches.results,inventory:items.results};
 }
 export async function flowerInventoryRoom(db:D1Database):Promise<number>{
- const [garden,food,flowers]=await Promise.all([
-  db.prepare("SELECT COUNT(*) n FROM garden_inventory").first<{n:number}>(),
-  db.prepare("SELECT COUNT(*) n FROM world_food_inventory").first<{n:number}>(),
-  db.prepare("SELECT COUNT(*) n FROM wildflower_inventory").first<{n:number}>()
- ]);
- return INVENTORY_CAPACITY-(garden?.n??0)-(food?.n??0)-(flowers?.n??0);
+ return INVENTORY_CAPACITY-await inventoryUsed(db);
 }
-const ROOM_SQL="((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory))";
 function guard(db:D1Database,key:string,action:string,detail:string,condition:string,params:(string|number|null)[]){
  return db.prepare("INSERT INTO garden_transactions(source_key,action,detail) SELECT ?,CASE WHEN ("+condition+") THEN ? ELSE NULL END,?")
   .bind(key,...params,action,detail);
 }
 export async function pickFlowers(db:D1Database,pos:Point,patchId:string,key:string,random=Math.random){
  await refreshWildflowers(db);
- const patch=await db.prepare("SELECT id,x,y,blooms,regrow_at,planted_at FROM wildflower_patches WHERE id=?")
-  .bind(patchId).first<FlowerPatch>();
- if(!patch||!flowerInReach(pos,patch)||patch.blooms<=0)
-  throw Error("Stand on or directly next to blooming wildflowers to pick them");
+ const patch=await db.prepare("SELECT id,x,y,blooms,regrow_at,planted_at FROM wildflower_patches WHERE id=?").bind(patchId).first<FlowerPatch>();
+ if(!patch||!flowerInReach(pos,patch)||patch.blooms<=0)throw Error("Stand on or directly next to blooming wildflowers to pick them");
  const room=await flowerInventoryRoom(db);
- if(room<FLOWER_PICK_REQUIRED_SLOTS)
-  throw new ActionBlocked("You need two free bag slots for the flower and a possible seed.",{
+ const target:HarvestTarget={id:patchId,kind:"flowers",x:patch.x,y:patch.y,stock:patch.blooms};
+ if(harvestBlocker("pick_flowers",target,{position:pos,freeSlots:room,targets:[target]}))throw new ActionBlocked("You need one free bag slot for the flower. A bonus seed can fall to the ground.",{
    action:"pick_flowers",target:patchId,result:"blocked",condition:"bag_full",missing:FLOWER_PICK_REQUIRED_SLOTS-room,
-  });
- const seed=flowerSeedDrop(random());
+ });
+ const seed=flowerSeedDrop(random())?harvestBonus(db,HARVEST_YIELDS.wildflower.seed,pos,key):null;
  const now=Date.now();
- await db.batch([
-  guard(db,key,"pick_flowers",patchId,
-    "EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND blooms>0 AND x=? AND y=?) AND "+
-    ROOM_SQL+"<=?",[patchId,patch.x,patch.y,INVENTORY_CAPACITY-FLOWER_PICK_REQUIRED_SLOTS]),
-  db.prepare("UPDATE wildflower_patches SET blooms=blooms-1,regrow_at=COALESCE(regrow_at,?) WHERE id=? AND blooms>0")
-    .bind(now+FLOWER_REGROW_MS,patchId),
+ const base="Picked a wildflower from "+patchId+(seed?".":"; no seed this time.");
+ const results=await db.batch([
+  guard(db,key,"pick_flowers",base,"EXISTS(SELECT 1 FROM wildflower_patches WHERE id=? AND blooms>0 AND x=? AND y=?) AND "+ROOM_SQL+"<=?",[patchId,patch.x,patch.y,INVENTORY_CAPACITY-FLOWER_PICK_REQUIRED_SLOTS]),
+  db.prepare("UPDATE wildflower_patches SET blooms=blooms-1,regrow_at=COALESCE(regrow_at,?) WHERE id=? AND blooms>0").bind(now+FLOWER_REGROW_MS,patchId),
   db.prepare("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')"),
-  db.prepare("INSERT INTO wildflower_inventory(kind) SELECT 'flower_seed' WHERE ?=1").bind(seed?1:0)
+  ...(seed?.statements??[]),
+  db.prepare("INSERT INTO events(kind,action,content) SELECT 'tool','FLOWERS_PICKED',detail FROM garden_transactions WHERE source_key=?").bind(key)
  ]);
- return {patchId,seed,message:"Picked a wildflower from "+patchId+(seed?"; found one flower seed!":"; no seed this time.")};
+ const bonus=seed?.result(results.slice(3,7));
+ return {patchId,seed:!!bonus,bonus,message:base+(bonus?bonusMessage(bonus):""),eventId:results.at(-1)!.meta.last_row_id!};
 }
 export async function plantFlowerSeed(db:D1Database,pos:Point,direction:Direction,key:string){
  const tile=destination(pos,direction);

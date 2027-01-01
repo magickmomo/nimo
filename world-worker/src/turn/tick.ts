@@ -1,3 +1,4 @@
+import {harvestOffers,type HarvestObservation} from "../decision/harvest-capabilities";
 import {carriedPhysicalItems} from "../../../shared/world-model/physical-items";
 import {nearbyGroundItems,visibleGroundItems} from "../physical-items";
 import {physicalItemOffers,physicalItemActions} from "../decision/physical-item-capabilities";
@@ -44,7 +45,7 @@ import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches, editablePatchIds, openGardenDirections, FLOWER_PATCH_LIMIT } from "../wildflowers";
+import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, plantableDirections, visibleFlowerPatches, editablePatchIds, openGardenDirections, FLOWER_PATCH_LIMIT } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -243,7 +244,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // must not mutate the meter or the ten-choice history.
   const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
   const seenObjectIds = objects.filter(item=>memory.seen.some(tile=>tile.x===item.x&&tile.y===item.y)).map(item=>item.id);
-  const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
+  const harvestObservation:HarvestObservation={position,freeSlots:garden.capacity-garden.inventoryUsed,targets:[
+   ...food.trees.flatMap(t=>{const tree=perception.visibleObjects.find(o=>o.id===t.id);
+     return tree?[{id:t.id,kind:"fruit" as const,x:tree.position.x-1,y:tree.position.y-1,stock:t.last_seen_stock}]:[];}),
+   ...wildflowers.patches.map(p=>({id:p.id,kind:"flowers" as const,x:p.x,y:p.y,stock:p.blooms}))
+  ]};
+  const harvestTargets=harvestOffers(harvestObservation);
+  const adjacentTreeIds=harvestTargets.pick_fruit;
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
   const can=garden.inventory.find(i=>i.kind==="watering_can");
   const waterUnits=can?.water_units??0;
@@ -305,7 +312,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      vending.coins>=ARTWORK_INSPECTION_COST&&sketchbook.drawings.some(d=>d.status==="finished"&&!d.inspection)&&await artworkInspectionAvailable(env,now) ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
+     {pickableIds:harvestTargets.pick_flowers,
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches,flowerObstacles):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
@@ -661,7 +668,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // A newly numbered display title still fulfills the original create request.
   // Only the start receipt carries this alias; later actions match the pinned ID.
   const sketchTitleAliases=startedSketch&&called?.name==="start_sketch"&&called.title.trim()!==startedSketch.title?[called.title.trim()]:[];
-  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
+  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId,...(pickedFruit.bonus&&!pickedFruit.bonus.ground?[pickedFruit.bonus.kind]:[])]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
     (called?.name==="pick_flowers"||called?.name==="plant_wildflower_seed")?(flowerGoalTargets??[]):

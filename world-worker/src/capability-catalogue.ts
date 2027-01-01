@@ -67,11 +67,11 @@ export function buildCapabilityCatalogue(
     ["remember_object","Record a label or note for a known object",["Object must be known and eligible for a note"]],
     ["drop_item","Move a carried item to the ground without discarding it",["Carry the exact item ID"]],
     ["pick_up_item","Collect a loose ground item",["Stand on or next to the exact item","Have a free bag slot"]],
-    ["pick_fruit","Collect fruit from a tree",["Stand next to a stocked fruit tree","Have a free inventory slot"]],
+    ["pick_fruit","Collect fruit from a tree; 10% chance of a matching tree seed",["Stand next to a stocked fruit tree","Have a free inventory slot"]],
     ["pick_flowers","Pick one wildflower from a blooming patch; each pick has a one-in-five chance to yield a seed",[
       "Stand on the patch or one tile north, south, east, or west",
       "The patch must have at least one bloom",
-      garden.capacity-garden.inventoryUsed>=FLOWER_PICK_REQUIRED_SLOTS?"Two inventory slots free for the flower and possible seed":`Picking needs two free slots for the flower and possible seed; free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s)`
+      garden.capacity-garden.inventoryUsed>=FLOWER_PICK_REQUIRED_SLOTS?"One free slot for the flower; bonus seed falls if full":`Picking needs one free slot for the flower; free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s)`
     ]],
     ["plant_wildflower_seed","Plant a gathered flower seed in open grass",[
       "Carry a flower seed",

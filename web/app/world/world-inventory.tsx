@@ -1,4 +1,5 @@
 "use client";
+import {TREE_SPECIES,treeSpeciesForSeed} from "../../../shared/world-model/plant-species";
 
 import {ALLOTMENT_CROPS} from "../../../shared/world-model/allotment-crops";
 import {itemDefinition,type ItemKind,inventorySlotsUsed} from "../../lib/item-registry";
@@ -27,6 +28,8 @@ function ItemIcon({item}:{item:Item}) {
     <path d="M22 16 L29 12 M24 19 L30 16 M9 13 V9 Q9 3 15 3 Q21 3 21 10" stroke="#344f5b" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
     <path d="M14 17 V22 M11.5 19.5 H16.5" stroke="#e1f3ea" strokeWidth="1.8"/>
   </svg>;
+  const species=treeSpeciesForSeed(item.kind);
+  if(species)return <svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="18" rx="8" ry="11" transform="rotate(24 16 18)" fill={TREE_SPECIES[species].color} stroke="#68533b" strokeWidth="1.6"/><path d="M16 23 Q13 14 19 7" stroke="#735b3b" fill="none" strokeWidth="1.3"/></svg>;
   const crop=Object.values(ALLOTMENT_CROPS).find(c=>c.seed===item.kind||c.produce===item.kind);
   if(crop?.seed===item.kind)return <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
     <path d="M7 5 H25 V28 H7Z" fill={item.kind==="seed_packet"?"#e4c592":crop.color} stroke="#77583f" strokeWidth="1.8"/>
