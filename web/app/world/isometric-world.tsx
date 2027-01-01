@@ -358,7 +358,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   ].join("|") : undefined;
   return (
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
-      <div className="nimo-map-viewport" ref={viewportRef} style={lockedTerrainStyle(viewX,viewY,scale)}>
+      <div className="nimo-map-viewport" ref={viewportRef} style={lockedTerrainStyle(viewX,viewY,scale,three.status==="ready")}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
       <svg ref={canvasRef} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>

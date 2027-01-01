@@ -21,10 +21,10 @@ function texture(){
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><rect width="100%" height="100%" fill="${LOCKED_GRASS_COLOR}"/>${marks.join("")}</svg>`;
 }
 const backgroundImage=`url("data:image/svg+xml,${encodeURIComponent(texture())}")`;
-export function lockedTerrainStyle(viewX:number,viewY:number,scale:number){
+export function lockedTerrainStyle(viewX:number,viewY:number,scale:number,threeReady=false){
   return {
     backgroundColor:LOCKED_GRASS_COLOR,
-    backgroundImage,
+    backgroundImage:threeReady?"none":backgroundImage,
     backgroundSize:`${WIDTH*scale}px ${HEIGHT*scale}px`,
     backgroundPosition:`${-viewX*scale}px ${-viewY*scale}px`,
     backgroundRepeat:"repeat",

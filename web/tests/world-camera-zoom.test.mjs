@@ -54,3 +54,26 @@ test("locked grass repeats at any camera position and scales with zoom",()=>{
   assert.equal(a.backgroundImage,b.backgroundImage);
   assert.match(decodeURIComponent(a.backgroundImage),/<svg.*<path/);
 });
+
+const {lockedGrassLayout,GRASS_CHUNK_SIZE}=await load("../app/world/locked-grass-layout.ts");
+test("locked 3D grass uses world-aligned chunks and bounded blade counts",()=>{
+  const map={halfTileWidth:29,halfTileHeight:16,originX:484,originY:80,width:968,height:632};
+  for(const compact of [false,true]){
+    for(const view of [
+      {x:484,y:80,width:400,height:280},
+      {x:484,y:320,width:2000,height:1100},
+      {x:20,y:320,width:2800,height:1400}
+    ]){
+      const a=lockedGrassLayout(map,view,16,compact);
+      assert.ok(a.chunks.length>0);
+      assert.equal(a.chunks.length,new Set(a.chunks.map(c=>c.key)).size);
+      assert.ok(a.chunks.every(c=>c.x<-.5||c.z<-.5||c.x>=15.5||c.z>=15.5));
+      assert.ok(a.chunks.length*GRASS_CHUNK_SIZE**2*a.density<=a.maxBlades);
+      assert.deepEqual(a,lockedGrassLayout(map,view,16,compact));
+    }
+  }
+  const near=lockedGrassLayout(map,{x:484,y:86,width:200,height:160},16,false);
+  const far=lockedGrassLayout(map,{x:484,y:320,width:2000,height:1100},16,false);
+  assert.ok(near.density>far.density);
+  assert.equal(lockedTerrainStyle(0,0,1,true).backgroundImage,"none");
+});

@@ -19,7 +19,7 @@ import {loadThreeNimo} from "./three-nimo";
 import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
 import {makePlantingHover} from "./three-planting-hover";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
-import {makeLiveGrass} from "./three-live-grass";
+import {makeLiveGrass,makeLockedGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
 type Status = "loading" | "ready" | "fallback";
@@ -89,7 +89,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
   const compact=window.matchMedia("(max-width: 700px)").matches;
   const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
   const grass=makeLiveGrass(compact);
-  scene.add(grass.layer);
+  const lockedGrass=makeLockedGrass(compact,map);
+  scene.add(grass.layer,lockedGrass.object);
   const sun=makeGardenSun(renderer,compact);
   scene.add(sun.light,sun.light.target,sun.surface);
   let inView=true;
@@ -218,7 +219,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
     if(stopped||failed||!inView||document.hidden)return;
     // Preserve event-driven redraws, but pace wind at 20 fps desktop/15 mobile.
     const windDue=ready&&!reducedMotion.matches&&timestamp-lastWindFrame>=(compact?66:49);
-    if(windDue){grass.layer.update(timestamp/1000);lastWindFrame=timestamp;}
+    if(windDue){grass.layer.update(timestamp/1000);lockedGrass.update(timestamp/1000);lastWindFrame=timestamp;}
     if(windDue||invalidated){invalidated=false;draw(timestamp);}
     if(ready&&!reducedMotion.matches&&!failed)raf=requestAnimationFrame(animate);
   }
@@ -270,6 +271,8 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       const box=svg.viewBox.baseVal;
       if (!box.width || !box.height) return;
       const view=fitMapView(box,w,h);
+      lockedGrass.setView(view);
+      canvas.dataset.lockedGrassBlades=String(lockedGrass.bladeCount);
       const {x,z,elevation,mapPixelsPerWorldUnit:scale}=isometricCamera(map,view.x,view.y);
       backdropCamera.left=view.x-view.width/2;
       backdropCamera.right=view.x+view.width/2;
@@ -466,6 +469,7 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       document.removeEventListener("visibilitychange",queueDraw);
       reducedMotion.removeEventListener("change",queueDraw);
       grass.dispose();
+      lockedGrass.dispose();
       canvas.removeEventListener("webglcontextlost",fail);
       for (const asset of entities.values()) {
         asset.texture?.dispose();
