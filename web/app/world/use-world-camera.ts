@@ -49,7 +49,7 @@ export function useWorldCamera(focalPoint:Point,seated:boolean,baseWidth:number,
   const resetZoom=()=>{setZoom(null);setCenter(null);};
   const resetCamera=()=>{setFollow(false);resetZoom();};
   const toggleFollow=()=>{setFollow(!follow);resetZoom();};
-  return {viewportRef,viewX:x-viewWidth/2,viewY:y-viewHeight/2,viewWidth,viewHeight,
+  return {viewportRef,viewX:x-viewWidth/2,viewY:y-viewHeight/2,viewWidth,viewHeight,scale,
     follow,resetCamera,toggleFollow,pinchHandlers,
     zoomIn:()=>setZoom(nextZoom(stops,zoom,1)),zoomOut:()=>setZoom(nextZoom(stops,zoom,-1)),
     canZoomIn:zoom<stops[stops.length-1]-.0001,canZoomOut:zoom>stops[0]+.0001};

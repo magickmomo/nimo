@@ -18,6 +18,7 @@ import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOra
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
+import {DEFAULT_LOCKED_PALETTE,lockedTerrainStyle} from "./locked-terrain";
 import {useThreeWorld} from "./use-three-world";
 import {useMapTileHover} from "./use-map-tile-hover";
 import {MAP_HOVER_BLUE} from "./map-hover-color";
@@ -307,7 +308,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   // Follow the drawn character, including the interpolated journey and bench pose.
   const benchFocus=seated&&nook&&three.active&&three.status!=="fallback"?benchCenter(nook.x,nook.y):null;
   const focalPoint=project(benchFocus?{x:benchFocus.x,y:benchFocus.z}:seated&&nook?nook:current);
-  const {viewportRef,viewX,viewY,viewWidth,viewHeight,follow,resetCamera,toggleFollow,
+  const {viewportRef,viewX,viewY,viewWidth,viewHeight,scale,follow,resetCamera,toggleFollow,
     zoomIn,zoomOut,canZoomIn,canZoomOut,pinchHandlers}=useWorldCamera(
       focalPoint,seated,BASE_WIDTH,BASE_HEIGHT,three.active&&three.status!=="fallback",stopPress,
     );
@@ -360,9 +361,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   ].join("|") : undefined;
   return (
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
-      <div className="nimo-map-viewport" ref={viewportRef}>
+      <div className="nimo-map-viewport" ref={viewportRef} style={lockedTerrainStyle(viewX,viewY,scale,three.status==="ready",DEFAULT_LOCKED_PALETTE)}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
+      <svg ref={canvasRef} data-locked-palette={DEFAULT_LOCKED_PALETTE} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -370,7 +371,6 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </linearGradient>
         </defs>
         <GroundLayer revision={terrainRevision}>
-        <ellipse data-three-flat-shadow="" cx={ORIGIN_X} cy={ORIGIN_Y + (SIZE-1)*HH} rx={SIZE*HW - 10} ry={SIZE*HH - 10} fill="#071a18" opacity=".35"/>
         {tiles.map(tile => {
           const p = project(tile);
           const tileKey = `${tile.x}:${tile.y}`;
