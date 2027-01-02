@@ -7,7 +7,7 @@ test("facing survives idle and clears only after real travel",async t=>{
   const {DB,sqlite}=isolatedWorld();
   t.after(()=>sqlite.close());
   sqlite.exec(`UPDATE world_position SET x=12,y=11;
-    INSERT INTO wildflower_inventory(kind) VALUES ${Array(8).fill("('wildflower')").join(",")}`);
+    INSERT INTO wildflower_inventory(kind) VALUES ${Array(9).fill("('wildflower')").join(",")}`);
   const state=()=>JSON.parse(sqlite.prepare("SELECT state FROM world WHERE id=1").get().state);
   let name="pick_flowers",args={patchId:"wildflowers_001"};
   t.mock.method(globalThis,"fetch",async(_,init)=>{
@@ -16,7 +16,7 @@ test("facing survives idle and clears only after real travel",async t=>{
     return Response.json({output:[{type:"function_call",name,arguments:JSON.stringify({...args,goal:null,intentDisposition:"keep"})}]});
   });
   const go=()=>tick({DB,OPENAI_API_KEY:"offline",COMPACT_CONTEXT:"true"},true);
-  assert.match((await go()).toolOutcome,/two free bag slots|No pickable flowers adjacent/);
+  assert.match((await go()).toolOutcome,/one free bag slot|No pickable flowers adjacent/);
   assert.equal(state().interactionLook,undefined);
   sqlite.exec("DELETE FROM wildflower_inventory WHERE id=(SELECT min(id) FROM wildflower_inventory)");
   assert.match((await go()).toolOutcome,/Picked a wildflower/);

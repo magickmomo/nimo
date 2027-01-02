@@ -252,7 +252,7 @@ for(const [queued,cached] of [[false,false],[true,false],[true,true]])test(
       firstRequest=p;
       assert.equal(context.flowerPickingBlocked,undefined);
       // Capacity can change after the request: the atomic action guard must still protect the bag.
-      sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower')");
+      sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES('wildflower'),('wildflower')");
       return {now:physical(pick,goal),next:[],doneWhen:null};
     }
     if(calls===2){

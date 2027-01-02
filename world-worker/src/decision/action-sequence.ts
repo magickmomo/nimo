@@ -1,3 +1,5 @@
+import {nurseryBlocker} from "./nursery-capabilities";
+import {physicalItemBlocker} from "./physical-item-capabilities";
 import {allotmentMenuTargets} from "./allotment-capabilities";
 import {DecisionFailure,decisionStage,firstStepDiagnostic} from "./decision-failure";
 import type {ActionMenu} from "../action-menu";
@@ -111,6 +113,8 @@ export function canRunStep(tool:DecisionTool,menu:ActionMenu){
   if(tool.name==="eat_fruit")return menu.heldFruit.includes(tool.fruit);
   if(!menu.tools.includes(tool.name))return false;
   switch(tool.name){
+    case "fill_pot": case "plant_pot_seed": case "water_pot": return !!menu.nursery&&!nurseryBlocker(tool.name,tool,menu.nursery);
+    case "drop_item": case "pick_up_item": return !!menu.physicalItems&&!physicalItemBlocker(tool.name,tool.itemId,menu.physicalItems);
     case "travel_to_object": return !!menu.travelObjectIds?.includes(tool.objectId);
     case "pick_fruit": return menu.pickTreeIds.includes(tool.treeId);
     case "pick_flowers": return menu.flowerPatchIds.includes(tool.patchId);

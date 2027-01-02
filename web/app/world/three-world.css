@@ -28,9 +28,3 @@
 
 /* When a model replaces its fallback sprite, keep only its native outline. */
 .nimo-map[data-world-renderer="ready"]:has(canvas[data-hovered-prop]) .nimo-map-tile-hover use{visibility:hidden}
-
-/* Preview-only art-direction switcher, independent of the world simulation. */
-.nimo-terrain-palette{position:static;transform:none;pointer-events:auto;max-width:100%;box-sizing:border-box;gap:4px}
-.nimo-terrain-palette .nimo-terrain-palette-title{font-size:10px;opacity:.85;min-width:0}
-.nimo-terrain-palette button{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;font-size:11px}
-.nimo-terrain-palette .nimo-terrain-swatch{display:inline-block;width:12px;height:12px;min-width:12px;border:1px solid #d7e3cd66;border-radius:3px}
