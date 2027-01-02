@@ -1,3 +1,6 @@
+import {plantContainerSnapshot} from "../plant-containers";
+import {nurseryActions,nurseryOffers} from "../decision/nursery-capabilities";
+import {harvestOffers,type HarvestObservation} from "../decision/harvest-capabilities";
 import {carriedPhysicalItems} from "../../../shared/world-model/physical-items";
 import {nearbyGroundItems,visibleGroundItems} from "../physical-items";
 import {physicalItemOffers,physicalItemActions} from "../decision/physical-item-capabilities";
@@ -37,14 +40,14 @@ import { isFruit, isConsumable, hungerRate, refreshFood, foodView } from "../foo
 import { REWARD_POINTS, recordReward, pendingRewards } from "../rewards";
 import { computePriorityPolicy, priorityBlockReason } from "../priority-policy";
 import { buildActionMenu, DRAFT_ACTION, PROPOSE_MARKER, withGalleryChoices, withSocialDraft } from "../action-menu";
-import { saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
+import { itemDefinition, saleableCarriedItems, type ItemKind } from "../../../shared/world-model/item-registry";
 import { nextVisitorIntent } from "../visitor-intent";
 import { vendingSnapshot, isAdjacentToVending } from "../vending";
 import { curiosityStep, choiceName, recentChoices, noveltyAssessment } from "../curiosity";
 import { awakeElapsedSeconds } from "../sleep-schedule";
 import { adjacentToOracle, recentOracle, oracleInvitation, freeOracleRemaining, ORACLE_COST, ORACLE_FREE_DAILY } from "../oracle";
 import { gardenSnapshot, adjacent, nearObject } from "../garden";
-import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, pickableFlowerPatches, plantableDirections, visibleFlowerPatches, editablePatchIds, openGardenDirections, FLOWER_PATCH_LIMIT } from "../wildflowers";
+import { FLOWER_PICK_REQUIRED_SLOTS, refreshWildflowers, wildflowerSnapshot, plantableDirections, visibleFlowerPatches, editablePatchIds, openGardenDirections, FLOWER_PATCH_LIMIT } from "../wildflowers";
 import { requestContext, recordCreatorRequest } from "../creator-requests";
 import { projectList } from "../projects";
 import { sketchbookSnapshot } from "../sketchbook";
@@ -192,8 +195,9 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const vending=await vendingSnapshot(env.DB);
   const garden=await gardenSnapshot(env.DB,now.getTime());
   const markerEnabled=env.DISCOVERY_MARKER_ENABLED==="true"&&!pendingMessage;
-  const marker=(markerEnabled||worldEditing&&!pendingMessage)?await readMarker(env.DB):null;
-  const flowerObstacles=[...garden.plots,...(marker?[marker]:[])];
+  const marker=await readMarker(env.DB);
+  const pots=await plantContainerSnapshot(env.DB,now.getTime(),position);
+  const flowerObstacles=[...garden.plots,...(marker?[marker]:[]),...pots.flatMap(p=>p.position?[p.position]:[])];
   const edibleItems=[...new Set([...food.inventory.map(i=>i.fruit),...[...garden.inventory,...wildflowers.inventory].map(i=>i.kind).filter(isConsumable)])];
   const urgentNeed:UrgentNeed|undefined=isCriticalFullness(fullnessFromHunger(emotions.hunger))?{
     metric:"fullness",improve:"increase",carried:[...food.inventory.map(item=>"fruit:"+item.fruit),...edibleItems.map(item=>"food:"+item)],
@@ -243,7 +247,13 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // must not mutate the meter or the ten-choice history.
   const priority = computePriorityPolicy({...state.emotions,boredom:0}, objects, pendingMessage !== null);
   const seenObjectIds = objects.filter(item=>memory.seen.some(tile=>tile.x===item.x&&tile.y===item.y)).map(item=>item.id);
-  const adjacentTreeIds=perception.directions.filter(d=>d.canInspect && d.objectId?.startsWith("tree_")).map(d=>d.objectId!);
+  const harvestObservation:HarvestObservation={position,freeSlots:garden.capacity-garden.inventoryUsed,targets:[
+   ...food.trees.flatMap(t=>{const tree=perception.visibleObjects.find(o=>o.id===t.id);
+     return tree?[{id:t.id,kind:"fruit" as const,x:tree.position.x-1,y:tree.position.y-1,stock:t.last_seen_stock}]:[];}),
+   ...wildflowers.patches.map(p=>({id:p.id,kind:"flowers" as const,x:p.x,y:p.y,stock:p.blooms}))
+  ]};
+  const harvestTargets=harvestOffers(harvestObservation);
+  const adjacentTreeIds=harvestTargets.pick_fruit;
   const adjacentPlots=garden.plots.filter(p=>adjacent(position,p)).map(p=>p.id);
   const can=garden.inventory.find(i=>i.kind==="watering_can");
   const waterUnits=can?.water_units??0;
@@ -305,16 +315,28 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
      {owned:sketchbook.owned,activeId:sketchbook.active?.id??null,strokeCount:sketchbook.active?.stroke_count},
      {adjacent:oracleWithinReach,busy:oracleIsBusy||(!managedOracle&&oracleRemainingToday===0),coins:vending.coins,free:freeOracle},
      vending.coins>=ARTWORK_INSPECTION_COST&&sketchbook.drawings.some(d=>d.status==="finished"&&!d.inspection)&&await artworkInspectionAvailable(env,now) ? sketchbook.drawings.filter(d=>d.status==="finished"&&!d.inspection).map(d=>d.id) : [],
-     {pickableIds:flowerPickBagBlocked?[]:pickableFlowerPatches(position,wildflowers.patches),
+     {pickableIds:harvestTargets.pick_flowers,
       plantDirections:wildflowers.inventory.some(item=>item.kind==="flower_seed")
         ? plantableDirections(position,wildflowers.patches,flowerObstacles):[],
       carriedKinds:[...new Set(wildflowers.inventory.map(item=>item.kind))]},
      allowRest&&nearObject(position,"garden_nook_001"),[...perception.visibleObjects.map(o=>o.id),
        ...(env.COMPACT_SPATIAL_CONTEXT==="true"?flowerPerception.wildflowers.filter(p=>!p.inReach).map(p=>p.id):[])]);
   if(!pendingMessage){
-    const physicalItems={position,canDrop:true,carried:carriedPhysicalItems(food.inventory,garden.inventory,wildflowers.inventory),
+    const physicalItems={position,canDrop:true,canPlacePot:!looseItems.some(i=>i.x===position.x&&i.y===position.y)&&!wildflowers.patches.some(i=>i.x===position.x&&i.y===position.y)&&!(marker?.x===position.x&&marker?.y===position.y),carried:carriedPhysicalItems(food.inventory,garden.inventory,wildflowers.inventory),
       ground:looseItems.filter(i=>perception.visibleTiles.some(t=>t.x===i.x+1&&t.y===i.y+1)),inventoryUsed:garden.inventoryUsed,capacity:garden.capacity};
     baseMenu.physicalItems=physicalItems;
+    baseMenu.nursery={position,pots:pots.filter(p=>!p.position||perception.visibleTiles.some(t=>t.x===p.position!.x+1&&t.y===p.position!.y+1)),carried:physicalItems.carried,emptyPlotIds:garden.plots.filter(p=>p.stage==="empty"&&Math.abs(p.x-position.x)+Math.abs(p.y-position.y)===1).map(p=>p.id)};
+    if(!urgentNeed){
+      const nursery=nurseryOffers(baseMenu.nursery);
+      for(const action of nurseryActions)if(nursery[action].length)baseMenu.tools.push(action);
+      if(nearObject(position,"store_001")&&garden.inventoryUsed<garden.capacity){
+        for(const item of ["plant_pot","trowel"] as const){
+          if(garden.coins<itemDefinition(item).buyPrice||item==="trowel"&&garden.inventory.some(i=>i.kind==="trowel"))continue;
+          if(!baseMenu.vendingItemIds.includes(item))baseMenu.vendingItemIds.push(item);
+          if(!baseMenu.tools.includes("buy_item"))baseMenu.tools.push("buy_item");
+        }
+      }
+    }
     const offers=physicalItemOffers(physicalItems);
     for(const action of physicalItemActions)if(offers[action].length&&(!urgentNeed||action==="drop_item"))baseMenu.tools.push(action);
   }
@@ -327,7 +349,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(!garden.inventory.some(i=>i.kind==="trowel")){
       if(nearObject(position,"store_001")){
         if(!baseMenu.tools.includes("buy_item"))baseMenu.tools.push("buy_item");
-        baseMenu.vendingItemIds.push("trowel");
+        if(!baseMenu.vendingItemIds.includes("trowel"))baseMenu.vendingItemIds.push("trowel");
       }
     }else{
       baseMenu.editFlowerPatchIds=editablePatchIds(position,wildflowers.patches);
@@ -360,7 +382,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
     if(!baseMenu.tools.includes("eat_item"))baseMenu.tools.push("eat_item");
   }
   const planMenu=markerEnabled
-    ?withMarkerMenu(baseMenu,marker,position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y))
+    ?withMarkerMenu(baseMenu,marker,position,wildflowers.patches.some(p=>p.x===position.x&&p.y===position.y)||pots.some(p=>p.position?.x===position.x&&p.position?.y===position.y))
     :baseMenu;
   const galleryMenu=withGalleryChoices(planMenu,pendingMessage?[]:await listGalleryChoices(env.DB,position));
   const socialMenu=withSocialDraft(galleryMenu,env.SOCIAL_DRAFTS_ENABLED==="true"&&!pendingMessage&&state.lastSocialDraftDay!==day(now)
@@ -644,7 +666,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   const {toolOutcome,actionOutcome,verifiedExperience,noveltyEvidence,toolFailed,outcomeEventId,toolEventId,effect,newActionResolution,newSaleQuote,pickedFruit,flowerGoalTargets,plantedSeed,startedSketch,committedEvent,walkedSteps,drawMarks}=
     await executeAction(env,{d,state,position,perception:flowerPerception,menu,food,vending,rate,freeOracle,now,decisionKey,pickedFruitToEat,projects,hourlyGoal:hourlySelection?.pursuit?.goal,
       utilitySnapshot:!menu.utilityDryRun&&menu.createdTools!==undefined&&(d.toolCall?.name==="manage_tool"||d.toolCall?.name==="run_tool")
-        ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,groundItems:flowerPerception.groundItems,
+        ?worldApiSnapshot({fullness:fullnessFromHunger(state.emotions.hunger),position,now,garden,food,flowers:wildflowers,groundItems:flowerPerception.groundItems,pots:baseMenu.nursery?.pots,
           visibleTiles:perception.visibleTiles,shopInspected:vending.inspected}):undefined});
   if(insertedDestination&&!toolFailed&&outcomeEventId!==null){
     const purpose=carrySequence!.remaining[0].name.replaceAll("_"," ");
@@ -661,7 +683,7 @@ export async function tick(env: Env, experiment = false, hourly?:HourlyHook) {
   // A newly numbered display title still fulfills the original create request.
   // Only the start receipt carries this alias; later actions match the pinned ID.
   const sketchTitleAliases=startedSketch&&called?.name==="start_sketch"&&called.title.trim()!==startedSketch.title?[called.title.trim()]:[];
-  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId]:
+  const goalTargets=pickedFruit?[pickedFruit.fruit,pickedFruit.treeId,...(pickedFruit.bonus&&!pickedFruit.bonus.ground?[pickedFruit.bonus.kind]:[])]:
     called?.name==="confirm_sale"&&menu.saleQuote?[menu.saleQuote.item]:
     called?.name==="sell_item"?[called.item]:
     (called?.name==="pick_flowers"||called?.name==="plant_wildflower_seed")?(flowerGoalTargets??[]):

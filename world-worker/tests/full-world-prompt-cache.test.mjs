@@ -445,13 +445,13 @@ test("live offers only include reachable objects, carried food and local sales; 
 test("flower picking is a known capability but only offered with enough room and a live patch",async t=>{
   const {env,sqlite}=setup(t,{LEAN_WORLD_PROMPT:"true",COMPACT_SPATIAL_CONTEXT:"true"});
   sqlite.exec("UPDATE world_position SET x=13,y=11; DELETE FROM world_food_inventory; DELETE FROM garden_inventory; DELETE FROM wildflower_inventory;");
-  sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES "+Array(8).fill("('wildflower')").join(","));
+  sqlite.exec("INSERT INTO wildflower_inventory(kind) VALUES "+Array(9).fill("('wildflower')").join(","));
   const requests=[];
   t.mock.method(Math,"random",()=>0.5);
   t.mock.method(globalThis,"fetch",async(_url,req)=>{
     const p=JSON.parse(req.body);requests.push(p);
     const ctx=JSON.parse(p.input[2].content),pick=offer(ctx,"collect","flowers");
-    assert.match(p.input[0].content[0].text,/Picking needs two free bag slots/);
+    assert.match(p.input[0].content[0].text,/Picking needs one free bag slot/);
     if(requests.length===2){
       assert.equal(ctx.flowerPickingBlocked,undefined);
       assert.deepEqual(targets(pick),["wildflowers_001"]);

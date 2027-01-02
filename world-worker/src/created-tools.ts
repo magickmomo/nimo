@@ -1,3 +1,4 @@
+import type {PlantContainer} from "../../shared/world-model/plant-species";
 import {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId,utilityAvailability,utilityExecutionAvailability,utilityPlannerOperations,utilityReceipt,utilityOperation,utilityResetAt,type UtilityObservation} from "./decision/utility-capabilities";
 export {MAX_TOOLS,DAILY_RUN_LIMIT,validToolId};
 // World API v1: a projection of Nimo's own knowledge, never raw D1 or secrets.
@@ -8,6 +9,7 @@ export type WorldApiInput = {
   flowers:{inventory:{kind:string}[]};
   visibleTiles:readonly {x:number;y:number}[];
   shopInspected:boolean;
+  pots?:readonly PlantContainer[];
   groundItems?: readonly {id:string;kind:string;x:number;y:number}[];
 };
 export function worldApiSnapshot(input:WorldApiInput){
@@ -23,13 +25,14 @@ export function worldApiSnapshot(input:WorldApiInput){
     trees:food.trees.filter(t=>t.last_inspected_at!==null).map(t=>({id:t.id,fruit:t.seen_fruit,
       lastSeenStock:t.last_seen_stock,lastInspectedAt:t.last_inspected_at})),
     coins:input.shopInspected?garden.coins:null,
+    pots:(input.pots??[]).filter(p=>!p.position||input.visibleTiles.some(t=>t.x===p.position!.x+1&&t.y===p.position!.y+1)).map(p=>({...p,position:p.position?{x:p.position.x+1,y:p.position.y+1}:null})),
     groundItems:(input.groundItems??[]).filter(i=>input.visibleTiles.some(t=>t.x===i.x&&t.y===i.y)).map(({id,kind,x,y})=>({id,kind,x,y})),
   };
 }
 export type WorldApiSnapshot=ReturnType<typeof worldApiSnapshot>;
 // One compact description for both the planner and the authoring actor. Arrays
 // are actual return values, not objects containing a second collection field.
-export const WORLD_API_SHAPES="self():{fullness,position:{x,y}}; inventory():{capacity,used,items:[{kind,waterUnits?}]}; garden():[{id,crop:string|null,stage:empty|dry|growing|ready}] visible only; trees():[{id,fruit,lastSeenStock,lastInspectedAt}]; coins():number|null; time():ISO; groundItems():[{id,kind,x,y}] visible only";
+export const WORLD_API_SHAPES="self():{fullness,position:{x,y}}; inventory():{capacity,used,items:[{kind,waterUnits?}]}; garden():[{id,crop:string|null,stage:empty|dry|growing|ready}] visible only; trees():[{id,fruit,lastSeenStock,lastInspectedAt}]; coins():number|null; time():ISO; groundItems():[{id,kind,x,y}] visible only; pots():[{id,stage,species,position,readyAt}] carried or visible";
 export const WORLD_API_GUIDE="export default world=>...; world methods: "+WORLD_API_SHAPES+"; sync JSON<=900B; no imports/network/writes.";
 export const MAX_SOURCE_BYTES=4000, MAX_OUTPUT_BYTES=900;
 const bytes=(s:string)=>new TextEncoder().encode(s).length;
@@ -81,7 +84,7 @@ export default { async fetch(request) {
     const s=await request.json();
     const read=key=>()=>structuredClone(s[key]);
     const world=Object.freeze({self:read("self"),inventory:read("inventory"),garden:read("garden"),
-      trees:read("trees"),coins:read("coins"),time:read("time"),groundItems:read("groundItems")});
+      trees:read("trees"),coins:read("coins"),time:read("time"),groundItems:read("groundItems"),pots:read("pots")});
     const value=run(world);
     if(value&&typeof value.then==="function")return fail("async_result");
     let json;

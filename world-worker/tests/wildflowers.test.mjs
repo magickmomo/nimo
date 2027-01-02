@@ -63,7 +63,7 @@ test("Worker and action menu enforce flower proximity at both offer and executio
  const logic=readFileSync(new URL("../src/wildflowers.ts",import.meta.url),"utf8");
  assert.match(menu,/if\(flowers\.pickableIds\.length\)tools\.push\("pick_flowers"\)/);
  assert.match(menu,/enum:menu\.flowerPatchIds/);
- assert.match(worker,/pickableFlowerPatches\(position,wildflowers\.patches\)/);
+ assert.match(worker,/harvestTargets\.pick_flowers/);
  assert.match(actionSource,/if\(!menu\.flowerPatchIds\.includes\(call\.patchId\)\)/);
  assert.match(logic,/if\(!patch\|\|!flowerInReach\(pos,patch\)\|\|patch\.blooms<=0\)/);
  assert.match(logic,/flowerSeedDrop\(random\(\)\)/);
