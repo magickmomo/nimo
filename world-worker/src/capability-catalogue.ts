@@ -65,8 +65,11 @@ export function buildCapabilityCatalogue(
     ["travel_to","Travel to a reachable walkable location",["Destination must be reachable and unblocked"]],
     ["inspect","Examine an adjacent object",["Stand next to an inspectable object; repeated inspection may be restricted"]],
     ["remember_object","Record a label or note for a known object",["Object must be known and eligible for a note"]],
-    ["drop_item","Move a carried item to the ground without discarding it",["Carry the exact item ID"]],
+    ["drop_item","Drop a carried item; a pot needs an empty tile",["Carry the exact item ID"]],
     ["pick_up_item","Collect a loose ground item",["Stand on or next to the exact item","Have a free bag slot"]],
+    ["fill_pot","Fill an empty pot with soil",["Trowel; beside empty allotment"]],
+    ["plant_pot_seed","Plant tree seed in pot",["Soil-filled pot and exact carried seed"]],
+    ["water_pot","Water once; sapling after 5 minutes",["Dry planted pot and water in can"]],
     ["pick_fruit","Collect fruit from a tree; 10% chance of a matching tree seed",["Stand next to a stocked fruit tree","Have a free inventory slot"]],
     ["pick_flowers","Pick one wildflower from a blooming patch; each pick has a one-in-five chance to yield a seed",[
       "Stand on the patch or one tile north, south, east, or west",
@@ -83,8 +86,8 @@ export function buildCapabilityCatalogue(
     ]],
     ["eat_item","Eat a carried edible item",["Carry the item being eaten"]],
     ["discard_fruit","Discard carried fruit",["Carry the fruit being discarded"]],
-    ["buy_item",menu.worldEditing?"Buy supplies from the vending machine or a trowel from the store":"Buy something from the vending machine",[
-      menu.worldEditing?"Trowel: store_001, "+itemDefinition("trowel").buyPrice+" coins, one bag slot; vending supplies as before":known.has("vending_001") ? "Stand adjacent to vending_001" : "Find the vending machine",
+    ["buy_item","Buy supplies at vending; pot or trowel at store",[
+      "Store: pot 2 coins, trowel 5; each one slot. Vending: stand adjacent",
       vending.inspected ? "Machine has been inspected" : "Inspect the machine to learn its stock and prices",
       "Have enough coins; bag items also need free space",
     ]],

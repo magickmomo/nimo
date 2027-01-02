@@ -37,7 +37,11 @@ export async function transferPhysicalItem(db:D1Database,position:Point,action:P
  const row=action==="drop_item"?{...current,id,legacy_id:legacyId,...position}:current as Row;
  const item=groundItem(row as Row);
  const n=await db.prepare("SELECT "+inventoryCount+" n").first<{n:number}>();
- const blocker=physicalItemBlocker(action,id,{position,canDrop:isWalkable(position),carried:action==="drop_item"?[item]:[],ground:action==="pick_up_item"?[item]:[],inventoryUsed:n?.n??INVENTORY_CAPACITY,capacity:INVENTORY_CAPACITY});
+ const potPlacement=action==="drop_item"&&item.kind==="plant_pot";
+ const emptyPredicate="NOT EXISTS(SELECT 1 FROM ground_items WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM wildflower_patches WHERE x=? AND y=?) AND NOT EXISTS(SELECT 1 FROM discovery_marker WHERE x=? AND y=?)";
+ const emptyArgs=[position.x,position.y,position.x,position.y,position.x,position.y];
+ const canPlacePot=potPlacement?!!(await db.prepare("SELECT 1 ok WHERE "+emptyPredicate).bind(...emptyArgs).first()):false;
+ const blocker=physicalItemBlocker(action,id,{position,canPlacePot,canDrop:isWalkable(position),carried:action==="drop_item"?[item]:[],ground:action==="pick_up_item"?[item]:[],inventoryUsed:n?.n??INVENTORY_CAPACITY,capacity:INVENTORY_CAPACITY});
  if(blocker)throw Error(blocker);
  const message=physicalItemReceipt(action,item),event=physicalItemEvent(action);
  // Verify the precise source row plus state used by the receipt, and the
@@ -48,7 +52,7 @@ export async function transferPhysicalItem(db:D1Database,position:Point,action:P
    :`EXISTS(SELECT 1 FROM ground_items WHERE id=? AND kind=? AND x=? AND y=? AND water_units=? AND acquired_at=?) AND NOT EXISTS(SELECT 1 FROM ${source} WHERE id=?) AND ${inventoryCount}<=? AND ${at}`;
  const args=action==="drop_item"?[legacyId,item.kind,item.waterUnits,row.acquired_at,id,position.x,position.y]:
    [id,item.kind,item.x,item.y,item.waterUnits,row.acquired_at,legacyId,INVENTORY_CAPACITY-itemDefinition(item.kind).slotCost,position.x,position.y];
- const claim=db.prepare(transactionGuardSql(predicate)).bind(key,...args,action,message);
+ const claim=db.prepare(transactionGuardSql(predicate+(potPlacement?" AND "+emptyPredicate:""))).bind(key,...args,...(potPlacement?emptyArgs:[]),action,message);
  const move=action==="drop_item"?[
    db.prepare("INSERT INTO ground_items("+fields+") VALUES(?,?,?,?,?,?,?)").bind(id,item.kind,legacyId,item.x,item.y,item.waterUnits,row.acquired_at),
    db.prepare(`DELETE FROM ${source} WHERE id=?`).bind(legacyId)

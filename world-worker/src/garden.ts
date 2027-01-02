@@ -10,7 +10,7 @@ import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 
 export const GARDEN_GROW_MS = allotmentGrowthMs("turnip");
 export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
-export type GardenKind = TreeSeed | AllotmentSeed | "watering_can" | "trowel" | AllotmentProduce;
+export type GardenKind = TreeSeed | "plant_pot" | AllotmentSeed | "watering_can" | "trowel" | AllotmentProduce;
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
 export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string;growthStage:"1/3"|"2/3"|"3/3"|null})[];coins:number;capacity:number;inventoryUsed:number};

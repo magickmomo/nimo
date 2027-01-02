@@ -1,6 +1,7 @@
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import type {GroundItem} from "../../../shared/world-model/physical-items";
 "use client";
+import {TREE_SPECIES,type PlantContainer} from "../../../shared/world-model/plant-species";
 
 import {interactionHeading,nimoHeading} from "./nimo-animation";
 
@@ -202,14 +203,14 @@ function GroundLayer({revision,children}:{revision?:string;children:ReactNode}){
 }
 
 export type JourneyView = TimelineJourney;
-export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, groundItems=[], discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, interactionLook, restUntil, groundRest=false, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
+export default function IsometricWorld({ position, visited = [], seenTiles = [], inspected = [], journey, fruitTrees=[], plots=[], flowers, groundItems=[], pots=[], discoveryMarker, galleryWall, sleeping=false, thinking=false, wearsMiningHelmet=false, lastRestedAt=null, interactionLook, restUntil, groundRest=false, budgetBenchRest=false, renderActivity, showMapDiagnostics=false, selectedObjectId, onSelectObject, inventory, objectCard,onInitialFrame }: {
   onInitialFrame?:()=>void;
   inventory?: ReactNode; objectCard?: ReactNode; discoveryMarker?:DiscoveryMarker|null;
   showMapDiagnostics?: boolean;
   galleryWall?:GalleryArtwork|null;
   wearsMiningHelmet?:boolean;
   position: Point | null; visited?: Point[]; seenTiles?: Point[]; inspected?: (Point & { kind: string })[];
-  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;x:number;y:number;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; groundItems?:readonly GroundItem[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; interactionLook?:InteractionLook; restUntil?:string; groundRest?:boolean; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
+  journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;x:number;y:number;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; groundItems?:readonly GroundItem[]; pots?:readonly PlantContainer[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; interactionLook?:InteractionLook; restUntil?:string; groundRest?:boolean; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
@@ -345,7 +346,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   const mapObjects=useMemo(()=>plots.length ? objects.filter(o=>o.kind!=="plot").concat(plots.map(({id,x,y})=>({id,x,y,kind:"plot" as const}))) : objects,[plots]);
   const miniX=Math.round(seated&&nook?nook.x:current.x),miniY=Math.round(seated&&nook?nook.y:current.y);
   const miniPosition=useMemo(()=>({x:miniX,y:miniY}),[miniX,miniY]);
-  const sprites = [...mapObjects, ...flowerSprites,...groundItems.map(item=>({...item,itemKind:item.kind,kind:"ground_item" as const})),
+  const sprites = [...mapObjects, ...flowerSprites,...groundItems.map(item=>({...item,itemKind:item.kind,pot:pots.find(p=>p.id===item.id),kind:"ground_item" as const})),
     ...(discoveryMarker?[{id:DISCOVERY_MARKER_ID,x:discoveryMarker.x,y:discoveryMarker.y,kind:"discovery_marker" as const}]:[]),
     ...(seated?[]:[{ x: current.x, y: current.y, kind: "nimo" as const, id: "nimo" }])]
     .sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
@@ -472,9 +473,10 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
             style={inventoryTrigger||selectable?{cursor:"pointer"}:undefined}>
             {sprite.kind==="ground_item"?<g aria-label={objectName}>
               <ellipse rx="8" ry="4" cy="2" fill="#24352d" opacity=".3"/>
+              {sprite.pot?<g><path d="M-8 -10 H8 L5 1 H-5 Z" fill="#b86d4b" stroke="#744b35" strokeWidth="1.3"/><ellipse cy="-10" rx="8.5" ry="3.8" fill={sprite.pot.soil?"#64432c":"#8d4f37"} stroke="#744b35"/>{sprite.pot.stage==="dry"?<ellipse cy="-10" rx="2" ry="1.6" fill="#e3c7a1"/>:null}{sprite.pot.species&&(sprite.pot.stage==="growing"||sprite.pot.stage==="sapling")?<g transform={sprite.pot.stage==="sapling"?"translate(0 -5) scale(1.5)":"translate(0 -4)"}><path d="M0 -6 V-16" stroke="#526b32" strokeWidth="2"/><ellipse cx="-3" cy="-14" rx="5" ry="3" transform="rotate(20 -3 -14)" fill={TREE_SPECIES[sprite.pot.species].color}/><ellipse cx="3" cy="-17" rx="5" ry="3" transform="rotate(-25 3 -17)" fill="#83b476"/></g>:null}</g>:<>
               <ellipse rx="5" ry="3" cy="-2" fill={itemDefinition(sprite.itemKind).category==="seed"?"#d6ad72":sprite.itemKind==="amber"?"#e5ad45":sprite.itemKind==="blue"?"#6a9fd6":sprite.itemKind==="red"?"#d66561":"#c8ddd3"} stroke="#64533a" strokeWidth="1.2"/>
-              <path d="M-2 -3 Q0 -5 3 -3" stroke="#fff7ce" fill="none" strokeWidth="1" opacity=".8"/>
-              <title>{objectName+" · "+sprite.id+" at ("+(sprite.x+1)+", "+(sprite.y+1)+")"}</title>
+              <path d="M-2 -3 Q0 -5 3 -3" stroke="#fff7ce" fill="none" strokeWidth="1" opacity=".8"/></>}
+              <title>{objectName+(sprite.pot?" · "+sprite.pot.stage+(sprite.pot.species?" "+sprite.pot.species:""):"")+" · "+sprite.id+" at ("+(sprite.x+1)+", "+(sprite.y+1)+")"}</title>
             </g>:sprite.kind === "nimo" ? restingOnGround?<SeatedCharacter ground helmet={wearsMiningHelmet}/>:<Character helmet={wearsMiningHelmet} sleeping={sleeping} thinking={thinking} oracleActive={oracleActive} walking={moving} legSwing={reducedMotion?0:frame.legSwing} bodyBob={reducedMotion?0:frame.bodyBob}/> : sprite.kind==="wildflowers" ? <><Wildflowers blooms={sprite.blooms}/><title>Wildflowers at ({sprite.x+1},{sprite.y+1}) · {sprite.blooms} blooms</title></> : <>
               <g data-map-hover-art="" id={`garden-art-${hoverId}-${sprite.id}`}>{sprite.kind==="discovery_marker"?<g aria-hidden="true">
                 <ellipse cy="2" rx="15" ry="6" fill="#24352d" opacity=".55"/>
