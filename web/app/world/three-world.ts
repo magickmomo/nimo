@@ -19,6 +19,7 @@ import {loadThreeNimo} from "./three-nimo";
 import {makeGardenShrub,makeAllotmentBed} from "./three-planting";
 import {makePlantingHover} from "./three-planting-hover";
 import {ALLOTMENT_CROPS,isAllotmentCrop} from "../../../shared/world-model/allotment-crops";
+import {lockedTerrainPalette} from "./locked-terrain";
 import {makeLiveGrass,makeLockedGrass} from "./three-live-grass";
 import {meadowBackdrop,MEADOW_TEXTURE_BLEED} from "./three-meadow-edge";
 
@@ -271,7 +272,9 @@ export function mountThreeWorld(host:HTMLDivElement, svg:SVGSVGElement, map:MapP
       const box=svg.viewBox.baseVal;
       if (!box.width || !box.height) return;
       const view=fitMapView(box,w,h);
+      lockedGrass.setPalette(lockedTerrainPalette(svg.dataset.lockedPalette));
       lockedGrass.setView(view);
+      canvas.dataset.lockedPalette=lockedTerrainPalette(svg.dataset.lockedPalette);
       canvas.dataset.lockedGrassBlades=String(lockedGrass.bladeCount);
       const {x,z,elevation,mapPixelsPerWorldUnit:scale}=isometricCamera(map,view.x,view.y);
       backdropCamera.left=view.x-view.width/2;

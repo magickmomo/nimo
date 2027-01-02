@@ -7,6 +7,7 @@ import {BENCH_ID,insideBenchFootprint} from "./three-garden-placement";
 import {meadowEdgeCoverage,meadowEdgeDistance} from "./three-meadow-edge";
 import {GRASS_PALETTE} from "./three-meadow-palette";
 import {GRASS_CHUNK_SIZE,lockedGrassLayout} from "./locked-grass-layout";
+import {DEFAULT_LOCKED_PALETTE,LOCKED_TERRAIN_PALETTES,type LockedTerrainPaletteId} from "./locked-terrain";
 import type {MapProjection} from "./three-world-projection";
 type Position={x:number;z:number};
 const grassStyle={
@@ -15,7 +16,9 @@ const grassStyle={
   wind:{localSway:true,strength:.106,speed:.92,frequency:.95,turbulence:.24,lean:.045,direction:38},
   lighting:{backlightStrength:.58},
 };
-const LOCKED_GRASS_PALETTE={bottom:"#737e6c",top:"#a0aa96",backlight:"#b0b7a4"};
+const bladeColors=(id:LockedTerrainPaletteId)=>{
+  const {bottom,top,backlight}=LOCKED_TERRAIN_PALETTES[id];return {bottom,top,backlight};
+};
 const naturalCoverage=(x:number,z:number)=>.86+Math.sin(x*.65+z*.31)*Math.cos(z*.52-x*.21)*.12;
 const store=WORLD_OBJECTS.find(o=>o.id===SHOP_ID);
 const apron=store?shopDisplayCenter(store.x,store.y):null;
@@ -68,7 +71,7 @@ export function makeLiveGrass(compact:boolean){
 export function makeLockedGrass(compact:boolean,map:MapProjection){
   const object=new Group();
   const chunks=new Map<string,{layer:GrassLayer;geometry:PlaneGeometry;material:MeshBasicMaterial}>();
-  let lastKey="",time=0;
+  let lastKey="",time=0,paletteId:LockedTerrainPaletteId=DEFAULT_LOCKED_PALETTE;
   const remove=(key:string)=>{
     const chunk=chunks.get(key);
     if(!chunk)return;
@@ -77,6 +80,12 @@ export function makeLockedGrass(compact:boolean,map:MapProjection){
   };
   return {
     object,
+    setPalette(id:LockedTerrainPaletteId){
+      if(id===paletteId)return;
+      paletteId=id;
+      // Only shader colour uniforms change. Existing blades stay in place.
+      for(const {layer} of chunks.values())layer.setOptions({colors:bladeColors(id)});
+    },
     setView(view:{x:number;y:number;width:number;height:number}){
       const layout=lockedGrassLayout(map,view,WORLD_SIZE,compact);
       const keys=layout.chunks.map(c=>c.key+":"+layout.density);
@@ -93,7 +102,7 @@ export function makeLockedGrass(compact:boolean,map:MapProjection){
         const surface=new Mesh(geometry,material);
         const seed=Math.imul(chunk.x*2,73856093)^Math.imul(chunk.z*2,19349663)^553;
         const layer=new GrassLayer({surface,seed,density:layout.density,...grassStyle,
-          colors:LOCKED_GRASS_PALETTE,
+          colors:bladeColors(paletteId),
           coverage:{sample:({position}:{position:Position})=>meadowEdgeDistance(position.x,position.z)>=0?naturalCoverage(position.x,position.z):0},
         });
         layer.update(time);object.add(layer);chunks.set(key,{layer,geometry,material});

@@ -15,7 +15,7 @@ import { WORLD_SIZE as SIZE, WORLD_OBJECTS as objects, START_POSITION, withinOra
 
 import {ALLOTMENT_CROPS,allotmentLabel,type AllotmentCrop} from "../../../shared/world-model/allotment-crops";
 import {useWorldCamera} from "./use-world-camera";
-import {lockedTerrainStyle} from "./locked-terrain";
+import {DEFAULT_LOCKED_PALETTE,LOCKED_TERRAIN_PALETTES,lockedTerrainStyle,type LockedTerrainPaletteId} from "./locked-terrain";
 import {useThreeWorld} from "./use-three-world";
 import {useMapTileHover} from "./use-map-tile-hover";
 import {MAP_HOVER_BLUE} from "./map-hover-color";
@@ -211,6 +211,7 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   journey?: JourneyView; fruitTrees?:readonly {id:string;seen_fruit:string|null}[]; plots?:{id:string;x:number;y:number;stage:string;crop?:AllotmentCrop}[]; flowers?:{id:string;x:number;y:number;blooms:number}[]; sleeping?:boolean; thinking?:boolean; lastRestedAt?:string|null; interactionLook?:InteractionLook; restUntil?:string; groundRest?:boolean; budgetBenchRest?:boolean; renderActivity?:(moving:boolean)=>ReactNode; selectedObjectId?: string | null; onSelectObject?: (id:string,context?:boolean)=>void;
 }) {
   const [inventoryOpen,setInventoryOpen]=useState(false);
+  const [lockedPalette,setLockedPalette]=useState<LockedTerrainPaletteId>(DEFAULT_LOCKED_PALETTE);
   const press=useRef<{x:number;y:number;timer?:number;opened:boolean}|null>(null);
   const stopPress=()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);};
   useEffect(()=>()=>{if(press.current?.timer!==undefined)window.clearTimeout(press.current.timer);},[]);
@@ -358,9 +359,9 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
   ].join("|") : undefined;
   return (
     <div className="nimo-map" data-world-renderer={three.active?three.status:"svg"}>
-      <div className="nimo-map-viewport" ref={viewportRef} style={lockedTerrainStyle(viewX,viewY,scale,three.status==="ready")}>
+      <div className="nimo-map-viewport" ref={viewportRef} style={lockedTerrainStyle(viewX,viewY,scale,three.status==="ready",lockedPalette)}>
       {three.active&&<div className="nimo-three-surface" ref={three.host} aria-hidden="true"/>}
-      <svg ref={canvasRef} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
+      <svg ref={canvasRef} data-locked-palette={lockedPalette} {...pinchHandlers} {...tileHover.handlers} className="nimo-map-canvas" viewBox={viewBox} role="group"
         aria-label={`Isometric ${SIZE} by ${SIZE} map showing Nimo near column ${Math.round(current.x) + 1}, row ${Math.round(current.y) + 1}, with trees and rocks.`}>
         <defs>
           <linearGradient id="nimo-ground" x1="0" y1="0" x2="0.8" y2="1">
@@ -516,6 +517,16 @@ export default function IsometricWorld({ position, visited = [], seenTiles = [],
           </span>
         </div>}
         {renderActivity?.(moving&&!sleeping)}
+        <div className="nimo-map-controls nimo-map-actions nimo-terrain-palette" role="group" aria-label="Locked grass colour">
+          <span className="nimo-terrain-palette-title">Locked grass</span>
+          {(Object.keys(LOCKED_TERRAIN_PALETTES) as LockedTerrainPaletteId[]).map(id=>
+            <button type="button" key={id} aria-label={LOCKED_TERRAIN_PALETTES[id].label} title={LOCKED_TERRAIN_PALETTES[id].label}
+              aria-pressed={lockedPalette===id} onClick={()=>setLockedPalette(id)}>
+              <span className="nimo-terrain-swatch" style={{backgroundColor:LOCKED_TERRAIN_PALETTES[id].ground}}/>
+              {LOCKED_TERRAIN_PALETTES[id].label}
+            </button>
+          )}
+        </div>
         <div className="nimo-map-controls nimo-map-actions" role="group" aria-label="Map view">
           <button type="button" aria-pressed={follow} onClick={toggleFollow}>{follow ? "Unfollow Nimo" : "Follow Nimo"}</button>
           <button type="button" aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>{showGrid ? "Hide grid" : "Show grid"}</button>

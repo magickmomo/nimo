@@ -77,3 +77,13 @@ test("locked 3D grass uses world-aligned chunks and bounded blade counts",()=>{
   assert.ok(near.density>far.density);
   assert.equal(lockedTerrainStyle(0,0,1,true).backgroundImage,"none");
 });
+
+const {LOCKED_TERRAIN_PALETTES,DEFAULT_LOCKED_PALETTE,lockedTerrainPalette}=await load("../app/world/locked-terrain.ts");
+test("all five palette options use their own ground and blade colours",()=>{
+  const ids=Object.keys(LOCKED_TERRAIN_PALETTES);
+  assert.equal(ids.length,5);
+  assert.equal(lockedTerrainPalette("invalid"),DEFAULT_LOCKED_PALETTE);
+  assert.equal(new Set(ids.map(id=>lockedTerrainStyle(0,0,1,true,id).backgroundColor)).size,5);
+  assert.equal(new Set(ids.map(id=>lockedTerrainStyle(0,0,1,false,id).backgroundImage)).size,5);
+  for(const id of ids)assert.equal(lockedTerrainPalette(id),id);
+});
