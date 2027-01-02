@@ -1,3 +1,8 @@
+import {harvestBlocker,type HarvestTarget} from "./decision/harvest-capabilities";
+import {TREE_SPECIES,HARVEST_YIELDS,harvestSeedRoll} from "../../shared/world-model/plant-species";
+import {harvestBonus,bonusMessage} from "./harvest-yields";
+import {INVENTORY_COUNT_SQL,inventoryUsed} from "./inventory-capacity";
+import {transactionGuardSql} from "./garden";
 /** World 001 food: persistent, experimentally testable fruit mechanics.
  * Hidden effects never appear in the agent's observations until learned by eating.
  * Real seconds are used in the original world; lab 008 uses simulated seconds.
@@ -69,29 +74,30 @@ export async function inspectFruit(db:D1Database,treeId:string) {
     .bind(row.fruit,row.stock,time,treeId).run();
   return {fruit:row.fruit,stock:row.stock};
 }
-export async function pickFruit(db:D1Database,treeId:string,pos:Point) {
-  const tree=WORLD_OBJECTS.find(o=>o.id===treeId && o.kind==="tree");
-  if(!tree || Math.abs(tree.x-pos.x)+Math.abs(tree.y-pos.y)!==1)
-    throw Error("Stand adjacent to the tree to pick fruit");
-  await refreshFood(db);
-  const row=await db.prepare("SELECT id,fruit,stock,last_seen_stock,regrow_at FROM world_food_trees WHERE id=?")
-    .bind(treeId).first<Pick<FoodTree,"id"|"fruit"|"stock"|"last_seen_stock"|"regrow_at">>();
-  if(!row || row.last_seen_stock===null || row.last_seen_stock<=0)
-    throw Error("Inspect the tree and observe available fruit before picking");
-  if(row.stock<=0)throw Error("Tree is empty; inspect it again");
-  const [inventory,gardenInventory,flowerInventory]=await Promise.all([
-    db.prepare("SELECT count(*) AS n FROM world_food_inventory").first<{n:number}>(),
-    db.prepare("SELECT count(*) AS n FROM garden_inventory").first<{n:number}>(),
-    db.prepare("SELECT count(*) AS n FROM wildflower_inventory").first<{n:number}>(),
-  ]);
-  if((inventory?.n??0)+(gardenInventory?.n??0)+(flowerInventory?.n??0)>=MAX_INVENTORY)throw Error("Your bag is full. Free one slot to pick fruit.");
-  const now=Date.now();
-  const [inserted]=await db.batch([
-    db.prepare("INSERT INTO world_food_inventory(fruit) VALUES(?)").bind(row.fruit),
-    db.prepare("UPDATE world_food_trees SET stock=stock-1,last_seen_stock=stock-1,regrow_at=COALESCE(regrow_at,?) WHERE id=?")
-      .bind(nextRegrow(treeId,now),treeId),
-  ]);
-  return {fruit:row.fruit,treeId,inventoryId:inserted.meta.last_row_id??null};
+export async function pickFruit(db:D1Database,treeId:string,pos:Point,key:string,random=Math.random,now=Date.now()) {
+ const tree=WORLD_OBJECTS.find(o=>o.id===treeId && o.kind==="tree");
+ if(!tree || Math.abs(tree.x-pos.x)+Math.abs(tree.y-pos.y)!==1)
+   throw Error("Stand adjacent to the tree to pick fruit");
+ await refreshFood(db,now);
+ const row=await db.prepare("SELECT id,fruit,stock,last_seen_stock,regrow_at FROM world_food_trees WHERE id=?")
+   .bind(treeId).first<Pick<FoodTree,"id"|"fruit"|"stock"|"last_seen_stock"|"regrow_at">>();
+ if(!row || row.last_seen_stock===null || row.last_seen_stock<=0)throw Error("Inspect the tree and observe available fruit before picking");
+ if(row.stock<=0)throw Error("Tree is empty; inspect it again");
+ const target:HarvestTarget={id:treeId,kind:"fruit",x:tree.x,y:tree.y,stock:row.stock};
+ const blocker=harvestBlocker("pick_fruit",target,{position:pos,targets:[target],freeSlots:MAX_INVENTORY-await inventoryUsed(db)});
+ if(blocker)throw Error(blocker.startsWith("Bag full")?"Your bag is full. Free one slot to pick fruit.":blocker);
+ const seed=harvestSeedRoll(HARVEST_YIELDS.fruit.chance,random())?harvestBonus(db,TREE_SPECIES[row.fruit].seed,pos,key):null;
+ const base=`PICK OK: ${row.fruit} from ${treeId} (inventory capacity 9).`+(seed?"":" No seed this time.");
+ const guard=transactionGuardSql("EXISTS(SELECT 1 FROM world_food_trees WHERE id=? AND fruit=? AND stock>0 AND last_seen_stock>0) AND "+INVENTORY_COUNT_SQL+"<? AND EXISTS(SELECT 1 FROM world_position WHERE x=? AND y=?)");
+ const results=await db.batch([
+   db.prepare(guard).bind(key,treeId,row.fruit,MAX_INVENTORY,pos.x,pos.y,"pick_fruit",base),
+   db.prepare("INSERT INTO world_food_inventory(fruit) VALUES(?)").bind(row.fruit),
+   db.prepare("UPDATE world_food_trees SET stock=stock-1,last_seen_stock=stock-1,regrow_at=COALESCE(regrow_at,?) WHERE id=?").bind(nextRegrow(treeId,now),treeId),
+   ...(seed?.statements??[]),
+   db.prepare("INSERT INTO events(kind,action,content) SELECT 'tool','PICK_OK',detail FROM garden_transactions WHERE source_key=?").bind(key)
+ ]);
+ const bonus=seed?.result(results.slice(3,7));
+ return {fruit:row.fruit,treeId,inventoryId:results[1].meta.last_row_id??null,bonus,message:base+(bonus?bonusMessage(bonus):""),eventId:results.at(-1)!.meta.last_row_id!};
 }
 // Food effects stay in the engine. The menu exposes only available IDs.
 export type EdibleItem=Fruit|AdditionalFood;

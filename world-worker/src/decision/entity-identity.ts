@@ -28,6 +28,7 @@ export function entityTarget(action:string,target:string,catalogue?:EntityCatalo
  }
  if((plotEvents.has(action)||objectEvents.has(action))&&/^plot_[a-z0-9_]+$/.test(value))return `plot:${value}`;
  if((patchEvents.has(action)||objectEvents.has(action))&&/^wildflowers_[a-z0-9_]+$/.test(value))return `patch:${value}`;
+ if(itemEvents.has(action)&&isItemKind(value))return `item:${value}`;
  if(objectEvents.has(action)&&/^[a-z]+_[a-z0-9_]+$/.test(value))return `object:${value}`;
  if(itemEvents.has(action)){
    // "crop" is a category in hourly sale proofs. Turnip is the stored item ID.

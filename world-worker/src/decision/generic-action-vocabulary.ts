@@ -10,6 +10,8 @@ export const aliases:Record<string,Alias>={
   inspect_artwork:alias("inspect","sketchId","artwork"),
   inspect_discovery_marker:alias("inspect",undefined,"marker"),
   remember_object:alias("note","objectId"),
+  drop_item:alias("drop","itemId"),
+  pick_up_item:alias("collect","itemId","ground_item"),
   pick_fruit:alias("collect","treeId","fruit"),
   pick_flowers:alias("collect","patchId","flowers"),
   take_can:{...alias("collect",undefined,"equipment"),fixedTarget:"watering_can"},

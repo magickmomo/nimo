@@ -1,3 +1,5 @@
+import {INVENTORY_COUNT_SQL} from "./inventory-capacity";
+import type {TreeSeed} from "../../shared/world-model/plant-species";
 import {harvestResourceBlocker,harvestSlots,purchaseCost,purchaseResourceBlocker} from "../../shared/world-model/interaction-resources";
 import {ActionBlocked,purchaseActionOutcome,type ActionOutcome} from "./turn/action-outcome";
 import {ALLOTMENT_CROPS,allotmentCropForSeed,allotmentGrowthMs,allotmentLabel,type AllotmentCrop,type AllotmentProduce,type AllotmentSeed} from "../../shared/world-model/allotment-crops";
@@ -8,7 +10,7 @@ import { LIVE_GARDEN_RULES } from "./world/live-garden-rules";
 
 export const GARDEN_GROW_MS = allotmentGrowthMs("turnip");
 export const INVENTORY_CAPACITY = LIVE_GARDEN_RULES.inventoryCapacity;
-export type GardenKind = AllotmentSeed | "watering_can" | "trowel" | AllotmentProduce;
+export type GardenKind = TreeSeed | "plant_pot" | AllotmentSeed | "watering_can" | "trowel" | AllotmentProduce;
 export type GardenItem = {id:number;kind:GardenKind;water_units:number};
 export type GardenPlot = {id:string;x:number;y:number;planted_at:number|null;watered_at:number|null;crop?:AllotmentCrop};
 export type GardenState = {inventory:GardenItem[];plots:(GardenPlot & {ready:boolean;stage:string;growthStage:"1/3"|"2/3"|"3/3"|null})[];coins:number;capacity:number;inventoryUsed:number};
@@ -51,7 +53,7 @@ export function transactionGuardSql(predicate:string){
 function guard(db:D1Database,key:string,action:string,detail:string,predicate:string,params:(string|number)[]=[]){
  return db.prepare(transactionGuardSql(predicate)).bind(key,...params,action,detail);
 }
-const inventoryRoomFor=(slots:number)=>"((SELECT COUNT(*) FROM garden_inventory)+(SELECT COUNT(*) FROM world_food_inventory)+(SELECT COUNT(*) FROM wildflower_inventory)) <= "+(INVENTORY_CAPACITY-slots);
+const inventoryRoomFor=(slots:number)=>INVENTORY_COUNT_SQL+" <= "+(INVENTORY_CAPACITY-slots);
 const inventoryRoom=inventoryRoomFor(1);
 
 export async function takeCan(db:D1Database,pos:Point,key:string){

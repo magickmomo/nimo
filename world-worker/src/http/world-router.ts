@@ -1,3 +1,5 @@
+import {plantContainerSnapshot} from "../plant-containers";
+import {groundSnapshot} from "../physical-items";
 import {characterAppearanceRequest} from "./character-appearance";
 import {documentsEnabled,documentAction} from "../workspace/document-policy";
 import {energyEnabled,finishRest,hasRestTime,restEnabled} from "../turn/rest-energy";
@@ -202,7 +204,7 @@ export async function routeWorldRequest(request: Request, env: Env, ctx: Executi
         delete world.state.lastActionPlan;
         delete world.state.actionQueueStats;
         const now=new Date();
-        return json({world,position,journey,...(owner?{hourlyIntention}:{}),...restAndEnergy(env,world.state,now),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),offline:false});
+        return json({world,position,journey,...(owner?{hourlyIntention}:{}),...restAndEnergy(env,world.state,now),events:await publicEvents(env.DB,24),autonomousEnabled:enabled,manualAutonomousEnabled:await manualAutonomousEnabled(env.DB),scheduledAsleep:scheduledAsleep(new Date()),hungerRate:await hungerRate(env.DB),food:await foodView(env.DB),vending:await vendingSnapshot(env.DB),garden:await gardenSnapshot(env.DB),wildflowers:await wildflowerSnapshot(env.DB),groundItems:await groundSnapshot(env.DB),pots:await plantContainerSnapshot(env.DB),offline:false});
       } catch(error) {
         console.error("Live world unavailable; falling back to R2",error);
         return offlineWorldSnapshot(env);

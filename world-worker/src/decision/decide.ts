@@ -1,3 +1,5 @@
+import {nurseryActions,nurseryOffers,type NurseryAction} from "./nursery-capabilities";
+import {physicalItemOffers} from "./physical-item-capabilities";
 import {feasibleAllotmentTail} from "./allotment-capabilities";
 import {currentMilestoneCondition,type PursuitProgress} from "./hourly-pursuit.mjs";
 import {PROGRAM_GUIDANCE,programCard,programGroups} from "./drawing-program";
@@ -57,8 +59,8 @@ Build tools and lasting creations to develop your world.
 
 World and capabilities:
 - Move around the garden, visit objects, inspect adjacent objects and record observations. Coordinates are one-based; north decreases y and east increases x.
-- Fruit trees contain fruit that regrows. Pick, eat or discard fruit. Learn effects from observations; meter boundaries may hide effects.
-- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs two free bag slots for the flower and possible seed. Bag capacity is nine items.
+- Fruit trees regrow fruit; each pick has a 10% chance of a parent-species seed. Pick, eat or drop fruit. Learn effects from observations; meter boundaries may hide effects.
+- The general store buys items. The vending machine sells supplies. Garden plots can be planted, watered and harvested. The well supplies water for the watering can. Wildflowers can be collected and planted. Picking needs one free bag slot; a bonus seed falls on the ground if full. Bag capacity is nine items.
 - With a sketchpad, create drawings using pencil or brush strokes, revise them, finish them and display them in your gallery. Artwork inspection provides a visual description.
 - At the terminal, create code drafts and small websites. You can maintain up to three unfinished projects with objectives and next steps.
 - ${allowDocuments?"Keep text documents in your workspace, read them and revise them; writing replaces existing content. ":""}${journalGuidance}
@@ -114,7 +116,7 @@ export type DecisionContext = {
   state: WorldState;
   history: EventRow[];
   workspace: Pick<DocumentRow,"path"|"revision">[];
-  perception: ReturnType<typeof modelPerception> & {wildflowers?:ReturnType<typeof visibleFlowerPatches>};
+  perception: ReturnType<typeof modelPerception> & {groundItems?: import("../../../shared/world-model/physical-items").GroundItem[];wildflowers?:ReturnType<typeof visibleFlowerPatches>};
   memory: Awaited<ReturnType<typeof environmentMemory>>;
   objects: Awaited<ReturnType<typeof objectMemory>>;
   pendingMessage: PendingVisitorMessage | null;
@@ -204,6 +206,8 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
   const offeredActions=menu.tools.map(name =>
     name==="inspect"?{name,directions:menu.inspectDirections}:
     name==="remember_object"?{name,objectIds:menu.noteObjectIds}:
+    (name==="drop_item"||name==="pick_up_item")?{name,itemIds:menu.physicalItems?physicalItemOffers(menu.physicalItems)[name]:[]}:
+    nurseryActions.includes(name as NurseryAction)&&menu.nursery?{name,targets:nurseryOffers(menu.nursery)[name as NurseryAction]}:
     name==="pick_fruit"?{name,treeIds:menu.pickTreeIds}:
     name==="pick_flowers"?{name,patchIds:menu.flowerPatchIds}:
     name==="edit_wildflower_patch"?{name,patchIds:menu.editFlowerPatchIds,destinations:[...(menu.editFlowerDirections??[]),"clear"]}:
@@ -350,7 +354,7 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(!pendingMessage&&menu.wateringHint?{watering:menu.wateringHint}:{}),
     ...(menu.gardenPlotIds.length>0&&!menu.gardenSeedIds?.length?{plantingBlocked:"No seed packets held. Obtain seeds before planting."}:{}),
     ...(!pendingMessage&&state.retryOfferedActions&&state.lastDecisionRejection?{lastDecisionRejection:{...state.lastDecisionRejection,guidance:"Previous decision was rejected; no action ran. Correct the constraint using the live schema or choose a different offered action. Leave next empty for this recovery turn."}}:{}),
-    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires two free bag slots for the flower and possible seed. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
+    ...(menu.flowerPickBagBlocked?{flowerPickingBlocked:`Picking flowers requires one free bag slot. Bonus seeds fall to the ground if full. Free ${FLOWER_PICK_REQUIRED_SLOTS-Math.max(0,garden.capacity-garden.inventoryUsed)} more slot(s) to unlock picking when near a blooming patch.`}:{}),
     ...(menu.websiteResult?{websiteResult:menu.websiteResult}:{}),
     ...(menu.websiteCard?{websites:{...menu.websiteCard,existing:menu.websiteCard.existing.slice(0,3).map(({updatedAt,...entry})=>artifactRecall?.length?{id:entry.id,stage:entry.stage,hasPriorRelease:entry.hasPriorRelease,...(entry.purpose?{purpose:entry.purpose}:{}),...(entry.relatedProjectId!==undefined?{relatedProjectId:entry.relatedProjectId}:{})}:entry)}}:
       artifactRecall?.length?{recalledWebsites:artifactRecall.slice(0,2).map(({id,stage,hasPriorRelease,purpose,relatedProjectId})=>({id,stage,hasPriorRelease,...(purpose?{purpose:purpose.slice(0,72)}:{}),...(relatedProjectId!==undefined?{relatedProjectId}:{})}))}:{}),
@@ -401,10 +405,13 @@ Reply only to a waiting visitor. Movement resumes afterward. A commitment is opt
     ...(criticalNeed?{priorityMode:"high",criticalNeed}:{}),
     needsPercent:{fullness:Math.round(modelEmotions.fullness*100),...(curiosityEnabled?{curiosity:Math.round((modelEmotions.curiosity??0.35)*100)}:{}),
       ...(leanContext&&energyEnabled(env)?{energy:energyPercent(state.emotions.energy)}:{})},
+    ...(menu.nursery?.pots.length?{pots:menu.nursery.pots.map(p=>[p.id,p.stage,p.species,p.seedId,p.position?[p.position.x+1,p.position.y+1]:null,p.readyAt===null?null:new Date(p.readyAt).toISOString()]),potFields:"id,stage,species,seedId,tile(null=carried),readyAt"}:{}),
+    ...(menu.physicalItems?.carried.length?{carriedItemIds:menu.physicalItems.carried.map(i=>[i.id,i.kind])}:{}),
     perception:{position:perception.position,...(compactSpatial?{
       otherVisibleObjectIds:perception.visibleObjects.filter(o=>!namedDestinations.has(o.id)).map(o=>o.id),
     }:{visibleObjects:stableMode
       ?perception.visibleObjects.map(o=>({id:o.id,x:o.position.x,y:o.position.y})):perception.visibleObjects}),
+      ...(perception.groundItems?.length?{groundItems:perception.groundItems.map(({id,kind,x,y})=>[id,kind,x,y]),groundItemFields:"id,kind,x,y (walkable)"}:{}),
       ...(perception.wildflowers?.length?compactGardenEdit?{
         flowerFields:"id,x,y,blooms,inReach",
         wildflowers:perception.wildflowers.map(({id,x,y,blooms,inReach})=>[id,x,y,blooms,inReach]),

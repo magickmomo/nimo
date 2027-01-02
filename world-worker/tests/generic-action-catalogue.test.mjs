@@ -34,7 +34,7 @@ test("same generic schema and cached prefix at shop, flower patch, and new locat
   const {env,sqlite,requests,setResponse}=fixture(t);
   setResponse(physical({action:"buy",target:"trowel"}));
   assert.match((await tick(env,true)).toolOutcome,/Bought a garden trowel/);
-  assert.equal(option(requests[0],"buy").target,"trowel");
+  assert.deepEqual([...option(requests[0],"buy").target].sort(),["plant_pot","trowel"]);
   assert.equal(option(requests[0],"edit_world"),undefined);
   sqlite.exec("UPDATE world_position SET x=13,y=11");
   setResponse(physical({action:"edit_world",kind:"wildflower_patch",target:"wildflowers_001",destination:"north"}));
