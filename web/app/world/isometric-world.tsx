@@ -1,6 +1,6 @@
+"use client";
 import {itemDefinition} from "../../../shared/world-model/item-registry";
 import type {GroundItem} from "../../../shared/world-model/physical-items";
-"use client";
 import {TREE_SPECIES,type PlantContainer} from "../../../shared/world-model/plant-species";
 
 import {interactionHeading,nimoHeading} from "./nimo-animation";
