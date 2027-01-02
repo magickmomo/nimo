@@ -7,9 +7,16 @@ export const LOCKED_TERRAIN_PALETTES={
   fern:{label:"Fern",ground:"#73936d",bottom:"#5b7b56",top:"#98b48e",backlight:"#abca9e"},
   cool:{label:"Cool green",ground:"#789b88",bottom:"#5f8574",top:"#a0bfa8",backlight:"#b3ccb6"},
   grey:{label:"Grey",ground:"#838d7c",bottom:"#737e6c",top:"#a0aa96",backlight:"#b0b7a4"},
+  night:{label:"Night blue",ground:"#263856",bottom:"#243d64",top:"#536e9d",backlight:"#819dd0"},
+  starry:{label:"Starry blue",ground:"#304d84",bottom:"#294477",top:"#6086c5",backlight:"#8eb0e0"},
+  slate:{label:"Slate blue",ground:"#526c86",bottom:"#405b79",top:"#8299b6",backlight:"#a5b7cd"},
+  cornflower:{label:"Cornflower",ground:"#697fa8",bottom:"#526b9b",top:"#96adde",backlight:"#b0c3ed"},
+  ocean:{label:"Petrol blue",ground:"#3d6579",bottom:"#305566",top:"#699bab",backlight:"#9dbbc4"},
+  indigo:{label:"Indigo",ground:"#4e4e79",bottom:"#414571",top:"#7e82b2",backlight:"#a0a1cf"},
+  lavender:{label:"Lavender",ground:"#76688e",bottom:"#63577f",top:"#aa98bf",backlight:"#c5b5d1"},
 } as const;
 export type LockedTerrainPaletteId=keyof typeof LOCKED_TERRAIN_PALETTES;
-export const DEFAULT_LOCKED_PALETTE:LockedTerrainPaletteId="sage";
+export const DEFAULT_LOCKED_PALETTE:LockedTerrainPaletteId="night";
 export const LOCKED_GRASS_COLOR=LOCKED_TERRAIN_PALETTES[DEFAULT_LOCKED_PALETTE].ground;
 export function lockedTerrainPalette(id:unknown):LockedTerrainPaletteId{
   return typeof id==="string"&&Object.hasOwn(LOCKED_TERRAIN_PALETTES,id)?id as LockedTerrainPaletteId:DEFAULT_LOCKED_PALETTE;
